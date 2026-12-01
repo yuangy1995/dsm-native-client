@@ -23,8 +23,17 @@ extension DsmNasAdministrationRepository {
                                           parameters: ["need_download_target": .boolean(true)])
             return .init(phase: .downloading, percent: updatePercent(progress))
         case "ready_upgrade":
-            return .init(phase: .ready, canInstall: supportsSystemUpdateInstallation &&
-                         value["allow_upgrade"] == .boolean(true) && isSmallSystemUpdate(value))
+            let kind = resolvedSystemUpdateKind(value)
+            let canInstallUpdate: Bool
+            switch kind {
+            case .smallUpdate:
+                canInstallUpdate = supportsSystemUpdateInstallation
+            case .dsm:
+                canInstallUpdate = supportsMajorSystemUpdateInstallation
+            case nil:
+                canInstallUpdate = false
+            }
+            return .init(phase: .ready, canInstall: canInstallUpdate && value["allow_upgrade"] == .boolean(true))
         case "upgrading": return try await loadSystemUpdateProgress()
         default: return .init(phase: .unknown)
         }
@@ -60,8 +69,12 @@ extension DsmNasAdministrationRepository {
         systemUpdatePlan = nil
         defer { systemUpdateRequestActive = false }
         let current = try await checkedSystemUpdatePlan(expectedVersion: plan.version)
-        guard current.build == plan.build, current.update == plan.update,
-              current.requiresNASRestart == plan.requiresNASRestart else { throw updateError(.conflict, "system-update.changed") }
+        guard current.build == plan.build,
+              current.update == plan.update,
+              current.updateKind == plan.updateKind,
+              current.requiresNASRestart == plan.requiresNASRestart,
+              current.preCheckNotice == plan.preCheckNotice,
+              current.eulaContent == plan.eulaContent else { throw updateError(.conflict, "system-update.changed") }
         try Task.checkCancellation()
         // 从可能提交起禁止重放，网络错误不能解释为安装失败。
         systemUpdateWasSubmitted = true
@@ -101,8 +114,16 @@ extension DsmNasAdministrationRepository {
         capabilities[DsmAPIName.haUpgrade] == nil && capabilities[DsmAPIName.coreUpgrade]?.selectedVersion != nil
     }
 
-    private func isSmallSystemUpdate(_ value: DsmDynamicJSON) -> Bool {
-        value["patch_info"]?.string(["upgradetype"]) == "smallupdate" && value.string(["target"]) == "update"
+    private var supportsMajorSystemUpdateInstallation: Bool {
+        guard supportsSystemUpdateInstallation,
+              let precheck = capabilities[DsmAPIName.coreUpgradePreCheck] else { return false }
+        return precheck.minVersion <= 2 && precheck.maxVersion >= 2
+    }
+
+    private func resolvedSystemUpdateKind(_ value: DsmDynamicJSON) -> NasSystemUpdateKind? {
+        guard value.string(["target"]) == "update",
+              let rawType = value["patch_info"]?.string(["upgradetype"]) else { return nil }
+        return NasSystemUpdateKind(rawValue: rawType)
     }
 
     private func checkedSystemUpdatePlan(expectedVersion: String) async throws -> NasSystemUpdatePlan {
@@ -110,12 +131,16 @@ extension DsmNasAdministrationRepository {
         let info = try await checkSystemUpdate()
         guard info.isUpdateAvailable, info.latestVersion == expectedVersion else { throw updateError(.conflict, "system-update.changed") }
         let value = try await call(DsmAPIName.coreUpgrade, method: "basic_status", version: 1)
-        guard value["allow_upgrade"] == .boolean(true), isSmallSystemUpdate(value),
+        guard value["allow_upgrade"] == .boolean(true),
+              let updateKind = resolvedSystemUpdateKind(value),
               value.string(["status"]) == "ready_upgrade",
               let patch = value["patch_info"], let build = updateInteger(patch["buildnumber"]),
               let update = updateInteger(patch["smallfixnumber"]) else { throw updateError(.conflict, "system-update.use-dsm") }
-        let plan = NasSystemUpdatePlan(version: expectedVersion, build: build, update: update)
-        guard plan.matchesTargetPatch else { throw updateError(.conflict, "system-update.changed") }
+        if updateKind == .dsm && !supportsMajorSystemUpdateInstallation {
+            throw updateError(.apiUnavailable, "system-update.use-dsm")
+        }
+        let basePlan = NasSystemUpdatePlan(version: expectedVersion, build: build, update: update, updateKind: updateKind)
+        guard basePlan.matchesTargetPatch else { throw updateError(.conflict, "system-update.changed") }
         let feasibility = try await call(DsmAPIName.coreUpgrade, method: "status", version: 1,
                                          parameters: ["feasibility_check": .boolean(true)])
         guard feasibility["allow_upgrade"] == .boolean(true),
@@ -123,8 +148,155 @@ extension DsmNasAdministrationRepository {
         // 官方安装前检查；失败必须原样阻止安装，所有安装均明确提示重启与服务中断。
         let drives = try await call(DsmAPIName.coreUpgrade, method: "check_having_upgradeable_drives", version: 1,
                            parameters: ["upgrade_to": .object(["base": .integer(build), "nano": .integer(update)])])
-        return .init(id: plan.id, version: expectedVersion, build: build, update: update,
-                     requiresNASRestart: patch.string(["reboot"]) == "now" || drives != .boolean(false))
+
+        var preCheckNotice: NasSystemUpdatePreCheckNotice?
+        var eulaContent: String?
+        if updateKind == .dsm {
+            let precheckResult = try await runMajorUpdatePreCheck()
+            preCheckNotice = precheckResult.notice
+            eulaContent = precheckResult.eulaContent
+        }
+
+        let requiresRestart = updateKind == .dsm
+            || patch["reboot"] == .boolean(true)
+            || patch.string(["reboot"]) == "now"
+            || drives != .boolean(false)
+
+        return .init(
+            id: basePlan.id,
+            version: expectedVersion,
+            build: build,
+            update: update,
+            requiresNASRestart: requiresRestart,
+            updateKind: updateKind,
+            preCheckNotice: preCheckNotice,
+            eulaContent: eulaContent
+        )
+    }
+
+    private func runMajorUpdatePreCheck() async throws -> (notice: NasSystemUpdatePreCheckNotice?, eulaContent: String?) {
+        let response: DsmDynamicJSON
+        do {
+            response = try await call(
+                DsmAPIName.coreUpgradePreCheck,
+                method: "start",
+                version: 2,
+                parameters: [
+                    "lang": .string(Self.dsmPreCheckLanguageCode()),
+                    "type": .string("server")
+                ]
+            )
+        } catch let error as AppError {
+            throw error
+        } catch {
+            throw updateError(.unknown, "system-update.precheck.failed")
+        }
+
+        var eulaContent: String?
+        if response["eulacheck"] == .boolean(true) {
+            let cleanedEula = Self.sanitizePreCheckHTML(response.string(["eulacheck_content"]) ?? "")
+            guard !cleanedEula.isEmpty else {
+                // 标记需要同意条款但未提供正文时不能跳过，转回 DSM 处理。
+                throw updateError(.conflict, "system-update.use-dsm")
+            }
+            eulaContent = cleanedEula
+        }
+
+        var notice: NasSystemUpdatePreCheckNotice?
+        if response["precheck"] == .boolean(true) {
+            guard let info = response["precheck_info"] else {
+                throw updateError(.conflict, "system-update.use-dsm")
+            }
+            let leadingNote = Self.sanitizePreCheckHTML(info.string(["leading_note"]) ?? "")
+            let message = Self.sanitizePreCheckHTML(info.string(["message"]) ?? "")
+            let canContinue = info["can_continue"] == .boolean(true)
+            if !canContinue {
+                let parts = [leadingNote, message].filter { !$0.isEmpty }
+                let combined = parts.isEmpty ? L10n.string("system-update.precheck.failed") : parts.joined(separator: "\n\n")
+                throw AppError(category: .conflict, isRetryable: false, safeUserMessage: combined)
+            }
+            if !message.isEmpty {
+                notice = NasSystemUpdatePreCheckNotice(
+                    leadingNote: leadingNote.isEmpty ? nil : leadingNote,
+                    message: message,
+                    canContinue: true
+                )
+            }
+        }
+        return (notice, eulaContent)
+    }
+
+    private static func dsmPreCheckLanguageCode() -> String {
+        let identifier = L10n.locale.identifier.lowercased()
+        if identifier.hasPrefix("zh") {
+            return "chs"
+        }
+        return "enu"
+    }
+
+    /// 清洗 DSM PreCheck 返回的 HTML（剥离内联 style/script 与标签，保留段落结构与链接网址）。
+    static func sanitizePreCheckHTML(_ raw: String) -> String {
+        guard !raw.isEmpty else { return "" }
+        var text = raw
+        text = text.replacingOccurrences(
+            of: #"(?is)<(style|script)\b[^>]*>.*?</\1>"#,
+            with: "",
+            options: .regularExpression
+        )
+        // 将 <a href="https://...">标签文本</a> 转为可读纯文本“标签文本 (https://...)”
+        if let anchorRegex = try? NSRegularExpression(
+            pattern: #"(?is)<a\b[^>]*href\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>(.*?)</a>"#
+        ) {
+            let nsText = text as NSString
+            let matches = anchorRegex.matches(in: text, range: NSRange(location: 0, length: nsText.length))
+            for match in matches.reversed() {
+                let urlRange = [1, 2, 3].map { match.range(at: $0) }.first { $0.location != NSNotFound }
+                let labelRange = match.range(at: 4)
+                let href = urlRange.map { nsText.substring(with: $0) } ?? ""
+                let label = labelRange.location != NSNotFound ? nsText.substring(with: labelRange) : ""
+                let cleanLabel = label.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let replacement: String
+                if !href.isEmpty, href.lowercased().hasPrefix("http"), cleanLabel != href {
+                    replacement = cleanLabel.isEmpty ? href : "\(cleanLabel) (\(href))"
+                } else {
+                    replacement = cleanLabel
+                }
+                text = (text as NSString).replacingCharacters(in: match.range, with: replacement)
+            }
+        }
+        text = text.replacingOccurrences(
+            of: #"(?i)<br\s*/?>"#,
+            with: "\n",
+            options: .regularExpression
+        )
+        text = text.replacingOccurrences(
+            of: #"(?i)</(div|p|li|h[1-6]|tr)>"#,
+            with: "\n",
+            options: .regularExpression
+        )
+        text = text.replacingOccurrences(
+            of: #"<[^>]+>"#,
+            with: "",
+            options: .regularExpression
+        )
+        let entities: [(String, String)] = [
+            ("&nbsp;", " "),
+            ("&amp;", "&"),
+            ("&lt;", "<"),
+            ("&gt;", ">"),
+            ("&quot;", "\""),
+            ("&#39;", "'"),
+            ("&apos;", "'")
+        ]
+        for (entity, value) in entities {
+            text = text.replacingOccurrences(of: entity, with: value)
+        }
+        let lines = text
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return lines.joined(separator: "\n")
     }
 
     private func updateInteger(_ value: DsmDynamicJSON?) -> Int? {

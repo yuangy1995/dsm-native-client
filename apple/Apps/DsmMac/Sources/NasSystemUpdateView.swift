@@ -6,6 +6,7 @@ struct NasSystemUpdateView: View {
     let model: NasSystemUpdateModel
     @Environment(\.dismiss) private var dismiss
     @State private var confirmsInstallation = false
+    @State private var showsPreCheckSheet = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -36,6 +37,25 @@ struct NasSystemUpdateView: View {
             } else if model.phase == .ready && !model.canInstall {
                 Text(L10n.string("system-update.use-dsm")).foregroundStyle(.secondary)
             }
+            if let blocked = model.preCheckBlockedMessage, !blocked.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(L10n.string("system-update.precheck.blocked"), systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.orange)
+                    ScrollView {
+                        Text(blocked)
+                            .font(.callout)
+                            .foregroundStyle(.primary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 160)
+                }
+                .padding(12)
+                .background(.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.orange.opacity(0.32), lineWidth: 1))
+                .accessibilityIdentifier("system-update.precheck.blockedMessage")
+            }
             if let error = model.errorMessage {
                 Text(error).foregroundStyle(.secondary).textSelection(.enabled)
             }
@@ -51,7 +71,15 @@ struct NasSystemUpdateView: View {
                 }
                 if model.phase == .ready && model.canInstall && !model.installationSubmitted {
                     Button(L10n.string("system-update.install")) {
-                        Task { confirmsInstallation = await model.prepareInstallation() }
+                        Task {
+                            let ready = await model.prepareInstallation()
+                            guard ready, let plan = model.plan else { return }
+                            if plan.preCheckNotice != nil || plan.eulaContent != nil {
+                                showsPreCheckSheet = true
+                            } else {
+                                confirmsInstallation = true
+                            }
+                        }
                     }.buttonStyle(.borderedProminent)
                 }
             }.disabled(model.isBusy)
@@ -63,6 +91,16 @@ struct NasSystemUpdateView: View {
             Button(L10n.string("system-update.install"), role: .destructive) { Task { await model.install() } }
             Button(L10n.string("ui.2cd0f3be8738a86c"), role: .cancel) {}
         } message: { Text(L10n.string("system-update.confirm-detail", model.plan?.version ?? "")) }
+        .sheet(isPresented: $showsPreCheckSheet) {
+            if let plan = model.plan {
+                NasSystemUpdatePreCheckConfirmSheet(plan: plan) {
+                    showsPreCheckSheet = false
+                    Task { await model.install() }
+                } onCancel: {
+                    showsPreCheckSheet = false
+                }
+            }
+        }
     }
 
     private var title: String {
@@ -77,5 +115,79 @@ struct NasSystemUpdateView: View {
         case .completed: L10n.string("system-update.phase.completed")
         case .attention: L10n.string("system-update.phase.attention")
         }
+    }
+}
+
+private struct NasSystemUpdatePreCheckConfirmSheet: View {
+    let plan: NasSystemUpdatePlan
+    let onConfirm: () -> Void
+    let onCancel: () -> Void
+    @State private var agreedEula = false
+    @State private var acknowledgedNotice = false
+
+    private var canProceed: Bool {
+        (plan.eulaContent == nil || agreedEula) && acknowledgedNotice
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Label(L10n.string("system-update.precheck.title"), systemImage: "exclamationmark.triangle.fill")
+                    .font(.title3.bold())
+                    .foregroundStyle(.orange)
+                Spacer()
+            }
+
+            Text(L10n.string("system-update.confirm-detail", plan.version))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+
+            if let notice = plan.preCheckNotice {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let leading = notice.leadingNote, !leading.isEmpty {
+                        Text(leading).font(.callout.weight(.semibold))
+                    }
+                    ScrollView {
+                        Text(notice.message)
+                            .font(.callout)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 160)
+                }
+                .padding(12)
+                .background(.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
+            if let eula = plan.eulaContent, !eula.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(L10n.string("system-update.precheck.eula-title"))
+                        .font(.callout.weight(.semibold))
+                    ScrollView {
+                        Text(eula)
+                            .font(.caption)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 140)
+                    Toggle(L10n.string("system-update.precheck.eula-agree"), isOn: $agreedEula)
+                }
+                .padding(12)
+                .background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
+            Toggle(L10n.string("system-update.precheck.acknowledge"), isOn: $acknowledgedNotice)
+
+            HStack {
+                Button(L10n.string("ui.2cd0f3be8738a86c"), role: .cancel, action: onCancel)
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
+                Button(L10n.string("system-update.install"), role: .destructive, action: onConfirm)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!canProceed)
+            }
+        }
+        .padding(24)
+        .frame(width: 540)
     }
 }

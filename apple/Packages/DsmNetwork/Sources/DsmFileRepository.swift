@@ -3926,7 +3926,7 @@ public actor DsmFileRepository: FileRepository {
         )
         let fileExtension = URL(fileURLWithPath: payload.name).pathExtension.lowercased()
         let thumbnail = [
-            "jpg", "jpeg", "png", "gif", "heic", "heif", "webp", "tif", "tiff", "bmp",
+            "jpg", "jpeg", "png", "gif", "heic", "heif", "hif", "webp", "tif", "tiff", "bmp",
             "mp4", "m4v", "mov", "avi", "mkv", "webm", "mpeg", "mpg"
         ]
             .contains(fileExtension)

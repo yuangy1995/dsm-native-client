@@ -1,13 +1,13 @@
-## macOS 1.0.18
+## macOS 1.0.19
 
-- 移除照片页反复出现的“未完成的预览”入口与后台预览状态提示。
-- 照片缩略图新增照片、视频、Live Photo 等类型标识。
-- 优化时间线和相册选择：单击选择一张，Command 多选、Shift 连选，从空白处拖动框选，双击打开预览；不再默认显示所有多选勾选框。
-- DSM 更新增加下载、安装确认、安装进度、等待 NAS 恢复和最终版本核验。支持的单机补丁可直接安装；需要额外提示、大版本或集群更新时引导到 DSM 完成。
+- 重构照片模块的视频播放界面：沉浸式纯黑画布与自动隐藏悬浮播控栏，支持点击画布播放暂停、进度条悬停时间预览、倍速、音量、循环播放、画面适应/填充切换与全套快捷键，保留全部照片管理与详情功能。
+- 简化照片网格的媒体类型标识：普通静态照片不再叠加角标，实况照片与视频等仅保留简洁图标及纯数字时长，不再显示多余文字。
+- 文件模块完整支持 HEIC/HEIF/HIF 图片的网格缩略图与大图预览，当 NAS 未生成缩略图时自动在本地安全解码展示。
+- 扩展 DSM 在线更新流程，支持具备前置检查能力的跨版本 DSM 更新，在安装前清晰展示阻断原因、注意事项与服务条款确认，再执行安装与重启后版本核验。
 
-## English — macOS 1.0.18
+## English — macOS 1.0.19
 
-- Removed the recurring unfinished-preview entry and background preview status from Photos.
-- Added media type badges for photos, videos, Live Photos, and other supported types.
-- Improved timeline and album selection: click to select one item, Command-click to select multiple items, Shift-click for a range, drag from empty space to select an area, and double-click to preview. Selection checkmarks no longer appear on every item by default.
-- Added DSM update download, installation confirmation, progress, reconnection status, and final version verification. Supported standalone patches can be installed directly; updates needing additional requirements, major upgrades, and cluster upgrades continue in DSM.
+- Redesigned the Photos video player with an immersive canvas, auto-hiding floating controls, hover time preview on the scrubber, playback speed, volume, loop, fit/fill toggle, and full keyboard shortcuts while keeping all photo management and detail actions.
+- Simplified Photos grid badges: regular photos no longer display a badge, and Live Photos, videos, and other special media show compact icons and numeric duration without redundant text labels.
+- Added full HEIC/HEIF/HIF thumbnail and preview support in Files, automatically decoding locally when the NAS does not provide a thumbnail.
+- Extended DSM online updates to support major version upgrades with pre-update compatibility checks, showing clear blocking reasons, notices, and Terms of Service confirmation before installation and post-restart verification.

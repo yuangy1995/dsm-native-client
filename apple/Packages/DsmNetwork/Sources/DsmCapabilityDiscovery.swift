@@ -143,6 +143,7 @@ public enum DsmAPIName {
     /// DSM 系统更新检查内部接口；客户端只读取可用更新，不执行下载或安装。
     public static let coreUpgradeServer = "SYNO.Core.Upgrade.Server"
     public static let coreUpgrade = "SYNO.Core.Upgrade"
+    public static let coreUpgradePreCheck = "SYNO.Core.Upgrade.PreCheck"
     public static let coreUpgradeDownload = "SYNO.Core.Upgrade.Server.Download"
     public static let haUpgrade = "SYNO.SHA.Upgrade"
     public static let coreUser = "SYNO.Core.User"
@@ -343,6 +344,7 @@ public struct DsmCapabilityDiscovery: Sendable {
         DsmAPIName.coreEventScheduler,
         DsmAPIName.coreUpgradeServer,
         DsmAPIName.coreUpgrade,
+        DsmAPIName.coreUpgradePreCheck,
         DsmAPIName.coreUpgradeDownload,
         DsmAPIName.haUpgrade,
         DsmAPIName.coreUser,
@@ -574,6 +576,7 @@ public struct DsmCapabilityDiscovery: Sendable {
         DsmAPIName.coreEventScheduler: 1...1,
         DsmAPIName.coreUpgradeServer: 1...4,
         DsmAPIName.coreUpgrade: 1...1,
+        DsmAPIName.coreUpgradePreCheck: 2...2,
         DsmAPIName.coreUpgradeDownload: 2...2,
         DsmAPIName.haUpgrade: 1...1,
         DsmAPIName.coreUser: 1...1,

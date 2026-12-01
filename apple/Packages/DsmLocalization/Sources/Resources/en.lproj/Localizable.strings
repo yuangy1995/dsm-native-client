@@ -7527,3 +7527,24 @@
 "mobile.files.preview.text.save-unverified" = "Changes may have reached the NAS, but matching content could not be confirmed. Refresh the file to check before retrying.";
 "mobile.files.preview.text.save-failed" = "Could not save text. Check your connection and write permissions, then try again.";
 "mobile.files.preview.text.editor-label" = "Text editor";
+
+"photos.video.play" = "Play";
+"photos.video.pause" = "Pause";
+"photos.video.replay" = "Replay";
+"photos.video.seekBackward" = "Skip Back 10 Seconds";
+"photos.video.seekForward" = "Skip Forward 10 Seconds";
+"photos.video.mute" = "Mute";
+"photos.video.unmute" = "Unmute";
+"photos.video.volume" = "Volume";
+"photos.video.speed" = "Playback Speed";
+"photos.video.loop" = "Loop Playback";
+"photos.video.fitScreen" = "Fit to Window";
+"photos.video.fillScreen" = "Fill Window";
+"photos.video.progress" = "Playback Progress";
+
+"system-update.precheck.title" = "Before You Update";
+"system-update.precheck.blocked" = "Installation cannot start yet. Resolve the following items and try again:";
+"system-update.precheck.eula-title" = "Terms of Service";
+"system-update.precheck.eula-agree" = "I have read and agree to the Terms of Service";
+"system-update.precheck.acknowledge" = "I understand the notices and restart impact above and want to install this update";
+"system-update.precheck.failed" = "Could not complete the pre-update check. Try again, or continue in DSM > Update & Restore.";

@@ -4,6 +4,7 @@ import AppKit
 import DsmCore
 import DsmNetwork
 import Foundation
+import ImageIO
 import Observation
 import SwiftUI
 import DsmLocalization
@@ -638,6 +639,8 @@ final class WorkspaceModel {
     @ObservationIgnored private var editingTextItemID: FileItem.ID?
     @ObservationIgnored private var thumbnailCache: [FileItem.ID: Data] = [:]
     @ObservationIgnored private var unavailableThumbnails: Set<FileItem.ID> = []
+    @ObservationIgnored private var activeLocalThumbnailFallbackCount = 0
+    @ObservationIgnored private var localThumbnailFallbackWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var displayedItemOrder: [FileItem.ID] = []
     @ObservationIgnored private var runningTasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var restartableTransfers: [UUID: RestartableTransfer] = [:]
@@ -1983,6 +1986,9 @@ final class WorkspaceModel {
         }
     }
 
+    private static let maximumLocalThumbnailFallbackBytes: Int64 = 64 * 1_024 * 1_024
+    private static let maximumConcurrentLocalThumbnailFallbacks = 3
+
     func thumbnailData(for item: FileItem) async -> Data? {
         guard isFileModuleEnabled else { return nil }
         let kind = PreviewKind.classify(item)
@@ -1992,20 +1998,125 @@ final class WorkspaceModel {
 
         do {
             let data = try await repository.getThumbnail(path: item.path, size: .small)
-            guard !data.isEmpty else { throw CancellationError() }
-            if thumbnailCache.count >= 200 {
-                for key in thumbnailCache.keys.prefix(40) {
-                    thumbnailCache[key] = nil
+            try Task.checkCancellation()
+            if !data.isEmpty {
+                let decodable = await Task.detached(priority: .utility) {
+                    Self.canDecodeImage(data)
+                }.value
+                try Task.checkCancellation()
+                if decodable {
+                    storeThumbnail(data, for: item.id)
+                    return data
                 }
             }
-            thumbnailCache[item.id] = data
-            return data
         } catch is CancellationError {
             return nil
         } catch {
+            // NAS 可能未为 HEIC/HEIF 等图片预生成缩略图；图片类型继续尝试受限本机兜底。
+        }
+
+        if kind == .image, let fallback = await loadLocalImageThumbnailFallback(for: item) {
+            storeThumbnail(fallback, for: item.id)
+            return fallback
+        }
+        if !Task.isCancelled {
             unavailableThumbnails.insert(item.id)
+        }
+        return nil
+    }
+
+    private func storeThumbnail(_ data: Data, for id: FileItem.ID) {
+        if thumbnailCache.count >= 200 {
+            for key in thumbnailCache.keys.prefix(40) {
+                thumbnailCache[key] = nil
+            }
+        }
+        thumbnailCache[id] = data
+    }
+
+    private func loadLocalImageThumbnailFallback(for item: FileItem) async -> Data? {
+        if let sizeBytes = item.sizeBytes, sizeBytes > Self.maximumLocalThumbnailFallbackBytes {
             return nil
         }
+        guard await acquireLocalThumbnailFallbackSlot() else { return nil }
+        defer { releaseLocalThumbnailFallbackSlot() }
+        guard !Task.isCancelled, isFileModuleEnabled else { return nil }
+
+        let sourceURL = temporaryPreviewURL(for: item)
+        defer {
+            try? FileManager.default.removeItem(at: sourceURL)
+        }
+
+        do {
+            try await repository.download(
+                remotePath: item.path,
+                to: sourceURL,
+                expectedSize: item.sizeBytes
+            ) { _, _ in }
+            try Task.checkCancellation()
+            let fileSize = (try? FileManager.default.attributesOfItem(atPath: sourceURL.path)[.size] as? NSNumber)?.int64Value ?? 0
+            guard fileSize > 0, fileSize <= Self.maximumLocalThumbnailFallbackBytes else { return nil }
+            let thumbnail = await Task.detached(priority: .utility) { () -> Data? in
+                guard let data = try? Data(contentsOf: sourceURL, options: .mappedIfSafe) else { return nil }
+                return Self.displayThumbnailData(from: data)
+            }.value
+            try Task.checkCancellation()
+            return thumbnail
+        } catch is CancellationError {
+            await repository.removePartialDownload(to: sourceURL)
+            return nil
+        } catch {
+            await repository.removePartialDownload(to: sourceURL)
+            return nil
+        }
+    }
+
+    private func acquireLocalThumbnailFallbackSlot() async -> Bool {
+        while activeLocalThumbnailFallbackCount >= Self.maximumConcurrentLocalThumbnailFallbacks {
+            if Task.isCancelled { return false }
+            await withCheckedContinuation { continuation in
+                localThumbnailFallbackWaiters.append(continuation)
+            }
+        }
+        guard !Task.isCancelled else { return false }
+        activeLocalThumbnailFallbackCount += 1
+        return true
+    }
+
+    private func releaseLocalThumbnailFallbackSlot() {
+        if activeLocalThumbnailFallbackCount > 0 {
+            activeLocalThumbnailFallbackCount -= 1
+        }
+        if !localThumbnailFallbackWaiters.isEmpty {
+            let next = localThumbnailFallbackWaiters.removeFirst()
+            next.resume()
+        }
+    }
+
+    nonisolated static func canDecodeImage(_ data: Data) -> Bool {
+        guard !data.isEmpty,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) > 0 else { return false }
+        let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        return CGImageSourceCopyPropertiesAtIndex(source, 0, options as CFDictionary) != nil
+            || CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary) != nil
+    }
+
+    nonisolated static func displayThumbnailData(from sourceData: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(sourceData as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 480,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        return NSBitmapImageRep(cgImage: image).representation(
+            using: .jpeg,
+            properties: [.compressionFactor: 0.84]
+        )
     }
 
     func metadata(for item: FileItem) async -> PhotoMetadata? {
@@ -2184,24 +2295,39 @@ final class WorkspaceModel {
                     do {
                         let data = try await repository.getThumbnail(path: item.path, size: .large)
                         try Task.checkCancellation()
-                        previewLoadingSpeedBytesPerSecond = nil
-                        preview = .image(data)
-                    } catch {
-                        // 若获取 NAS 大缩略图失败（例如 HEIC/HEIF 照片未预生成大图），自动回退到下载原图并由 macOS 系统原生解码展示
-                        let url = temporaryPreviewURL(for: item)
-                        let progress = previewProgressHandler()
-                        try await repository.download(
-                            remotePath: item.path,
-                            to: url,
-                            expectedSize: item.sizeBytes
-                        ) { completed, total in
-                            progress(completed, total)
-                        }
+                        let decodable = await Task.detached(priority: .userInitiated) {
+                            Self.canDecodeImage(data)
+                        }.value
                         try Task.checkCancellation()
-                        let data = try Data(contentsOf: url)
-                        previewFileURL = url
+                        guard decodable else {
+                            throw AppError(category: .invalidResponse, isRetryable: false, safeUserMessage: L10n.string("ui.b8661cfa7d6d10fe"))
+                        }
                         previewLoadingSpeedBytesPerSecond = nil
                         preview = .image(data)
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        // 若获取 NAS 大缩略图失败或不可解码（例如 HEIC/HEIF 照片未预生成大图），自动回退到下载原图并由 macOS 系统原生解码展示
+                        let url = temporaryPreviewURL(for: item)
+                        do {
+                            let progress = previewProgressHandler()
+                            try await repository.download(
+                                remotePath: item.path,
+                                to: url,
+                                expectedSize: item.sizeBytes
+                            ) { completed, total in
+                                progress(completed, total)
+                            }
+                            try Task.checkCancellation()
+                            let data = try Data(contentsOf: url)
+                            previewFileURL = url
+                            previewLoadingSpeedBytesPerSecond = nil
+                            preview = .image(data)
+                        } catch {
+                            await repository.removePartialDownload(to: url)
+                            try? FileManager.default.removeItem(at: url)
+                            throw error
+                        }
                     }
                 case .text:
                     let limit: Int64 = 5 * 1_024 * 1_024

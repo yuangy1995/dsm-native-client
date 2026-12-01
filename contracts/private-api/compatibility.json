@@ -1671,13 +1671,14 @@
     {
       "id": "dsm-system-update-install",
       "componentId": "dsm-core",
-      "scope": "DSM 在线补丁更新",
-      "capability": "单机补丁下载、安装前检查、安装与进度回读；方法和许可语义见 documentRef。",
+      "scope": "DSM 在线系统与补丁更新",
+      "capability": "单机补丁与具备 PreCheck v2 能力的跨版本下载、前置兼容检查、安装与进度回读；方法和许可语义见 documentRef。",
       "classification": "internal",
       "operation": "mixed",
       "risk": "critical",
       "apiNames": [
         "SYNO.Core.Upgrade",
+        "SYNO.Core.Upgrade.PreCheck",
         "SYNO.Core.Upgrade.Server",
         "SYNO.Core.Upgrade.Server.Download",
         "SYNO.SHA.Upgrade"
@@ -1688,7 +1689,7 @@
       "methods": [
         "POST"
       ],
-      "fallback": "额外可行性警告、集群和大版本转到 DSM；结果未知只读回查，不重放安装。2026-10-22 官方 U12 到 U13 行为观察见端点文档；设备关系未确认，不绑定 lab-a 或伪造机器验证。",
+      "fallback": "额外可行性警告、集群及缺少 PreCheck v2 能力的大版本转到 DSM；PreCheck 硬阻断展示原因并禁止安装，软警告与 EULA 须用户确认；结果未知只读回查，不重放安装。2026-10-22 补丁行为观察与 2026-12-01 跨版本 PreCheck 只读观察见端点文档；设备关系未确认，不绑定 lab-a 或伪造机器验证。",
       "documentRef": "docs/api/discovery/endpoints/dsm-system-monitoring.md",
       "verifications": []
     }

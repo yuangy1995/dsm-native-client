@@ -1541,18 +1541,26 @@ struct VideoPlayerRepresentable: NSViewRepresentable {
     var controlsStyle: AVPlayerViewControlsStyle = .floating
     var showsFrameSteppingButtons: Bool = true
     var showsSharingServiceButton: Bool = true
+    var videoGravity: AVLayerVideoGravity = .resizeAspect
 
     func makeNSView(context: Context) -> AVPlayerView {
         let view = AVPlayerView()
         view.controlsStyle = controlsStyle
         view.showsFrameSteppingButtons = showsFrameSteppingButtons
         view.showsSharingServiceButton = showsSharingServiceButton
+        view.videoGravity = videoGravity
         return view
     }
 
     func updateNSView(_ view: AVPlayerView, context: Context) {
         if view.player != player {
             view.player = player
+        }
+        if view.controlsStyle != controlsStyle {
+            view.controlsStyle = controlsStyle
+        }
+        if view.videoGravity != videoGravity {
+            view.videoGravity = videoGravity
         }
     }
 }
@@ -1811,7 +1819,7 @@ struct AudioPlayerView: View {
     }
 }
 
-private func networkSpeedText(_ bytesPerSecond: Double) -> String {
+func networkSpeedText(_ bytesPerSecond: Double) -> String {
     let formatted = ByteCountFormatter.string(
         fromByteCount: Int64(max(0, bytesPerSecond)),
         countStyle: .file

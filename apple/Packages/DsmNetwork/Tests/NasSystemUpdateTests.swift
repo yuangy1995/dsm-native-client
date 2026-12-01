@@ -40,7 +40,7 @@ final class NasSystemUpdateTests: XCTestCase {
         let requests = await transport.recordedRequests(); XCTAssertEqual(requests.count, 11)
     }
 
-    func test额外警告和大版本不开放安装() async throws {
+    func test额外警告和缺少PreCheck能力的大版本不开放安装() async throws {
         for warning in ["hard", "soft", "unknown"] {
             let transport = MockHTTPTransport(responses: Array(preflight.prefix(3)) + [ok("{\"allow_upgrade\":true,\"check_type\":\"\(warning)\"}")])
             let repository = try make(transport)
@@ -48,8 +48,95 @@ final class NasSystemUpdateTests: XCTestCase {
             let requests = await transport.recordedRequests(); XCTAssertEqual(requests.count, 4)
         }
         let transport = MockHTTPTransport(responses: Array(preflight.prefix(2)) + [ok(ready.replacingOccurrences(of: "smallupdate", with: "dsm"))])
-        do { _ = try await make(transport).prepareSystemUpdate(expectedVersion: target); XCTFail("大版本需要独立预检") } catch {}
+        do { _ = try await make(transport, includePreCheck: false).prepareSystemUpdate(expectedVersion: target); XCTFail("缺少 PreCheck v2 能力的大版本不能开放") } catch {}
         let requests = await transport.recordedRequests(); XCTAssertEqual(requests.count, 3)
+    }
+
+    func test跨版本更新通过PreCheck软警告并在二次复检一致后提交() async throws {
+        let majorTarget = "DSM 7.2.2-72806 Update 11"
+        let majorReady = #"{"allow_upgrade":true,"status":"ready_upgrade","target":"update","patch_info":{"buildnumber":72806,"smallfixnumber":11,"upgradetype":"dsm","reboot":true,"restart_all":false,"restart_some":false}}"#
+        let softPrecheck = #"{"eulacheck":false,"precheck":true,"precheck_info":{"can_continue":true,"leading_note":"请注意以下事项","message":"<style>.a{color:red}</style><div class='updater-precheck-item'>部分套件将自动更新。请参阅<a href=\"https://example.invalid/faq\">说明</a>。</div>"}}"#
+        let majorPreflight = [
+            ok(#"{"firmware_ver":"DSM 7.2.1-69057 Update 13"}"#),
+            ok(#"{"update":{"version":"DSM 7.2.2-72806 Update 11"}}"#),
+            ok(majorReady),
+            ok(#"{"allow_upgrade":true}"#),
+            ok("false"),
+            ok(softPrecheck)
+        ]
+        let transport = MockHTTPTransport(responses: [ok(majorReady)] + majorPreflight + majorPreflight + [ok("{}")])
+        let repository = try make(transport, format: .json, includePreCheck: true)
+
+        let status = try await repository.loadSystemUpdateStatus()
+        XCTAssertEqual(status.phase, .ready)
+        XCTAssertTrue(status.canInstall)
+
+        let plan = try await repository.prepareSystemUpdate(expectedVersion: majorTarget)
+        XCTAssertEqual(plan.updateKind, .dsm)
+        XCTAssertTrue(plan.requiresNASRestart)
+        XCTAssertEqual(plan.preCheckNotice?.leadingNote, "请注意以下事项")
+        XCTAssertEqual(plan.preCheckNotice?.message, "部分套件将自动更新。请参阅说明 (https://example.invalid/faq)。")
+        XCTAssertFalse(plan.preCheckNotice?.message.contains("<style>") ?? true)
+
+        let submission = try await repository.installSystemUpdate(plan: plan)
+        XCTAssertEqual(submission, .accepted)
+        let requests = await transport.recordedRequests()
+        XCTAssertEqual(requests.filter { value("api", $0) == DsmAPIName.coreUpgradePreCheck }.count, 2)
+        XCTAssertEqual(value("method", requests.last!), "start")
+        XCTAssertEqual(value("api", requests.last!), DsmAPIName.coreUpgrade)
+    }
+
+    func test跨版本更新PreCheck硬阻断清洗HTML并拒绝提交() async throws {
+        let majorTarget = "DSM 7.2.2-72806 Update 11"
+        let majorReady = #"{"allow_upgrade":true,"status":"ready_upgrade","target":"update","patch_info":{"buildnumber":72806,"smallfixnumber":11,"upgradetype":"dsm","reboot":true}}"#
+        let hardPrecheck = #"{"eulacheck":false,"precheck":true,"precheck_info":{"can_continue":false,"leading_note":"请注意以下事项，然后再试一次。","message":"<style type='text/css'>.x{margin:0;}</style><div class='updater-precheck-subtitle'><b>Synology 套件</b></div><div class='updater-precheck-item'>DSM 7.2.2 不支持使用某旧套件，请先卸载。</div>"}}"#
+        let responses = [
+            ok(#"{"firmware_ver":"DSM 7.2.1-69057 Update 13"}"#),
+            ok(#"{"update":{"version":"DSM 7.2.2-72806 Update 11"}}"#),
+            ok(majorReady),
+            ok(#"{"allow_upgrade":true}"#),
+            ok("false"),
+            ok(hardPrecheck)
+        ]
+        let transport = MockHTTPTransport(responses: responses)
+        let repository = try make(transport, includePreCheck: true)
+        do {
+            _ = try await repository.prepareSystemUpdate(expectedVersion: majorTarget)
+            XCTFail("PreCheck 硬阻断不能放行安装")
+        } catch let error as AppError {
+            XCTAssertEqual(error.category, .conflict)
+            XCTAssertTrue(error.safeUserMessage.contains("请注意以下事项"))
+            XCTAssertTrue(error.safeUserMessage.contains("DSM 7.2.2 不支持使用某旧套件"))
+            XCTAssertFalse(error.safeUserMessage.contains("<style"))
+            XCTAssertFalse(error.safeUserMessage.contains("<div"))
+        }
+        let requests = await transport.recordedRequests()
+        XCTAssertFalse(requests.contains { value("api", $0) == DsmAPIName.coreUpgrade && value("method", $0) == "start" })
+    }
+
+    func test跨版本更新缺失EULA正文或警告变化时禁止提交() async throws {
+        let majorTarget = "DSM 7.2.2-72806 Update 11"
+        let majorReady = #"{"allow_upgrade":true,"status":"ready_upgrade","target":"update","patch_info":{"buildnumber":72806,"smallfixnumber":11,"upgradetype":"dsm","reboot":true}}"#
+        let missingEula = [
+            ok(#"{"firmware_ver":"DSM 7.2.1-69057 Update 13"}"#),
+            ok(#"{"update":{"version":"DSM 7.2.2-72806 Update 11"}}"#),
+            ok(majorReady),
+            ok(#"{"allow_upgrade":true}"#),
+            ok("false"),
+            ok(#"{"eulacheck":true,"eulacheck_content":"","precheck":false}"#)
+        ]
+        let missingEulaTransport = MockHTTPTransport(responses: missingEula)
+        do {
+            _ = try await make(missingEulaTransport, includePreCheck: true).prepareSystemUpdate(expectedVersion: majorTarget)
+            XCTFail("缺少 EULA 正文不能跳过确认")
+        } catch let error as AppError {
+            XCTAssertEqual(error.category, .conflict)
+        }
+
+        let noUpdatePlan = NasSystemUpdatePlan(version: "DSM 7.3-80000", build: 80000, update: 0, updateKind: .dsm)
+        XCTAssertTrue(noUpdatePlan.matchesTargetPatch)
+        XCTAssertTrue(noUpdatePlan.matchesInstalledVersion("DSM 7.3-80000"))
+        XCTAssertFalse(noUpdatePlan.matchesInstalledVersion("DSM 7.3"))
     }
 
     func test权限或缺失许可不能写入且计划不能跨连接使用() async throws {
@@ -135,10 +222,17 @@ final class NasSystemUpdateTests: XCTestCase {
         let malformed = try await repository.loadSystemUpdateProgress(); XCTAssertNil(malformed.percent)
     }
 
-    private func make(_ transport: MockHTTPTransport, format: DsmRequestFormat = .form) throws -> DsmNasAdministrationRepository {
-        let names = [DsmAPIName.coreSystem, DsmAPIName.coreUpgradeServer, DsmAPIName.coreUpgrade, DsmAPIName.coreUpgradeDownload]
-        let capabilities = CapabilitySet(Dictionary(uniqueKeysWithValues: names.map {
-            ($0, ApiCapability(name: $0, path: "entry.cgi", minVersion: 1, maxVersion: 3, requestFormat: format, selectedVersion: $0 == DsmAPIName.coreSystem ? 3 : 1))
+    private func make(_ transport: MockHTTPTransport, format: DsmRequestFormat = .form, includePreCheck: Bool = false) throws -> DsmNasAdministrationRepository {
+        var names = [DsmAPIName.coreSystem, DsmAPIName.coreUpgradeServer, DsmAPIName.coreUpgrade, DsmAPIName.coreUpgradeDownload]
+        if includePreCheck {
+            names.append(DsmAPIName.coreUpgradePreCheck)
+        }
+        let capabilities = CapabilitySet(Dictionary(uniqueKeysWithValues: names.map { name in
+            let selected: Int
+            if name == DsmAPIName.coreSystem { selected = 3 }
+            else if name == DsmAPIName.coreUpgradePreCheck { selected = 2 }
+            else { selected = 1 }
+            return (name, ApiCapability(name: name, path: "entry.cgi", minVersion: 1, maxVersion: 3, requestFormat: format, selectedVersion: selected))
         }))
         return try .init(profile: .init(displayName: "Synthetic NAS", host: "nas.example.invalid", port: 5001), capabilities: capabilities,
                          session: .init(sid: "REDACTED", synoToken: nil, did: nil, isPortalPort: false), transport: transport)

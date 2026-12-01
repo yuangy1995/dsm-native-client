@@ -5525,11 +5525,11 @@ struct FileGridCell: View {
 private struct FileGridThumbnail: View {
     @Bindable var model: WorkspaceModel
     let item: FileItem
-    @State private var thumbnailData: Data?
+    @State private var decodedThumbnail: DecodedImage?
 
     var body: some View {
         Group {
-            if let thumbnailData, let decoded = decodedImage(from: thumbnailData) {
+            if let decoded = decodedThumbnail {
                 ZStack {
                     Image(decorative: decoded.cgImage, scale: 1, orientation: decoded.orientation)
                         .resizable()
@@ -5554,7 +5554,13 @@ private struct FileGridThumbnail: View {
             }
         }
         .task(id: item.id) {
-            thumbnailData = await model.thumbnailData(for: item)
+            decodedThumbnail = nil
+            guard let data = await model.thumbnailData(for: item), !Task.isCancelled else { return }
+            let decoded = await Task.detached(priority: .utility) { () -> DecodedImage? in
+                DecodedImage(from: data)
+            }.value
+            guard !Task.isCancelled else { return }
+            decodedThumbnail = decoded
         }
         .accessibilityHidden(true)
     }

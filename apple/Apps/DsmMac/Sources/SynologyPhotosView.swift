@@ -1,5 +1,6 @@
 import DsmPhotosFeature
 import AppKit
+import AVFoundation
 import AVKit
 import DsmCore
 import DsmLocalization
@@ -1166,92 +1167,72 @@ struct SynologyPhotoPreview: View {
     @Bindable var model: SynologyPhotosModel
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pendingSimilarMutation: SynologyPhotosMutation?
     @State private var managementSheet: PhotoManagementSheet?
     @State private var selectionSharingSheet: PhotoManagementSheet?
     @State private var showsInfo = false
     @State private var folderCoverTarget: PhotoFolderCoverTarget?
     @State private var faceEditorTarget: PhotoFaceEditorTarget?
+    @State private var videoOverlayVisible = true
+    @State private var isHoveringVideoChrome = false
     @Environment(\.displayScale) private var displayScale
     init(model: SynologyPhotosModel, showsInfo: Bool = false) {
         self.model = model
         _showsInfo = State(initialValue: showsInfo)
     }
 
+    private var isVideoPreview: Bool {
+        guard let photo = model.previewPhoto else { return false }
+        return ["video", "video360", "video_360"].contains(photo.mediaType)
+    }
+
+    private var previewCandidates: [SynologyPhoto] {
+        model.previewSimilarDetail?.photos ?? model.items
+    }
+
+    private var previewCandidateIndex: Int? {
+        guard let id = model.previewPhoto?.id else { return nil }
+        return previewCandidates.firstIndex(where: { $0.id == id })
+    }
+
+    private var hasPreviousPreview: Bool {
+        guard let index = previewCandidateIndex else { return false }
+        return index > 0
+    }
+
+    private var hasNextPreview: Bool {
+        guard let index = previewCandidateIndex else { return false }
+        return index + 1 < previewCandidates.count
+    }
+
+    private var videoSubtitle: String? {
+        var parts: [String] = []
+        if let index = previewCandidateIndex, previewCandidates.count > 1 {
+            parts.append("\(index + 1) / \(previewCandidates.count)")
+        }
+        if let photo = model.previewPhoto {
+            if let width = photo.width, let height = photo.height, width > 0, height > 0 {
+                parts.append("\(width)×\(height)")
+            }
+            let dateText = model.formattedPhotoDate(photo.takenAt, includesTime: false)
+            if !dateText.isEmpty {
+                parts.append(dateText)
+            }
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "  ")
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Button(L10n.string("photos.media.close")) { model.closePreview() }.keyboardShortcut(.cancelAction)
-                Spacer()
-                Text(model.previewPhoto?.filename ?? "").font(.headline).lineLimit(1)
-                Spacer()
-                Button { model.startSlideshow() } label: { Label(L10n.string("photos.slideshow.start"), systemImage: "play.rectangle") }
-                Button { model.adjacentPreview(-1) } label: { Label(L10n.string("photos.media.previous"), systemImage: "chevron.left") }
-                    .keyboardShortcut(.leftArrow, modifiers: [])
-                Button { model.adjacentPreview(1) } label: { Label(L10n.string("photos.media.next"), systemImage: "chevron.right") }
-                    .keyboardShortcut(.rightArrow, modifiers: [])
-                Button { showsInfo.toggle() } label: { Label(L10n.string("photos.media.info"), systemImage: "info.circle") }
-                if let photo = model.previewPhoto {
-                    if photo.supportsRotation {
-                        Button { model.rotatePreview() } label: {
-                            Label(L10n.string("photos.media.rotate"), systemImage: "rotate.left")
-                        }.disabled(!model.canRotatePreview)
-                            .help(L10n.string("photos.media.rotate"))
-                    }
-                    if photo.mediaType != "video", let data = model.previewData {
-                        Button { model.finishMotion(); faceEditorTarget = .init(photo: photo, data: data) } label: {
-                            Label(L10n.string("photos.faces.edit"), systemImage: "person.crop.rectangle")
-                        }.disabled(!model.canEditPhoto(photo) || !model.managementFeatures.contains(.manualFaces) || model.isManaging || model.pendingMutationID != nil)
-                    }
-                    Menu {
-                        if model.selectedCategory == .concept, model.selectedCategoryItem != nil {
-                            ForEach([PhotoManagementKind.conceptCover, .removeConceptItems], id: \.self) { kind in
-                                managementButton(kind, photo: photo)
-                            }
-                            Divider()
-                        }
-                        if model.selectedCategory == .person, model.selectedCategoryItem != nil {
-                            ForEach([PhotoManagementKind.removeFaces, .reassignFaces, .personCover], id: \.self) { kind in
-                                managementButton(kind, photo: photo)
-                            }
-                            Divider()
-                        }
-                        ForEach(PhotoManagementKind.selectionCases.filter { $0 != .regeneratePreviews }, id: \.self) { kind in
-                            managementButton(kind, photo: photo)
-                        }
-                    } label: { Label(L10n.string("photos.manage.actions"), systemImage: "ellipsis.circle") }
-                        .accessibilityIdentifier("photos.preview.actions")
-                    if let folder = model.currentCoverFolder {
-                        Button { folderCoverTarget = .init(folder: folder, photo: photo) } label: { Label(L10n.string("photos.folderCover.set"), systemImage: "folder.badge.gearshape") }
-                            .disabled(model.isManaging || model.pendingMutationID != nil)
-                    }
-                    Button {
-                        model.finishMotion()
-                        selectionSharingSheet = .init(kind: .createAlbum, photos: [photo])
-                    } label: { Label(L10n.string("photos.selectionShare.title"), systemImage: "square.and.arrow.up") }
-                        .disabled(model.isManaging || model.pendingMutationID != nil || !model.managementFeatures.contains(.albums) || !model.canAddToAlbum([photo]))
-                    Button {
-                        model.finishMotion()
-                        managementSheet = .init(kind: .regeneratePreviews, photos: [photo])
-                    } label: { Label(L10n.string("photos.preview.rebuild"), systemImage: "arrow.triangle.2.circlepath") }
-                        .disabled(!model.canRegeneratePreviews([photo], fromPreview: true) || model.isManaging || model.pendingMutationID != nil)
-                        .accessibilityIdentifier("photos.preview.rebuild")
-                    PhotoDownloadMenu(photo: photo, model: model)
-                        .disabled(model.isSaving || !model.canDownload(photo))
-                    Button {
-                        model.closePreview()
-                        model.requestDeletion(photo)
-                    } label: { Label(L10n.string("photos.delete.action"), systemImage: "trash") }
-                        .disabled(!model.canModifyOriginal(photo) || model.isDeleting || model.isCheckingDeletion || model.pendingDeletionPhoto != nil)
-                }
+            if !isVideoPreview {
+                photoToolbar
             }
-            .labelStyle(.iconOnly)
-            .buttonStyle(MacToolbarButtonStyle())
-            .padding()
-            .background(MacGlassSurface(role: .toolbar))
             HStack(spacing: 0) {
                 ZStack {
-                    if let data = model.previewData, let image = NSImage(data: data),
+                    if isVideoPreview {
+                        videoPreviewStage
+                    } else if let data = model.previewData, let image = NSImage(data: data),
                        let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
                         FittedImagePreview(cgImage: cgImage, orientation: .up, showsControls: false, isZoomEnabled: !model.isPlayingMotion,
                             savedRotationDegrees: model.previewRotationDegrees)
@@ -1396,9 +1377,321 @@ struct SynologyPhotoPreview: View {
         .sheet(item: $selectionSharingSheet) { sheet in PhotoSelectionSharingPanel(model: model, photos: sheet.photos) }
         .sheet(item: $managementSheet) { sheet in PhotoManagementPanel(model: model, sheet: sheet) }
         .sheet(item: $faceEditorTarget) { target in PhotoFaceEditor(model: model, target: target) }
-        .frame(minWidth: 820, idealWidth: 1000, minHeight: 600, idealHeight: 720)
-        .background(MacAppearancePalette(scheme: scheme, increasedContrast: contrast == .increased).content)
+        .frame(minWidth: 820, idealWidth: 1080, minHeight: 600, idealHeight: 740)
+        .background(isVideoPreview ? Color.black : MacAppearancePalette(scheme: scheme, increasedContrast: contrast == .increased).content)
         .macOperationOverlay { PhotoOperationFeedback(model: model) }
+    }
+
+    private var photoToolbar: some View {
+        HStack {
+            Button(L10n.string("photos.media.close")) { model.closePreview() }.keyboardShortcut(.cancelAction)
+            Spacer()
+            Text(model.previewPhoto?.filename ?? "").font(.headline).lineLimit(1)
+            Spacer()
+            Button { model.startSlideshow() } label: { Label(L10n.string("photos.slideshow.start"), systemImage: "play.rectangle") }
+            Button { model.adjacentPreview(-1) } label: { Label(L10n.string("photos.media.previous"), systemImage: "chevron.left") }
+                .keyboardShortcut(.leftArrow, modifiers: [])
+            Button { model.adjacentPreview(1) } label: { Label(L10n.string("photos.media.next"), systemImage: "chevron.right") }
+                .keyboardShortcut(.rightArrow, modifiers: [])
+            Button { showsInfo.toggle() } label: { Label(L10n.string("photos.media.info"), systemImage: "info.circle") }
+            if let photo = model.previewPhoto {
+                if photo.supportsRotation {
+                    Button { model.rotatePreview() } label: {
+                        Label(L10n.string("photos.media.rotate"), systemImage: "rotate.left")
+                    }.disabled(!model.canRotatePreview)
+                        .help(L10n.string("photos.media.rotate"))
+                }
+                if photo.mediaType != "video", let data = model.previewData {
+                    Button { model.finishMotion(); faceEditorTarget = .init(photo: photo, data: data) } label: {
+                        Label(L10n.string("photos.faces.edit"), systemImage: "person.crop.rectangle")
+                    }.disabled(!model.canEditPhoto(photo) || !model.managementFeatures.contains(.manualFaces) || model.isManaging || model.pendingMutationID != nil)
+                }
+                Menu {
+                    photoManagementMenuContent(photo: photo)
+                } label: { Label(L10n.string("photos.manage.actions"), systemImage: "ellipsis.circle") }
+                    .accessibilityIdentifier("photos.preview.actions")
+                if let folder = model.currentCoverFolder {
+                    Button { folderCoverTarget = .init(folder: folder, photo: photo) } label: { Label(L10n.string("photos.folderCover.set"), systemImage: "folder.badge.gearshape") }
+                        .disabled(model.isManaging || model.pendingMutationID != nil)
+                }
+                Button {
+                    model.finishMotion()
+                    selectionSharingSheet = .init(kind: .createAlbum, photos: [photo])
+                } label: { Label(L10n.string("photos.selectionShare.title"), systemImage: "square.and.arrow.up") }
+                    .disabled(model.isManaging || model.pendingMutationID != nil || !model.managementFeatures.contains(.albums) || !model.canAddToAlbum([photo]))
+                Button {
+                    model.finishMotion()
+                    managementSheet = .init(kind: .regeneratePreviews, photos: [photo])
+                } label: { Label(L10n.string("photos.preview.rebuild"), systemImage: "arrow.triangle.2.circlepath") }
+                    .disabled(!model.canRegeneratePreviews([photo], fromPreview: true) || model.isManaging || model.pendingMutationID != nil)
+                    .accessibilityIdentifier("photos.preview.rebuild")
+                PhotoDownloadMenu(photo: photo, model: model)
+                    .disabled(model.isSaving || !model.canDownload(photo))
+                Button {
+                    model.closePreview()
+                    model.requestDeletion(photo)
+                } label: { Label(L10n.string("photos.delete.action"), systemImage: "trash") }
+                    .disabled(!model.canModifyOriginal(photo) || model.isDeleting || model.isCheckingDeletion || model.pendingDeletionPhoto != nil)
+            }
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(MacToolbarButtonStyle())
+        .padding()
+        .background(MacGlassSurface(role: .toolbar))
+    }
+
+    @ViewBuilder
+    private func photoManagementMenuContent(photo: SynologyPhoto) -> some View {
+        if model.selectedCategory == .concept, model.selectedCategoryItem != nil {
+            ForEach([PhotoManagementKind.conceptCover, .removeConceptItems], id: \.self) { kind in
+                managementButton(kind, photo: photo)
+            }
+            Divider()
+        }
+        if model.selectedCategory == .person, model.selectedCategoryItem != nil {
+            ForEach([PhotoManagementKind.removeFaces, .reassignFaces, .personCover], id: \.self) { kind in
+                managementButton(kind, photo: photo)
+            }
+            Divider()
+        }
+        ForEach(PhotoManagementKind.selectionCases.filter { $0 != .regeneratePreviews }, id: \.self) { kind in
+            managementButton(kind, photo: photo)
+        }
+    }
+
+    private var videoPreviewStage: some View {
+        ZStack {
+            Color.black
+
+            if model.isPreparingPreview {
+                ProgressView()
+                    .controlSize(.large)
+                    .tint(.white)
+            } else if let source = model.previewSource {
+                PhotoVideoPlayerView(
+                    source: source,
+                    isControlsVisible: $videoOverlayVisible,
+                    isHoveringExternalControls: isHoveringVideoChrome || showsInfo,
+                    onDownload: model.previewPhoto.map(model.canDownload) == true ? {
+                        if let photo = model.previewPhoto { savePhoto(photo, model: model) }
+                    } : nil,
+                    onNavigate: { direction in
+                        model.adjacentPreview(direction)
+                    },
+                    onToggleInfo: {
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                            showsInfo.toggle()
+                        }
+                    }
+                )
+                .id(model.previewPhoto?.id)
+            } else {
+                ContentUnavailableView {
+                    Label(L10n.string("photos.media.open"), systemImage: "video.slash")
+                } description: {
+                    Text(model.previewError ?? L10n.string("photos.media.failed"))
+                } actions: {
+                    Button(L10n.string("photos.retry")) {
+                        if let photo = model.previewPhoto { model.showPreview(photo) }
+                    }
+                    if let photo = model.previewPhoto, model.canDownload(photo) {
+                        Button(L10n.string("photos.media.save")) {
+                            savePhoto(photo, model: model)
+                        }
+                    }
+                }
+                .preferredColorScheme(.dark)
+            }
+
+            // 顶部悬浮操作栏：与底部播控联动显隐，保留全部照片管理与快捷功能
+            VStack(spacing: 0) {
+                videoFloatingTopBar
+                Spacer()
+            }
+            .opacity(shouldShowVideoChrome ? 1 : 0)
+            .allowsHitTesting(shouldShowVideoChrome)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: shouldShowVideoChrome)
+
+            // 左右悬浮切集按钮：快速在时间线或相册前后项之间切换
+            if hasPreviousPreview || hasNextPreview {
+                HStack {
+                    if hasPreviousPreview {
+                        videoNavigationArrow(direction: -1, systemImage: "chevron.left", title: L10n.string("photos.media.previous"))
+                    }
+                    Spacer()
+                    if hasNextPreview {
+                        videoNavigationArrow(direction: 1, systemImage: "chevron.right", title: L10n.string("photos.media.next"))
+                    }
+                }
+                .padding(.horizontal, 18)
+                .opacity(shouldShowVideoChrome ? 1 : 0)
+                .allowsHitTesting(shouldShowVideoChrome)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: shouldShowVideoChrome)
+            }
+        }
+        .onChange(of: model.previewPhoto?.id) { _, _ in
+            videoOverlayVisible = true
+        }
+    }
+
+    private var shouldShowVideoChrome: Bool {
+        videoOverlayVisible || isHoveringVideoChrome || showsInfo || model.isPreparingPreview || model.previewSource == nil
+    }
+
+    private var videoFloatingTopBar: some View {
+        HStack(spacing: 12) {
+            Button {
+                model.closePreview()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: 30, height: 30)
+            }
+            .buttonStyle(PhotoVideoHUDButtonStyle())
+            .keyboardShortcut(.cancelAction)
+            .help(L10n.string("photos.media.close"))
+            .accessibilityLabel(L10n.string("photos.media.close"))
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(model.previewPhoto?.filename ?? "")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if let videoSubtitle {
+                    Text(videoSubtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.68))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 16)
+
+            HStack(spacing: 4) {
+                Button { model.startSlideshow() } label: {
+                    Image(systemName: "play.rectangle")
+                        .frame(width: 30, height: 28)
+                }
+                .help(L10n.string("photos.slideshow.start"))
+                .accessibilityLabel(L10n.string("photos.slideshow.start"))
+
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                        showsInfo.toggle()
+                    }
+                } label: {
+                    Image(systemName: showsInfo ? "info.circle.fill" : "info.circle")
+                        .frame(width: 30, height: 28)
+                }
+                .buttonStyle(PhotoVideoHUDButtonStyle(selected: showsInfo))
+                .help(L10n.string("photos.media.info"))
+                .accessibilityLabel(L10n.string("photos.media.info"))
+
+                if let photo = model.previewPhoto {
+                    Button {
+                        model.finishMotion()
+                        selectionSharingSheet = .init(kind: .createAlbum, photos: [photo])
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                            .frame(width: 30, height: 28)
+                    }
+                    .disabled(model.isManaging || model.pendingMutationID != nil || !model.managementFeatures.contains(.albums) || !model.canAddToAlbum([photo]))
+                    .help(L10n.string("photos.selectionShare.title"))
+                    .accessibilityLabel(L10n.string("photos.selectionShare.title"))
+
+                    PhotoDownloadMenu(photo: photo, model: model)
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .frame(width: 30, height: 28)
+                        .disabled(model.isSaving || !model.canDownload(photo))
+                        .help(L10n.string("photos.media.save"))
+
+                    Button {
+                        model.closePreview()
+                        model.requestDeletion(photo)
+                    } label: {
+                        Image(systemName: "trash")
+                            .frame(width: 30, height: 28)
+                    }
+                    .disabled(!model.canModifyOriginal(photo) || model.isDeleting || model.isCheckingDeletion || model.pendingDeletionPhoto != nil)
+                    .help(L10n.string("photos.delete.action"))
+                    .accessibilityLabel(L10n.string("photos.delete.action"))
+
+                    Menu {
+                        photoManagementMenuContent(photo: photo)
+                        if let folder = model.currentCoverFolder {
+                            Divider()
+                            Button {
+                                folderCoverTarget = .init(folder: folder, photo: photo)
+                            } label: {
+                                Label(L10n.string("photos.folderCover.set"), systemImage: "folder.badge.gearshape")
+                            }
+                            .disabled(model.isManaging || model.pendingMutationID != nil)
+                        }
+                        Divider()
+                        Button {
+                            model.finishMotion()
+                            managementSheet = .init(kind: .regeneratePreviews, photos: [photo])
+                        } label: {
+                            Label(L10n.string("photos.preview.rebuild"), systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .disabled(!model.canRegeneratePreviews([photo], fromPreview: true) || model.isManaging || model.pendingMutationID != nil)
+                        .accessibilityIdentifier("photos.preview.rebuild")
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .frame(width: 30, height: 28)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(L10n.string("photos.manage.actions"))
+                    .accessibilityLabel(L10n.string("photos.manage.actions"))
+                    .accessibilityIdentifier("photos.preview.actions")
+                }
+            }
+            .buttonStyle(PhotoVideoHUDButtonStyle())
+            .labelStyle(.iconOnly)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(.black.opacity(0.45), in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.75))
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 22)
+        .background(
+            LinearGradient(
+                colors: [.black.opacity(0.76), .black.opacity(0.32), .clear],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .allowsHitTesting(false)
+        )
+        .onHover { hovering in
+            isHoveringVideoChrome = hovering
+        }
+    }
+
+    private func videoNavigationArrow(direction: Int, systemImage: String, title: String) -> some View {
+        Button {
+            model.adjacentPreview(direction)
+        } label: {
+            Image(systemName: systemImage)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 40, height: 40)
+                .background(.black.opacity(0.48), in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 0.75))
+        }
+        .buttonStyle(.plain)
+        .help(title)
+        .accessibilityLabel(title)
+        .onHover { hovering in
+            isHoveringVideoChrome = hovering
+        }
     }
 
     private func managementButton(_ kind: PhotoManagementKind, photo: SynologyPhoto) -> some View {
@@ -1693,12 +1986,32 @@ struct SynologyPhotoCell: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(alignment: .bottomLeading) {
             let media = PhotoMediaPresentation(photo: photo)
-            Label(media.title, systemImage: media.symbol)
-                .font(.caption.weight(.semibold)).lineLimit(1)
-                .padding(.horizontal, 7).padding(.vertical, 4)
-                .foregroundStyle(.white).background(.black.opacity(0.75), in: Capsule())
-                .padding(6).allowsHitTesting(false)
+            if media.showsGridBadge {
+                Group {
+                    if let durationText = media.formattedDuration {
+                        HStack(spacing: 4) {
+                            Image(systemName: media.symbol)
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(durationText)
+                                .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(.black.opacity(0.62), in: Capsule())
+                    } else {
+                        Image(systemName: media.symbol)
+                            .font(.system(size: 11, weight: .semibold))
+                            .frame(width: 22, height: 22)
+                            .background(.black.opacity(0.58), in: Circle())
+                    }
+                }
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+                .padding(6)
+                .allowsHitTesting(false)
+                .accessibilityLabel(media.title)
                 .accessibilityIdentifier("photos.mediaType")
+            }
         }
         .overlay(alignment: .bottomTrailing) {
             if showsSimilarBadge, let group = photo.similarGroup {
@@ -1746,6 +2059,26 @@ struct PhotoMediaPresentation {
         case "photo", "photo360": L10n.string("photos.mediaType.photo")
         default: L10n.string("photos.mediaType.other")
         }
+    }
+
+    /// 普通静态照片在网格中不额外叠字标，仅特殊媒体类型展示紧凑图标标识。
+    var showsGridBadge: Bool {
+        photo.mediaType != "photo"
+    }
+
+    /// 视频时长仅用数字展示，不叠加冗余类型文字。
+    var formattedDuration: String? {
+        guard ["video", "video360", "video_360"].contains(photo.mediaType),
+              let duration = photo.duration,
+              duration.isFinite, duration > 0 else { return nil }
+        let totalSeconds = Int(duration.rounded())
+        let hours = totalSeconds / 3600
+        let minutes = (totalSeconds % 3600) / 60
+        let seconds = totalSeconds % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, seconds)
+        }
+        return String(format: "%d:%02d", minutes, seconds)
     }
 }
 private extension SynologyPhotoCategory {
@@ -2179,6 +2512,934 @@ private struct PhotoPreviewInformation: View {
             .foregroundStyle(.white).padding(12)
             .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 10))
             .padding(16).allowsHitTesting(false)
+        }
+    }
+}
+
+private struct PhotoVideoHUDButtonStyle: ButtonStyle {
+    var selected = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        PhotoVideoHUDButtonBody(configuration: configuration, selected: selected)
+    }
+
+    private struct PhotoVideoHUDButtonBody: View {
+        let configuration: Configuration
+        let selected: Bool
+        @State private var isHovered = false
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(selected ? Color.accentColor : .white)
+                .background(
+                    Circle()
+                        .fill(
+                            selected
+                                ? Color.accentColor.opacity(0.24)
+                                : (configuration.isPressed ? Color.white.opacity(0.24) : (isHovered ? Color.white.opacity(0.14) : .clear))
+                        )
+                )
+                .contentShape(Circle())
+                .onHover { isHovered = $0 }
+        }
+    }
+}
+
+private struct PhotoVideoPlayerView: View {
+    let source: MediaStreamSource
+    @Binding var isControlsVisible: Bool
+    var isHoveringExternalControls: Bool
+    let onDownload: (() -> Void)?
+    let onNavigate: (Int) -> Void
+    let onToggleInfo: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var player: AVPlayer?
+    @State private var resourceLoaderDelegate: DsmAVAssetResourceLoaderDelegate?
+    @State private var timeObserver: Any?
+    @State private var endObserver: NSObjectProtocol?
+    @State private var playbackGeneration = UUID()
+    @State private var isPreparing = true
+    @State private var failureMessage: String?
+    @State private var networkSpeed: Double?
+    @State private var isNetworkLoading = false
+
+    @State private var isPlaying = false
+    @State private var hasEnded = false
+    @State private var currentTime: Double = 0
+    @State private var duration: Double = 0
+    @State private var bufferedTime: Double = 0
+    @State private var isScrubbing = false
+    @State private var scrubbingTime: Double = 0
+    @State private var volume: Double = 1.0
+    @State private var isMuted = false
+    @State private var playbackRate: Float = 1.0
+    @State private var isLooping = false
+    @State private var isFillingCanvas = false
+    @State private var isHoveringBottomBar = false
+    @State private var hideControlsTask: Task<Void, Never>?
+    @State private var feedbackSymbol: String?
+    @State private var feedbackTask: Task<Void, Never>?
+
+    private let availableRates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+
+    private var displayedTime: Double {
+        isScrubbing ? scrubbingTime : currentTime
+    }
+
+    private var shouldKeepControlsVisible: Bool {
+        !isPlaying || hasEnded || isScrubbing || isHoveringBottomBar || isHoveringExternalControls || isPreparing || failureMessage != nil
+    }
+
+    private var effectiveControlsVisible: Bool {
+        isControlsVisible || shouldKeepControlsVisible
+    }
+
+    private var volumeSymbol: String {
+        if isMuted || volume <= 0.001 { return "speaker.slash.fill" }
+        if volume < 0.34 { return "speaker.wave.1.fill" }
+        if volume < 0.67 { return "speaker.wave.2.fill" }
+        return "speaker.wave.3.fill"
+    }
+
+    var body: some View {
+        ZStack {
+            VideoPlayerRepresentable(
+                player: $player,
+                controlsStyle: .none,
+                showsFrameSteppingButtons: false,
+                showsSharingServiceButton: false,
+                videoGravity: isFillingCanvas ? .resizeAspectFill : .resizeAspect
+            )
+            .allowsHitTesting(false)
+
+            // 透明交互层：单击画布零延迟播放/暂停，鼠标移动自动唤醒控制栏
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard !isPreparing, failureMessage == nil else { return }
+                    togglePlayPause(showFeedback: true)
+                }
+                .onContinuousHover { phase in
+                    switch phase {
+                    case .active:
+                        revealControlsAndScheduleHide()
+                    case .ended:
+                        scheduleControlsHide()
+                    }
+                }
+
+            if let feedbackSymbol {
+                Image(systemName: feedbackSymbol)
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 64, height: 64)
+                    .background(.black.opacity(0.58), in: Circle())
+                    .overlay(Circle().strokeBorder(.white.opacity(0.16), lineWidth: 0.75))
+                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                    .allowsHitTesting(false)
+            }
+
+            if isPreparing, failureMessage == nil {
+                VStack(spacing: 12) {
+                    ProgressView()
+                        .controlSize(.regular)
+                        .tint(.white)
+                    Text(L10n.string("ui.6ffae3d623e16c04"))
+                        .foregroundStyle(.white.opacity(0.85))
+                    if let networkSpeed, networkSpeed > 0 {
+                        Text(L10n.string("ui.6b6dde1b911d84d4", String(describing: networkSpeedText(networkSpeed))))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.68))
+                    }
+                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 18)
+                .background(.black.opacity(0.68), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.14), lineWidth: 0.75))
+                .accessibilityElement(children: .combine)
+            }
+
+            if let failureMessage {
+                VStack(spacing: 12) {
+                    Image(systemName: "video.slash")
+                        .font(.system(size: 34))
+                        .foregroundStyle(.white.opacity(0.75))
+                    Text(L10n.string("ui.e84df95c16ea8a1f"))
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                    Text(failureMessage)
+                        .font(.callout)
+                        .foregroundStyle(.white.opacity(0.75))
+                        .multilineTextAlignment(.center)
+                    HStack(spacing: 10) {
+                        Button(L10n.string("ui.b8784c8dd5636ff2")) {
+                            setupPlayer()
+                        }
+                        if let onDownload {
+                            Button(L10n.string("ui.d683d1f7d649b079"), action: onDownload)
+                                .buttonStyle(.borderedProminent)
+                        }
+                    }
+                }
+                .padding(24)
+                .frame(maxWidth: 420)
+                .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.14), lineWidth: 0.75))
+                .accessibilityElement(children: .contain)
+            }
+
+            if !isPreparing, failureMessage == nil {
+                VStack(spacing: 0) {
+                    Spacer()
+                    bottomControlBar
+                }
+                .opacity(effectiveControlsVisible ? 1 : 0)
+                .allowsHitTesting(effectiveControlsVisible)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: effectiveControlsVisible)
+            }
+        }
+        .background(
+            PhotoVideoKeyMonitor(
+                onTogglePlayPause: { togglePlayPause(showFeedback: true) },
+                onSeekBy: { delta in seek(by: delta, showFeedback: true) },
+                onAdjustVolume: { delta in adjustVolume(by: delta) },
+                onToggleMute: { toggleMute(showFeedback: true) },
+                onNavigate: onNavigate,
+                onToggleInfo: onToggleInfo,
+                onToggleLoop: { toggleLoop() },
+                onToggleFill: { toggleFillCanvas() }
+            )
+            .frame(width: 0, height: 0)
+        )
+        .onAppear {
+            setupPlayer()
+            revealControlsAndScheduleHide()
+        }
+        .onDisappear {
+            hideControlsTask?.cancel()
+            feedbackTask?.cancel()
+            cleanPlayer()
+        }
+        .onChange(of: source.request.url) { _, _ in
+            setupPlayer()
+            revealControlsAndScheduleHide()
+        }
+        .onChange(of: isHoveringExternalControls) { _, hovering in
+            if hovering {
+                isControlsVisible = true
+                hideControlsTask?.cancel()
+            } else {
+                scheduleControlsHide()
+            }
+        }
+    }
+
+    private var bottomControlBar: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 8) {
+                PhotoVideoScrubber(
+                    currentTime: displayedTime,
+                    duration: duration,
+                    bufferedTime: bufferedTime,
+                    onScrubChanged: { target in
+                        isScrubbing = true
+                        scrubbingTime = target
+                        revealControlsAndScheduleHide()
+                    },
+                    onScrubEnded: { target in
+                        isScrubbing = false
+                        seek(to: target)
+                        revealControlsAndScheduleHide()
+                    }
+                )
+
+                HStack(spacing: 10) {
+                    HStack(spacing: 4) {
+                        Button {
+                            seek(by: -10, showFeedback: false)
+                        } label: {
+                            Image(systemName: "gobackward.10")
+                                .font(.system(size: 14, weight: .medium))
+                                .frame(width: 30, height: 30)
+                        }
+                        .help(L10n.string("photos.video.seekBackward"))
+                        .accessibilityLabel(L10n.string("photos.video.seekBackward"))
+
+                        Button {
+                            togglePlayPause(showFeedback: false)
+                        } label: {
+                            Image(systemName: hasEnded ? "arrow.counterclockwise" : (isPlaying ? "pause.fill" : "play.fill"))
+                                .font(.system(size: 16, weight: .semibold))
+                                .frame(width: 34, height: 34)
+                                .background(.white.opacity(0.16), in: Circle())
+                        }
+                        .help(L10n.string(hasEnded ? "photos.video.replay" : (isPlaying ? "photos.video.pause" : "photos.video.play")))
+                        .accessibilityLabel(L10n.string(hasEnded ? "photos.video.replay" : (isPlaying ? "photos.video.pause" : "photos.video.play")))
+
+                        Button {
+                            seek(by: 10, showFeedback: false)
+                        } label: {
+                            Image(systemName: "goforward.10")
+                                .font(.system(size: 14, weight: .medium))
+                                .frame(width: 30, height: 30)
+                        }
+                        .help(L10n.string("photos.video.seekForward"))
+                        .accessibilityLabel(L10n.string("photos.video.seekForward"))
+                    }
+
+                    Text("\(formatPlaybackTime(displayedTime)) / \(formatPlaybackTime(duration))")
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.88))
+                        .padding(.leading, 4)
+
+                    Spacer(minLength: 8)
+
+                    if isNetworkLoading, let networkSpeed, networkSpeed > 0 {
+                        Label(networkSpeedText(networkSpeed), systemImage: "arrow.down.circle")
+                            .font(.system(size: 11).monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.75))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(.white.opacity(0.1), in: Capsule())
+                    }
+
+                    HStack(spacing: 6) {
+                        Button {
+                            toggleMute(showFeedback: false)
+                        } label: {
+                            Image(systemName: volumeSymbol)
+                                .font(.system(size: 13, weight: .medium))
+                                .frame(width: 28, height: 28)
+                        }
+                        .help(L10n.string(isMuted || volume <= 0.001 ? "photos.video.unmute" : "photos.video.mute"))
+                        .accessibilityLabel(L10n.string(isMuted || volume <= 0.001 ? "photos.video.unmute" : "photos.video.mute"))
+
+                        Slider(
+                            value: Binding(
+                                get: { isMuted ? 0 : volume },
+                                set: { newValue in
+                                    volume = newValue
+                                    isMuted = newValue <= 0.001
+                                    applyAudioSettings()
+                                    revealControlsAndScheduleHide()
+                                }
+                            ),
+                            in: 0...1
+                        )
+                        .controlSize(.mini)
+                        .tint(.white)
+                        .frame(width: 74)
+                        .accessibilityLabel(L10n.string("photos.video.volume"))
+                    }
+
+                    Menu {
+                        ForEach(availableRates, id: \.self) { rate in
+                            Button {
+                                setPlaybackRate(rate)
+                            } label: {
+                                if abs(playbackRate - rate) < 0.01 {
+                                    Label(rateLabel(rate), systemImage: "checkmark")
+                                } else {
+                                    Text(rateLabel(rate))
+                                }
+                            }
+                        }
+                    } label: {
+                        Text(rateLabel(playbackRate))
+                            .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(abs(playbackRate - 1.0) > 0.01 ? Color.accentColor : .white.opacity(0.9))
+                            .padding(.horizontal, 8)
+                            .frame(height: 26)
+                            .background(.white.opacity(abs(playbackRate - 1.0) > 0.01 ? 0.18 : 0.1), in: Capsule())
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(L10n.string("photos.video.speed"))
+                    .accessibilityLabel(L10n.string("photos.video.speed"))
+
+                    Button {
+                        toggleLoop()
+                    } label: {
+                        Image(systemName: "repeat")
+                            .font(.system(size: 13, weight: .medium))
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(PhotoVideoHUDButtonStyle(selected: isLooping))
+                    .help(L10n.string("photos.video.loop"))
+                    .accessibilityLabel(L10n.string("photos.video.loop"))
+
+                    Button {
+                        toggleFillCanvas()
+                    } label: {
+                        Image(systemName: isFillingCanvas ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(PhotoVideoHUDButtonStyle(selected: isFillingCanvas))
+                    .help(L10n.string(isFillingCanvas ? "photos.video.fitScreen" : "photos.video.fillScreen"))
+                    .accessibilityLabel(L10n.string(isFillingCanvas ? "photos.video.fitScreen" : "photos.video.fillScreen"))
+                }
+                .buttonStyle(PhotoVideoHUDButtonStyle())
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 12)
+            .background(.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.14), lineWidth: 0.75))
+            .frame(maxWidth: 880)
+            .padding(.horizontal, 18)
+            .padding(.bottom, 16)
+            .onHover { hovering in
+                isHoveringBottomBar = hovering
+                if hovering {
+                    isControlsVisible = true
+                    hideControlsTask?.cancel()
+                } else {
+                    scheduleControlsHide()
+                }
+            }
+        }
+        .padding(.top, 26)
+        .background(
+            LinearGradient(
+                colors: [.clear, .black.opacity(0.35), .black.opacity(0.76)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .allowsHitTesting(false)
+        )
+    }
+
+    private func setupPlayer() {
+        cleanPlayer()
+        isPreparing = true
+        failureMessage = nil
+        networkSpeed = nil
+        isNetworkLoading = false
+        isPlaying = false
+        hasEnded = false
+        currentTime = 0
+        duration = 0
+        bufferedTime = 0
+        isScrubbing = false
+
+        let generation = UUID()
+        playbackGeneration = generation
+
+        let delegate = DsmAVAssetResourceLoaderDelegate(source: source) { message in
+            Task { @MainActor in
+                guard playbackGeneration == generation else { return }
+                isPreparing = false
+                isPlaying = false
+                failureMessage = message.replacingOccurrences(of: L10n.string("ui.fa33e10009759859"), with: L10n.string("ui.c20f7618d330a854"))
+                player?.pause()
+            }
+        } onLoadingMetrics: { speed, isLoading in
+            Task { @MainActor in
+                guard playbackGeneration == generation else { return }
+                networkSpeed = speed
+                isNetworkLoading = isLoading
+            }
+        }
+        resourceLoaderDelegate = delegate
+
+        let suffix = source.fileExtension.map { ".\($0)" } ?? ".mp4"
+        guard let assetURL = URL(string: "lanstash-media://stream/\(UUID().uuidString)\(suffix)") else {
+            failureMessage = L10n.string("ui.5b623f125f236df3")
+            isPreparing = false
+            return
+        }
+        let asset = AVURLAsset(url: assetURL)
+        asset.resourceLoader.setDelegate(
+            delegate,
+            queue: DispatchQueue(label: "io.github.qwertyuiop1995.lanstash.photos-video-loader")
+        )
+        let playerItem = AVPlayerItem(asset: asset)
+        let newPlayer = AVPlayer(playerItem: playerItem)
+        newPlayer.volume = Float(volume)
+        newPlayer.isMuted = isMuted
+        player = newPlayer
+
+        timeObserver = newPlayer.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.15, preferredTimescale: 600),
+            queue: .main
+        ) { time in
+            MainActor.assumeIsolated {
+                guard playbackGeneration == generation else { return }
+                let seconds = CMTimeGetSeconds(time)
+                if seconds.isFinite, !isScrubbing {
+                    currentTime = max(0, seconds)
+                }
+                if let item = newPlayer.currentItem {
+                    let itemDuration = CMTimeGetSeconds(item.duration)
+                    if itemDuration.isFinite, itemDuration > 0 {
+                        duration = itemDuration
+                    }
+                    if let range = item.loadedTimeRanges.last?.timeRangeValue {
+                        let loadedEnd = CMTimeGetSeconds(CMTimeAdd(range.start, range.duration))
+                        if loadedEnd.isFinite {
+                            bufferedTime = max(0, loadedEnd)
+                        }
+                    }
+                }
+                isPlaying = newPlayer.timeControlStatus != .paused && newPlayer.rate > 0
+            }
+        }
+
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: playerItem,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                guard playbackGeneration == generation else { return }
+                if isLooping {
+                    hasEnded = false
+                    newPlayer.seek(to: .zero) { _ in
+                        MainActor.assumeIsolated {
+                            guard playbackGeneration == generation else { return }
+                            newPlayer.playImmediately(atRate: playbackRate)
+                            isPlaying = true
+                        }
+                    }
+                } else {
+                    hasEnded = true
+                    isPlaying = false
+                    isControlsVisible = true
+                    hideControlsTask?.cancel()
+                }
+            }
+        }
+
+        Task {
+            do {
+                let playable = try await asset.load(.isPlayable)
+                let loadedDuration = try? await asset.load(.duration)
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    guard playbackGeneration == generation else { return }
+                    guard playable else {
+                        isPreparing = false
+                        failureMessage = L10n.string("ui.a9df5c3dfdbf9c18")
+                        return
+                    }
+                    if let loadedDuration {
+                        let seconds = CMTimeGetSeconds(loadedDuration)
+                        if seconds.isFinite, seconds > 0 {
+                            duration = seconds
+                        }
+                    }
+                    isPreparing = false
+                    newPlayer.playImmediately(atRate: playbackRate)
+                    isPlaying = true
+                    revealControlsAndScheduleHide()
+                }
+            } catch {
+                await MainActor.run {
+                    guard playbackGeneration == generation, failureMessage == nil else { return }
+                    isPreparing = false
+                    failureMessage = L10n.string("ui.d8af503f7d5ff85b")
+                }
+            }
+        }
+    }
+
+    private func cleanPlayer() {
+        playbackGeneration = UUID()
+        if let timeObserver, let player {
+            player.removeTimeObserver(timeObserver)
+        }
+        timeObserver = nil
+        if let endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
+        }
+        endObserver = nil
+        player?.pause()
+        player = nil
+        resourceLoaderDelegate?.cancelAll()
+        resourceLoaderDelegate = nil
+        networkSpeed = nil
+        isNetworkLoading = false
+        isPlaying = false
+    }
+
+    private func togglePlayPause(showFeedback: Bool) {
+        guard let player else { return }
+        if hasEnded {
+            hasEnded = false
+            currentTime = 0
+            player.seek(to: .zero) { _ in
+                MainActor.assumeIsolated {
+                    player.playImmediately(atRate: playbackRate)
+                    isPlaying = true
+                    revealControlsAndScheduleHide()
+                }
+            }
+            if showFeedback { showTransientFeedback("play.fill") }
+            return
+        }
+        if isPlaying {
+            player.pause()
+            isPlaying = false
+            isControlsVisible = true
+            hideControlsTask?.cancel()
+            if showFeedback { showTransientFeedback("pause.fill") }
+        } else {
+            player.playImmediately(atRate: playbackRate)
+            isPlaying = true
+            revealControlsAndScheduleHide()
+            if showFeedback { showTransientFeedback("play.fill") }
+        }
+    }
+
+    private func seek(by delta: Double, showFeedback: Bool) {
+        let base = isScrubbing ? scrubbingTime : currentTime
+        let upperBound = duration > 0 ? duration : max(base, 0)
+        let target = min(max(base + delta, 0), upperBound)
+        seek(to: target)
+        revealControlsAndScheduleHide()
+        if showFeedback {
+            showTransientFeedback(delta < 0 ? "gobackward.10" : "goforward.10")
+        }
+    }
+
+    private func seek(to seconds: Double) {
+        guard let player else { return }
+        let clamped = duration > 0 ? min(max(seconds, 0), duration) : max(seconds, 0)
+        currentTime = clamped
+        if hasEnded, clamped < duration {
+            hasEnded = false
+        }
+        let target = CMTime(seconds: clamped, preferredTimescale: 600)
+        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    private func adjustVolume(by delta: Double) {
+        let next = min(max((isMuted ? 0 : volume) + delta, 0), 1)
+        volume = next
+        isMuted = next <= 0.001
+        applyAudioSettings()
+        revealControlsAndScheduleHide()
+        showTransientFeedback(volumeSymbol)
+    }
+
+    private func toggleMute(showFeedback: Bool) {
+        if isMuted {
+            isMuted = false
+            if volume <= 0.001 { volume = 0.5 }
+        } else {
+            isMuted = true
+        }
+        applyAudioSettings()
+        revealControlsAndScheduleHide()
+        if showFeedback { showTransientFeedback(volumeSymbol) }
+    }
+
+    private func applyAudioSettings() {
+        player?.isMuted = isMuted
+        player?.volume = Float(volume)
+    }
+
+    private func setPlaybackRate(_ rate: Float) {
+        playbackRate = rate
+        if isPlaying {
+            player?.rate = rate
+        }
+        revealControlsAndScheduleHide()
+    }
+
+    private func toggleLoop() {
+        isLooping.toggle()
+        revealControlsAndScheduleHide()
+    }
+
+    private func toggleFillCanvas() {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+            isFillingCanvas.toggle()
+        }
+        revealControlsAndScheduleHide()
+    }
+
+    private func revealControlsAndScheduleHide() {
+        isControlsVisible = true
+        scheduleControlsHide()
+    }
+
+    private func scheduleControlsHide() {
+        hideControlsTask?.cancel()
+        guard !shouldKeepControlsVisible else { return }
+        hideControlsTask = Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            if !shouldKeepControlsVisible {
+                isControlsVisible = false
+            }
+        }
+    }
+
+    private func showTransientFeedback(_ symbol: String) {
+        feedbackTask?.cancel()
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
+            feedbackSymbol = symbol
+        }
+        feedbackTask = Task {
+            try? await Task.sleep(for: .milliseconds(650))
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .easeIn(duration: 0.2)) {
+                feedbackSymbol = nil
+            }
+        }
+    }
+
+    private func rateLabel(_ rate: Float) -> String {
+        if abs(rate - Float(Int(rate))) < 0.01 {
+            return "\(Int(rate))×"
+        }
+        return String(format: "%g×", rate)
+    }
+
+    private func formatPlaybackTime(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "00:00" }
+        let total = Int(seconds.rounded(.down))
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, secs)
+        }
+        return String(format: "%02d:%02d", minutes, secs)
+    }
+}
+
+private struct PhotoVideoScrubber: View {
+    let currentTime: Double
+    let duration: Double
+    let bufferedTime: Double
+    let onScrubChanged: (Double) -> Void
+    let onScrubEnded: (Double) -> Void
+
+    @State private var isHovered = false
+    @State private var isDragging = false
+    @State private var hoverLocationX: CGFloat?
+
+    private var progressFraction: Double {
+        guard duration > 0 else { return 0 }
+        return min(max(currentTime / duration, 0), 1)
+    }
+
+    private var bufferedFraction: Double {
+        guard duration > 0 else { return 0 }
+        return min(max(bufferedTime / duration, 0), 1)
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = max(proxy.size.width, 1)
+            let trackHeight: CGFloat = (isHovered || isDragging) ? 6 : 4
+            let knobSize: CGFloat = isDragging ? 14 : (isHovered ? 12 : 0)
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(.white.opacity(0.22))
+                    .frame(height: trackHeight)
+
+                Capsule()
+                    .fill(.white.opacity(0.38))
+                    .frame(width: width * bufferedFraction, height: trackHeight)
+
+                Capsule()
+                    .fill(.white)
+                    .frame(width: width * progressFraction, height: trackHeight)
+
+                if knobSize > 0 {
+                    Circle()
+                        .fill(.white)
+                        .shadow(color: .black.opacity(0.4), radius: 2, y: 1)
+                        .frame(width: knobSize, height: knobSize)
+                        .offset(x: min(max(width * progressFraction - knobSize / 2, 0), max(0, width - knobSize)))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .overlay(alignment: .topLeading) {
+                if let hoverLocationX, duration > 0, isHovered || isDragging {
+                    let fraction = min(max(Double(hoverLocationX / width), 0), 1)
+                    let hoverSeconds = fraction * duration
+                    let clampedX = min(max(hoverLocationX, 26), max(26, width - 26))
+                    Text(formatScrubberTime(hoverSeconds))
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.white.opacity(0.16), lineWidth: 0.75))
+                        .position(x: clampedX, y: -14)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let location):
+                    isHovered = true
+                    hoverLocationX = location.x
+                case .ended:
+                    isHovered = false
+                    if !isDragging { hoverLocationX = nil }
+                }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        guard duration > 0 else { return }
+                        isDragging = true
+                        hoverLocationX = value.location.x
+                        let fraction = min(max(Double(value.location.x / width), 0), 1)
+                        onScrubChanged(fraction * duration)
+                    }
+                    .onEnded { value in
+                        guard duration > 0 else { return }
+                        isDragging = false
+                        let fraction = min(max(Double(value.location.x / width), 0), 1)
+                        onScrubEnded(fraction * duration)
+                        if !isHovered { hoverLocationX = nil }
+                    }
+            )
+        }
+        .frame(height: 20)
+        .accessibilityLabel(L10n.string("photos.video.progress"))
+    }
+
+    private func formatScrubberTime(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "00:00" }
+        let total = Int(seconds.rounded(.down))
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, secs)
+        }
+        return String(format: "%02d:%02d", minutes, secs)
+    }
+}
+
+private struct PhotoVideoKeyMonitor: NSViewRepresentable {
+    let onTogglePlayPause: () -> Void
+    let onSeekBy: (Double) -> Void
+    let onAdjustVolume: (Double) -> Void
+    let onToggleMute: () -> Void
+    let onNavigate: (Int) -> Void
+    let onToggleInfo: () -> Void
+    let onToggleLoop: () -> Void
+    let onToggleFill: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        context.coordinator.hostView = view
+        context.coordinator.start()
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        context.coordinator.parent = self
+        context.coordinator.hostView = nsView
+    }
+
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        coordinator.stop()
+    }
+
+    @MainActor final class Coordinator {
+        var parent: PhotoVideoKeyMonitor
+        weak var hostView: NSView?
+        private var monitor: Any?
+
+        init(parent: PhotoVideoKeyMonitor) {
+            self.parent = parent
+        }
+
+        func start() {
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self else { return event }
+                return self.handle(event)
+            }
+        }
+
+        func stop() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+
+        private func handle(_ event: NSEvent) -> NSEvent? {
+            guard let window = hostView?.window,
+                  window.isKeyWindow,
+                  window.attachedSheet == nil else {
+                return event
+            }
+            if let responder = window.firstResponder,
+               responder is NSTextView || responder is NSTextField {
+                return event
+            }
+            let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            if modifiers.contains(.command) || modifiers.contains(.control) {
+                return event
+            }
+
+            switch event.keyCode {
+            case 49 where modifiers.isEmpty: // Space
+                parent.onTogglePlayPause()
+                return nil
+            case 123: // Left Arrow
+                if modifiers.contains(.option) {
+                    parent.onSeekBy(-10)
+                } else if modifiers.isEmpty {
+                    parent.onNavigate(-1)
+                } else {
+                    return event
+                }
+                return nil
+            case 124: // Right Arrow
+                if modifiers.contains(.option) {
+                    parent.onSeekBy(10)
+                } else if modifiers.isEmpty {
+                    parent.onNavigate(1)
+                } else {
+                    return event
+                }
+                return nil
+            case 126 where modifiers.isEmpty: // Up Arrow
+                parent.onAdjustVolume(0.1)
+                return nil
+            case 125 where modifiers.isEmpty: // Down Arrow
+                parent.onAdjustVolume(-0.1)
+                return nil
+            case 38 where modifiers.isEmpty: // J
+                parent.onSeekBy(-10)
+                return nil
+            case 37 where modifiers.isEmpty: // L
+                parent.onSeekBy(10)
+                return nil
+            case 46 where modifiers.isEmpty: // M
+                parent.onToggleMute()
+                return nil
+            case 34 where modifiers.isEmpty: // I
+                parent.onToggleInfo()
+                return nil
+            case 15 where modifiers.isEmpty: // R
+                parent.onToggleLoop()
+                return nil
+            case 3 where modifiers.isEmpty: // F
+                parent.onToggleFill()
+                return nil
+            default:
+                return event
+            }
         }
     }
 }

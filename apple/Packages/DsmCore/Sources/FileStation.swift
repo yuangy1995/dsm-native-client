@@ -686,7 +686,7 @@ public enum PreviewKind: String, Codable, Sendable {
 
     public static func classify(_ item: FileItem) -> PreviewKind {
         let ext = item.fileExtension?.lowercased() ?? ""
-        if ["jpg", "jpeg", "png", "gif", "heic", "heif", "webp", "tif", "tiff", "bmp"].contains(ext) {
+        if ["jpg", "jpeg", "png", "gif", "heic", "heif", "hif", "webp", "tif", "tiff", "bmp"].contains(ext) {
             return .image
         }
         if ext == "pdf" {

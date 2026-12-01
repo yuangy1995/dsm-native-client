@@ -337,9 +337,9 @@ Mac 编辑窗口将原始详情快照传回模型；保存前重新核对，保�
 创建、启停、运行或删除。真实写验收必须另行授权专用、可恢复任务，结果仅回传脱敏
 步骤与错误；不提供脚本、邮箱、主机、账号、凭据或原始响应。
 <a id="dsm-system-update-install"></a>
-## DSM 在线补丁下载与安装
+## DSM 在线系统与补丁更新
 
-端点组 `dsm-system-update-install`，组件 `dsm-core`，内部 `mixed` 操作，风险 `critical`。安装会中断服务并可能重启 NAS；只支持在线单机 `smallupdate`，不上传本地固件，不执行降级、取消或猜测迁移步骤。路径及参数编码由 `SYNO.API.Info` 发现；`requestFormat=json` 表示参数值 JSON 编码，不改变 HTTP 表单正文。
+端点组 `dsm-system-update-install`，组件 `dsm-core`，内部 `mixed` 操作，风险 `critical`。安装会中断服务并可能重启 NAS；支持在线单机 `smallupdate` 与具备 `PreCheck` v2 能力的 `dsm` 跨版本更新，不上传本地固件，不执行降级、取消或猜测迁移步骤。路径及参数编码由 `SYNO.API.Info` 发现；`requestFormat=json` 表示参数值 JSON 编码，不改变 HTTP 表单正文。
 
 ### 请求与状态
 
@@ -349,22 +349,23 @@ Mac 编辑窗口将原始详情快照传回模型；保存前重新核对，保�
 | `SYNO.Core.Upgrade.Server.Download.start` | 2 | `target="update"`、`need_auto_smallupdate=true` | 开始服务器提供的在线更新下载；成功响应不表示下载完成 |
 | `SYNO.Core.Upgrade.Server.Download.progress` | 2 | `need_download_target=true` | `percent:Number`、`status`、`target`、`version` |
 | `SYNO.Core.Upgrade.status` | 1 | `feasibility_check=true` | 安装许可与可行性；`check_type=hard/soft` 分别有阻断/额外确认提示 |
-| `SYNO.Core.Upgrade.check_having_upgradeable_drives` | 1 | `upgrade_to={base:buildnumber,nano:smallfixnumber}` | 官方安装前驱动检查；失败停止，响应真值影响官方重启提示，客户端统一明确提示可能重启 |
+| `SYNO.Core.Upgrade.check_having_upgradeable_drives` | 1 | `upgrade_to={base:buildnumber,nano:smallfixnumber}` | 官方安装前驱动检查；返回布尔值，失败停止，客户端统一明确提示可能重启 |
+| `SYNO.Core.Upgrade.PreCheck.start` | 2 | `lang="chs"\|"enu"`、`type="server"` | 仅 `upgradetype="dsm"` 调用；返回 `eulacheck`、`eulacheck_content`、`precheck`、`precheck_info:{can_continue,leading_note,message}` |
 | `SYNO.Core.Upgrade.start` | 1 | `force=true`、`type="server"` | 明确成功仅表示接受安装；提交阶段断线或 HTTP 5xx 保留结果未知且不重放 |
 | `SYNO.Core.Upgrade.progress` | 1 | 无 | `percent:Number`、`type`、`step`；`step` 具体值尚未形成稳定映射，不由它猜测迁移/重启阶段 |
 
-已观察 `basic_status` 的 `none`、`downloading`、`ready_upgrade`；官方脚本静态确认 `upgrading` 表示安装中、`system_busy` 表示系统忙。安装中可只读读取进度，未知或非 `update` 下载目标不冒充当前补丁。`patch_info` 包含 `buildnumber`、`smallfixnumber`、`upgradetype="smallupdate"`、`type="smallupdate"`、`reboot="now"`、`restart_all`、`restart_some`、`restart_pkgs`、`restart_servs`。不保存机型唯一标识或私有地址。百分比仅接受 0–100 的有效数字，缺失时显示不定进度，不自行计时填充。
+已观察 `basic_status` 的 `none`、`downloading`、`ready_upgrade`；官方脚本静态确认 `upgrading` 表示安装中、`system_busy` 表示系统忙。安装中可只读读取进度，未知或非 `update` 下载目标不冒充当前更新。`patch_info` 包含 `buildnumber`、`smallfixnumber`、`upgradetype`（`"smallupdate"` 或 `"dsm"`）、`reboot`（补丁可为 `"now"`，大版本观察为布尔 `true`）、`restart_all`、`restart_some`、`restart_pkgs`、`restart_servs`。不保存机型唯一标识或私有地址。百分比仅接受 0–100 的有效数字，缺失时显示不定进度，不自行计时填充。
 
 ### 许可、确认与恢复
 
-- 下载前重新检查相同候选及 `status=none / allow_upgrade=true`；安装前及用户确认后均重新检查相同候选、已下载补丁的 build/Update、实际许可、可行性和驱动检查。
-- 安装确认绑定一次性计划。任何 `hard`、`soft` 或未知可行性警告均转到 DSM；不跳过额外后果确认。发现 `SYNO.SHA.Upgrade` 时保留集群专用流程，普通安装入口关闭；大版本 `dsm` 需要另有 `PreCheck.start`，不复用补丁流程。
+- 下载前重新检查相同候选及 `status=none / allow_upgrade=true`；安装前及用户确认后均重新检查相同候选、已下载版本的 build/Update、实际许可、可行性、驱动检查及（大版本时）`PreCheck.start` v2。
+- 安装确认绑定一次性计划。任何 `status(feasibility_check=true)` 的 `hard`、`soft` 或未知可行性警告均转到 DSM；发现 `SYNO.SHA.Upgrade` 时保留集群专用流程，普通安装入口关闭。大版本 `dsm` 必须完成 `PreCheck.start` v2：`precheck_info.can_continue != true` 为硬阻断，清洗 HTML 后向用户展示具体原因并禁止安装；`can_continue == true` 且存在警告或存在服务条款（`eulacheck`）时须向用户完整展示并确认，缺少条款正文或确认期间预检结果变化均停止提交。
 - 重复安装和电源操作互斥；可能提交后只读查询。带 DSM 错误码的明确拒绝或提交前证书错误可以释放安装保护，HTTP 5xx 等没有明确拒绝证据的响应保留结果未知。关闭弹窗不取消 NAS 工作；再打开继续读取同一内存状态。不新增持久化记录、不保存会话或凭据。重新登录或重启 App 后重新检查 NAS 当前版本，不自动认领或重放旧安装。
-- 安装期间只读取 NAS 本机版本和进度，不依赖外部更新服务器再次返回候选。安装 100% 只进入等待恢复；只有 `basic_status` 返回 `none`、`System.info.firmware_ver` 的完整版本与已确认目标一致，且含目标 build/Update，才能报告更新完成。需要重启的补丁还须用 `System.info.up_time` 核对启动发生在安装提交后；运行时间缺失时保留未确认状态。缺少补丁号、旧版本、候选消失或网络恢复均不足以确认成功。
+- 安装期间只读取 NAS 本机版本和进度，不依赖外部更新服务器再次返回候选。安装 100% 只进入等待恢复；只有 `basic_status` 返回 `none`、`System.info.firmware_ver` 的完整版本与已确认目标一致，且含目标 build/Update，才能报告更新完成。需要重启的更新（含全部 `dsm` 跨版本更新）还须用 `System.info.up_time` 核对启动发生在安装提交后；运行时间缺失时保留未确认状态。缺少补丁号、旧版本、候选消失或网络恢复均不足以确认成功。
 - 网络不可达/超时显示等待恢复；认证、权限和证书错误停止自动读取并给出恢复动作。轮询每 5 秒，最长 40 分钟，超时后保留未确认状态并允许用户手动回读。
 
 ### 证据与五端影响
 
-[2026-10-22 官方升级观察](../environments/INDEX.md#2026-10-22-dsm-update-observation)覆盖 DSM 7.2.1-69057 Update 12 到 Update 13 的下载、安装接受、进度与重启后版本回读；这是官方页面的行为证据，不是原生客户端实际安装验收。驱动检查响应完整结构与其他升级类型仍未验证。
+[2026-10-22 官方升级观察](../environments/INDEX.md#2026-10-22-dsm-update-observation)覆盖 DSM 7.2.1-69057 Update 12 到 Update 13 的下载、安装接受、进度与重启后版本回读；[2026-12-01 跨版本前置检查观察](../environments/INDEX.md#2026-12-01-dsm-major-update-precheck)覆盖 DSM 7.2.1-69057 Update 13 面向 DSM 7.2.2-72806 Update 11 的 `basic_status`、`status`、`PreCheck.start` v2（硬阻断形态）与 `check_having_upgradeable_drives` 布尔返回只读结构。以上均不是原生客户端实际提交安装的验收；大版本实际安装、EULA/软警告确认后提交与重启回读仍未验证。
 
-macOS 使用增量共享领域类型与 Repository 默认不支持方法实现；iPhone/iPad 不新增安装入口，Windows/Android 代码与安装范围不变。合成回归检查许可、版本变化、额外警告、重复提交、断线未知与阶段展示；未完成的真实环境项只见[当前限制](../../../progress/KNOWN_LIMITATIONS.md)。
+macOS 使用向后兼容的增量共享领域类型与 Repository 实现；iPhone/iPad 不新增安装入口，Windows/Android 代码与安装范围不变。合成回归检查许可、版本变化、可行性警告、大版本 `PreCheck` 硬阻断/软警告/EULA、重复提交、断线未知与阶段展示；未完成的真实环境项只见[当前限制](../../../progress/KNOWN_LIMITATIONS.md)。
