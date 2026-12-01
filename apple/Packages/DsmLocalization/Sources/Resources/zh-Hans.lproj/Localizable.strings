@@ -7527,3 +7527,24 @@
 "mobile.files.preview.text.save-unverified" = "更改可能已发送到 NAS，但尚未确认写入一致。请刷新文件后再检查内容。";
 "mobile.files.preview.text.save-failed" = "未能保存文本，请检查网络连接和写入权限后重试。";
 "mobile.files.preview.text.editor-label" = "文本编辑区域";
+
+"photos.video.play" = "播放";
+"photos.video.pause" = "暂停";
+"photos.video.replay" = "重新播放";
+"photos.video.seekBackward" = "快退 10 秒";
+"photos.video.seekForward" = "快进 10 秒";
+"photos.video.mute" = "静音";
+"photos.video.unmute" = "取消静音";
+"photos.video.volume" = "音量";
+"photos.video.speed" = "播放速度";
+"photos.video.loop" = "循环播放";
+"photos.video.fitScreen" = "适应画面";
+"photos.video.fillScreen" = "填充画面";
+"photos.video.progress" = "播放进度";
+
+"system-update.precheck.title" = "更新前注意事项";
+"system-update.precheck.blocked" = "当前无法开始安装，请先处理以下事项后重试：";
+"system-update.precheck.eula-title" = "服务条款";
+"system-update.precheck.eula-agree" = "我已阅读并同意上述服务条款";
+"system-update.precheck.acknowledge" = "我已了解上述注意事项与重启影响，继续安装更新";
+"system-update.precheck.failed" = "未能完成更新前检查，请重试或打开 DSM 的“更新和还原”继续。";

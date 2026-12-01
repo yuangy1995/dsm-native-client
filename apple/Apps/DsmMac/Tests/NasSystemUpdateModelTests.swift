@@ -56,6 +56,22 @@ import XCTest
         await model.refresh(); XCTAssertEqual(model.phase, .ready)
         let prepared = await model.prepareInstallation(); XCTAssertTrue(prepared)
     }
+
+    func test前置检查硬阻断保持就绪状态并展示原因() async throws {
+        let repository = SystemUpdateRepositoryFixture(), model = NasSystemUpdateModel(repository: repository)
+        await repository.setStatus(.init(phase: .ready, canInstall: true))
+        await repository.setPrepareFailure(.conflict, message: "请先卸载不兼容套件")
+        await model.refresh()
+        let prepared = await model.prepareInstallation()
+        XCTAssertFalse(prepared)
+        XCTAssertEqual(model.phase, .ready)
+        XCTAssertEqual(model.preCheckBlockedMessage, "请先卸载不兼容套件")
+        XCTAssertFalse(model.installationSubmitted)
+        await repository.setPrepareFailure(nil, message: nil)
+        let retried = await model.prepareInstallation()
+        XCTAssertTrue(retried)
+        XCTAssertNil(model.preCheckBlockedMessage)
+    }
 }
 
 actor SystemUpdateRepositoryFixture: NasSettingsRepository {
@@ -63,6 +79,7 @@ actor SystemUpdateRepositoryFixture: NasSettingsRepository {
     var current = "DSM 7.2.1-69057 Update 12"
     var progress = 5.0
     var failure: AppErrorCategory?
+    var prepareFailure: (category: AppErrorCategory, message: String)?
     var installFailure: AppErrorCategory?
     private(set) var installCount = 0
     func setStatus(_ value: NasSystemUpdateStatus) { status = value }
@@ -72,6 +89,10 @@ actor SystemUpdateRepositoryFixture: NasSettingsRepository {
     }
     func setProgress(_ value: Double) { progress = value }
     func setFailure(_ value: AppErrorCategory?) { failure = value }
+    func setPrepareFailure(_ category: AppErrorCategory?, message: String?) {
+        if let category { prepareFailure = (category, message ?? "Fixture blocked") }
+        else { prepareFailure = nil }
+    }
     func setInstallFailure(_ value: AppErrorCategory?) { installFailure = value }
     func checkSystemUpdate() async throws -> NasSystemUpdateInfo {
         if let failure { throw AppError(category: failure, isRetryable: false, safeUserMessage: "Fixture error") }
@@ -82,7 +103,12 @@ actor SystemUpdateRepositoryFixture: NasSettingsRepository {
         return status.phase == .installing ? .init(phase: .installing, percent: progress) : status
     }
     func downloadSystemUpdate(expectedVersion: String) async throws { status = .init(phase: .downloading, percent: 20) }
-    func prepareSystemUpdate(expectedVersion: String) async throws -> NasSystemUpdatePlan { .init(version: expectedVersion, build: 69057, update: 13) }
+    func prepareSystemUpdate(expectedVersion: String) async throws -> NasSystemUpdatePlan {
+        if let prepareFailure {
+            throw AppError(category: prepareFailure.category, isRetryable: false, safeUserMessage: prepareFailure.message)
+        }
+        return .init(version: expectedVersion, build: 69057, update: 13)
+    }
     func installSystemUpdate(plan: NasSystemUpdatePlan) async throws -> NasSystemUpdateSubmission {
         if let installFailure { throw AppError(category: installFailure, isRetryable: false, safeUserMessage: "Fixture rejection") }
         installCount += 1; status = .init(phase: .installing); return .accepted

@@ -13,6 +13,7 @@ final class NasSystemUpdateModel {
     private(set) var percent: Double?
     private(set) var isBusy = false
     private(set) var errorMessage: String?
+    private(set) var preCheckBlockedMessage: String?
     private(set) var canInstall = false
     private(set) var installationSubmitted = false
     private(set) var plan: NasSystemUpdatePlan?
@@ -28,6 +29,7 @@ final class NasSystemUpdateModel {
         isBusy = true
         defer { isBusy = false }
         errorMessage = nil
+        preCheckBlockedMessage = nil
         do {
             if installationSubmitted {
                 let status = try await repository.loadSystemUpdateStatus()
@@ -89,15 +91,24 @@ final class NasSystemUpdateModel {
 
     func prepareInstallation() async -> Bool {
         guard !isBusy, !installationSubmitted, phase == .ready, canInstall, let version = info?.latestVersion else { return false }
-        isBusy = true; errorMessage = nil; plan = nil
+        isBusy = true; errorMessage = nil; preCheckBlockedMessage = nil; plan = nil
         defer { isBusy = false }
-        do { plan = try await repository.prepareSystemUpdate(expectedVersion: version); return true }
-        catch { handle(error); return false }
+        do {
+            plan = try await repository.prepareSystemUpdate(expectedVersion: version)
+            return true
+        } catch let error as AppError where error.category == .conflict {
+            // 前置检查硬阻断或候选冲突时停留在就绪页展示清晰原因，便于用户处理后直接重试。
+            preCheckBlockedMessage = error.safeUserMessage
+            return false
+        } catch {
+            handle(error)
+            return false
+        }
     }
 
     func install() async {
         guard !isBusy, !installationSubmitted, phase == .ready, let plan else { return }
-        isBusy = true; errorMessage = nil; percent = nil
+        isBusy = true; errorMessage = nil; preCheckBlockedMessage = nil; percent = nil
         do {
             let result = try await repository.installSystemUpdate(plan: plan)
             // 接受或结果未知后只读跟踪；预检拒绝可以在处理原因后重新确认。

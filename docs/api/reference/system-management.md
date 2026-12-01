@@ -12,7 +12,7 @@
 | 安装、更新、SPK上传 | Package/Installation 分阶段固定版本 | [套件中心](../discovery/endpoints/dsm-packages.md#dsm-package-installation)；预检、卷、许可、依赖、提交、取消和回读分别处理 |
 | 账号与群组 | Core.User/Group v1 | [账号目录](../discovery/endpoints/dsm-account-and-connection.md#dsm-account-directory)；密码意图、成员差量、当前/保留账号保护 |
 | 计划任务 | TaskScheduler 列表/运行v3；详情/创建/修改v4；EventScheduler | [任务计划](../discovery/endpoints/dsm-system-monitoring.md#dsm-task-scheduler)；任务ID、real_owner与原快照绑定，接受运行不等于脚本成功 |
-| 系统更新检查与在线补丁 | Upgrade.Server.check v3；Upgrade.* v1/v2 | [更新检查](../discovery/endpoints/dsm-system-monitoring.md#dsm-system-update-check)、[在线补丁](../discovery/endpoints/dsm-system-monitoring.md#dsm-system-update-install)；仅 macOS 接入单机 `smallupdate` 下载/安装，其余端只读检查 |
+| 系统更新检查与在线更新 | Upgrade.Server.check v3；Upgrade.* v1/v2；Upgrade.PreCheck v2 | [更新检查](../discovery/endpoints/dsm-system-monitoring.md#dsm-system-update-check)、[在线系统与补丁更新](../discovery/endpoints/dsm-system-monitoring.md#dsm-system-update-install)；仅 macOS 接入单机 `smallupdate` 及具备 `PreCheck` v2 能力的 `dsm` 跨版本下载/安装，其余端只读检查 |
 | 关机与重启 | Core.System.shutdown/reboot v3 | [电源动作](../discovery/endpoints/dsm-hardware-and-power.md#dsm-system-power-actions)；先info预检、单次发送，只确认接受或未知，不以暂时不可达证明完成 |
 
 计划任务首批上限1000是客户端完整性边界，达到上限不能假定已读全；它不是服务器总量限制。各列表容器和分页按对应定义处理，不统一猜测 items/total。

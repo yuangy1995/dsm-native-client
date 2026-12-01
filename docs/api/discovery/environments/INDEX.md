@@ -303,3 +303,16 @@
 证据：`behavior-verified` 仅覆盖官方在线单机补丁流程。下载由 0 到 54% 并进入 `ready_upgrade`；安装前 `status(feasibility_check=true)` 和驱动检查成功，用户确认后 `Upgrade.start` 返回成功空对象；安装进度观察到 5% 和 100%，随后服务断开、恢复、重新登录，官方“更新和还原”显示目标 Update 13 且已是最新版本。参数和状态唯一来源见[补丁更新端点](../endpoints/dsm-system-monitoring.md#dsm-system-update-install)。未保存原始 HAR、响应、地址、账号或凭据。
 
 `static`：2026-10-22 至 2026-10-23 的官方脚本复核显示大版本另需 `PreCheck.start`，高可用集群另有角色/进度检查，`hard/soft` 可行性提示不能跳过。`observed`：驱动检查请求成功，但完整返回字段未保留，不为其响应结构补造证据。原生 macOS 实际安装、断线/证书异常、其他 DSM/补丁、集群与大版本升级未验证。
+
+<a id="2026-12-01-dsm-major-update-precheck"></a>
+## 2026-12-01 DSM 跨版本更新前置检查只读观察
+
+环境：设备与既有 `lab-a` 的关系未确认，不建立或替换机器基线；已登录设备当前为 DSM `7.2.1-69057 Update 13`，已下载目标候选 DSM `7.2.2-72806 Update 11`。日期 2026-12-01（北京时间）；连接为浏览器同源 HTTPS 会话；账号具备更新检查许可，具体地址、型号、序列号与账号不记录。相关组件 `dsm-core`。来源为官方 DSM 控制面板前端脚本与只读 WebAPI 观察；未执行任何安装、卸载或重启操作。
+
+证据：`read-verified` 覆盖跨版本已下载状态与前置检查只读结构：
+- `SYNO.API.Info` 发现 `SYNO.Core.Upgrade` v1–2、`SYNO.Core.Upgrade.PreCheck` v1–2、`SYNO.Core.Upgrade.Server` v1–4、`SYNO.Core.Upgrade.Server.Download` v1–2（`path="entry.cgi"`, `requestFormat="JSON"`）。
+- `SYNO.Core.Upgrade.basic_status` v1 与 `status(feasibility_check=true)` v1 返回 `status="ready_upgrade"`、`allow_upgrade=true`、`target="update"`，`patch_info` 含 `buildnumber=72806`、`smallfixnumber=11`、`upgradetype="dsm"`、`reboot=true`（布尔值）、`restart_all=false`、`restart_some=false`。
+- `SYNO.Core.Upgrade.PreCheck.start` v2（`lang="chs"|"enu"`、`type="server"`）返回 `eulacheck:Boolean`、`precheck:Boolean`、`precheck_info:{can_continue:Boolean, leading_note:String, message:String}`；本次实测因不兼容套件返回 `precheck=true`、`can_continue=false`，`message` 为带 `<style>` 与 `<div class='updater-precheck-*'>` 的 HTML 片段。
+- `SYNO.Core.Upgrade.check_having_upgradeable_drives` v1（`upgrade_to={base:72806,nano:11}`）返回布尔值 `false`。
+
+`static`：官方 `admin_center.js` 中 `precheckUpgrade`、`ShowEulaBeforeUpgrade`、`ShowWarningBeforeUpgrade` 与 `performUpgrade` 确认：大版本 `upgradetype="dsm"` 安装前须调用 `PreCheck.start` v2；`eulacheck && eulacheck_content` 须先同意服务条款；`precheck_info.can_continue !== true` 为硬阻断不得继续；`can_continue === true` 且含 `message` 须展示额外警告并由用户确认；最终提交命令同样为 `SYNO.Core.Upgrade.start` v1（`force=true`、`type="server"`）。跨版本真实安装、EULA 弹窗实测、软警告确认后实际提交与重启回读均未验证。

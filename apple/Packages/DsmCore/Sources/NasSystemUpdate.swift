@@ -16,20 +16,52 @@ public struct NasSystemUpdateStatus: Equatable, Sendable {
     }
 }
 
-/// 安装确认绑定已检查的补丁，不能用旧确认安装后来出现的其他版本。
+public enum NasSystemUpdateKind: String, Equatable, Sendable {
+    case smallUpdate = "smallupdate"
+    case dsm = "dsm"
+}
+
+public struct NasSystemUpdatePreCheckNotice: Equatable, Sendable {
+    public let leadingNote: String?
+    public let message: String
+    public let canContinue: Bool
+
+    public init(leadingNote: String? = nil, message: String, canContinue: Bool) {
+        self.leadingNote = leadingNote
+        self.message = message
+        self.canContinue = canContinue
+    }
+}
+
+/// 安装确认绑定已检查的补丁或大版本，不能用旧确认安装后来出现的其他版本。
 public struct NasSystemUpdatePlan: Equatable, Sendable, Identifiable {
     public let id: UUID
     public let version: String
     public let build: Int
     public let update: Int
     public let requiresNASRestart: Bool
+    public let updateKind: NasSystemUpdateKind
+    public let preCheckNotice: NasSystemUpdatePreCheckNotice?
+    public let eulaContent: String?
 
-    public init(id: UUID = UUID(), version: String, build: Int, update: Int, requiresNASRestart: Bool = true) {
+    public init(
+        id: UUID = UUID(),
+        version: String,
+        build: Int,
+        update: Int,
+        requiresNASRestart: Bool = true,
+        updateKind: NasSystemUpdateKind = .smallUpdate,
+        preCheckNotice: NasSystemUpdatePreCheckNotice? = nil,
+        eulaContent: String? = nil
+    ) {
         self.id = id
         self.version = version
         self.build = build
         self.update = update
         self.requiresNASRestart = requiresNASRestart
+        self.updateKind = updateKind
+        self.preCheckNotice = preCheckNotice
+        self.eulaContent = eulaContent
     }
 
     public func matchesInstalledVersion(_ current: String?) -> Bool {
@@ -40,6 +72,9 @@ public struct NasSystemUpdatePlan: Equatable, Sendable, Identifiable {
 
     public var matchesTargetPatch: Bool {
         let normalized = version.lowercased().replacingOccurrences(of: "dsm", with: "").filter { !$0.isWhitespace }
+        if update == 0 {
+            return normalized.range(of: "^[0-9]+\\.[0-9]+(?:\\.[0-9]+)?-\(build)(?:update0)?$", options: .regularExpression) != nil
+        }
         return normalized.range(of: "^[0-9]+\\.[0-9]+(?:\\.[0-9]+)?-\(build)update\(update)$", options: .regularExpression) != nil
     }
 
