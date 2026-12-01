@@ -3,6 +3,8 @@ name: Android Build
 on:
   workflow_dispatch:
   push:
+    branches:
+      - "**"
     paths:
       - "android/**"
       - "contracts/request-fixtures/**"

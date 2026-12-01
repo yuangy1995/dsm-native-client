@@ -1,48 +1,69 @@
 # Synology Chat
 
-本项目实现普通用户会话，使用内部 `SYNO.Chat.*`；公开 Bot/Webhook 的 `SYNO.Chat.External` 不能代替用户聊天权限。主实现：[DsmChatRepository](../../../apple/Packages/DsmNetwork/Sources/DsmChatRepository.swift)，领域：[Chat](../../../apple/Packages/DsmCore/Sources/Chat.swift)。
+分类：普通用户会话全部使用内部 `SYNO.Chat.*`（13 个 API，全部经真实 DSM 7.2.1 核验 `path = entry.cgi`、`requestFormat = JSON`）；公开 Bot/Webhook 的 `SYNO.Chat.External` 不能替代普通用户聊天权限。
 
-## 功能与请求
+主实现：[DsmChatRepository.swift](../../../apple/Packages/DsmNetwork/Sources/DsmChatRepository.swift)、[DsmChatRealtimeClient.swift](../../../apple/Packages/DsmNetwork/Sources/DsmChatRealtimeClient.swift)；领域模型：[Chat.swift](../../../apple/Packages/DsmCore/Sources/Chat.swift)。先遵循[通用标准](common.md)，合成编码样例见[Chat 请求参数目录](requests.md#chat)。
 
-| 领域操作 | API / 方法 | 关键约束 |
-| --- | --- | --- |
-| 用户与会话列表 | `User.list`、`Channel.list` | 使用当前用户可见清单，保留 API 返回身份；会话/用户不得按显示名关联 |
-| 成员 | `Channel.Member.get` v1 | 固定会话 ID，成员权限与当前会话上下文绑定 |
-| 历史消息 | `Post.list` v5 | `thread_id=0,prev_count,next_count`，更早页传定位 post_id 并排除重复定位记录；该版本忽略 offset/limit |
-| 全文搜索 | `Post.search` v5 | keyword、in 数字数组、offset/limit；search_results 与 total，单独使用搜索游标 |
-| 编辑本人消息 | `Post.set` v8、`Admin.Setting.get` v3 | 新鲜作者/原文/编辑时限预检、稳定请求、精确回读 |
-| 线程回复 | `Post.create/list` v5 | thread_id 为根消息；根独立读取，回复初始页不传根 post_id |
-| 参与投票 | `Post.Vote.vote/get_choices` v1 | choice_ids 字符串数组，提交完整选择并回读自己的选择和票数 |
-| 阅读同步 | `Channel.view` v2、`Post.Subscribe.view` v2 | 仅实际可见、活跃窗口；主会话使用实际消息时间并回读 last_view_at |
-| 发起一对一 | `Channel.Anonymous.initiate` v2 | 校验对端用户、现有会话与实际返回身份；丢回执不重复创建 |
-| 私人群聊 | `Channel.Named.create` v1，再 `join/invite` v1 | 创建、加入、邀请分别核对，部分失败保留已创建群聊，不重复提交全部步骤 |
-| 文字 / 附件发送 | `Post.create` v5 与附件上传流程 | 请求固定会话、内容快照与附件；确认服务端消息身份后才算发送成功 |
-| 置顶 / 取消、转发 | `Post.pin/unpin/forward` v5 | 目标消息和目标会话绑定，读取当前成员资格；置顶读取使用相应搜索流程 |
-| 消息删除、关闭会话 | `Post.delete`、`Channel.close` v5 | 删除重读作者/原内容与会话访问，完整历史确认消失；未知只读恢复，关闭会话不伪装删除所有历史 |
-| 提醒 | `Post.Reminder.set/list/delete` v1 | 消息/会话与时间绑定，删除只针对所选提醒 |
-| 投票 | `Post.Vote.create` v1 | `choices` 为 text 对象数组，`options` 为对象；expire_at=0 表示无截止 |
-| 定时消息 | `Post.Schedule.list/create/delete` v1 | 内容与发送时间保持固定；结果未知只查原任务 |
-| 附件与头像 | `Post.File.thumbnail/get`、`User.Avatar` | 二进制按权限读取，认证不进入 URL，不把 JSON 错误当媒体 |
+## 1. 全量 13 个 Chat API 能力清单（DSM 7.2.1 实测核验）
 
-固定请求字段、JSON 参数差异、认证位置和读写策略见[Chat 请求参数目录](requests.md#chat)。其余逐项字段见[高级动作记录](../discovery/endpoints/chat.md#chat-advanced-actions)和对应 Repository 方法。没有固定版本要求的方法仍须在当前客户端支持区间内选择，不自动改成 NAS 的最高版本。
+| API 名称 | 实测版本区间 | macOS 选择/固定版本 | 路径 / 参数格式 | 分类 / 证据等级 |
+| --- | --- | --- | --- | --- |
+| `SYNO.Chat.User` | `1...2` | `1...2` | `entry.cgi` / `JSON` | 内部 / `read-verified` |
+| `SYNO.Chat.User.Avatar` | `1...1` | `1` | `entry.cgi` / `JSON` | 内部 / `static` |
+| `SYNO.Chat.Channel` | `1...5` | `list/get`: 协商至 `5`、`view`: 固定 `2`、`close`: 固定 `5` | `entry.cgi` / `JSON` | 内部 / `read-verified`（读） / `static`（写） |
+| `SYNO.Chat.Channel.Member` | `1...1` | 固定 `1` | `entry.cgi` / `JSON` | 内部 / `read-verified` |
+| `SYNO.Chat.Channel.Anonymous` | `1...2` | 固定 `2` | `entry.cgi` / `JSON` | 内部 / `static` |
+| `SYNO.Chat.Channel.Named` | `1...1` | 固定 `1` | `entry.cgi` / `JSON` | 内部 / `static` |
+| `SYNO.Chat.Post` | `1...8` | `list/search/create/pin/unpin/forward/delete`: 固定 `5`、`set`: 固定 `8` | `entry.cgi` / `JSON` | 内部 / `read-verified`（读） / `static`（写） |
+| `SYNO.Chat.Post.File` | `1...2` | 固定 `2`（`GET` 二进制，凭据仅走 Header） | `entry.cgi` / `JSON` | 内部 / `static` |
+| `SYNO.Chat.Post.Reminder` | `1...1` | 固定 `1` | `entry.cgi` / `JSON` | 内部 / `read-verified`（读） / `static`（写） |
+| `SYNO.Chat.Post.Schedule` | `1...1` | 固定 `1` | `entry.cgi` / `JSON` | 内部 / `read-verified`（读） / `static`（写） |
+| `SYNO.Chat.Post.Subscribe` | `1...2` | 固定 `2` | `entry.cgi` / `JSON` | 内部 / `static` |
+| `SYNO.Chat.Post.Vote` | `1...1` | 固定 `1` | `entry.cgi` / `JSON` | 内部 / `static` |
+| `SYNO.Chat.Admin.Setting` | `1...4` | 固定 `3` | `entry.cgi` / `JSON` | 内部 / `read-verified` |
 
-2026-10-03 的真实请求、响应字段、错误观察和能力要求见[消息交互契约](../discovery/endpoints/chat.md#chat-message-interaction)。
-新增领域能力为 messageSearch/messageEditing/threadedReplies/pollVoting/readSynchronization；ChatMessage 追加可选 kind/threadID/replyCount/editedAt，ChatConversation 追加可选 lastViewedAt，ChatMessageDraft 追加默认 nil 的 threadID。旧提供者的新方法默认明确拒绝，不隐式开放其他端入口。搜索结果使用 ChatSearchPage，编辑策略使用 ChatEditingPolicy，不改变既有持久化格式。
+## 2. 只读接口规范
 
-## 结果与错误
+| 领域操作 | API / Method / Version | HTTP / 请求参数 | 返回值核心 JSON 结构与容错规则 |
+| --- | --- | --- | --- |
+| 用户目录 | `Chat.User` / `list` / `1...2` | `POST`：`offset`, `limit`（可选） | `{ users: [{ user_id: int, dsm_uid: int, username: string, nickname: string, status: string, type: string, human_type: string, deleted: bool, is_disabled: bool, avatar_version: int, user_props: { email, description, avatar_color, timezone, ... } }] }`；按 `user_id` 关联，禁止按昵称关联 |
+| 用户头像 | `Chat.User.Avatar` / `get` / `1` | `GET`（凭据走 Header）：`user_id` | 二进制图片；先校验非 JSON 错误体 |
+| 会话列表 / 详情 | `Chat.Channel` / `list` & `get` / `1...5` | `POST`：`list` 可选 `offset`, `limit`；`get` 传 `channel_id` | `list`→`{ channels: [...] }`；`get` v5→`{ channel: { channel_id, name, purpose, type, creator_id, create_at, encrypted, is_joined, is_star, join_at, last_post_at, last_user_post_at, last_view_at, last_view_comment_at, last_hide_at, hide_global_at, total_member_count, unread, unread_comment, unread_mention, unread_mention_comment, unread_thread, channel_key_enc, preferences: { channel_key_enc, notification_desktop, notification_mobile, notification_mute }, subscribes } }` |
+| 会话成员 | `Chat.Channel.Member` / `get` / `1` | `POST`：`channel_id: string` | `{ user_ids: [int], broken_user_ids: [] }`，绑定原会话 ID |
+| 历史与线程消息 | `Chat.Post` / `list` / `5` | `POST`：`channel_id: string`, `thread_id: string`（主会话传 `"0"`，线程传根消息 ID）, `prev_count: int`, `next_count: int`, 翻更早页传定位 `post_id: string` | `{ posts: [{ post_id, channel_id, creator_id, message, type: "normal"\|"file"\|"system"\|"vote", create_at, delete_at, edit_at?, comment_count, last_comment_at, is_star, is_sticky, hashtags, hashtags_additional, thread_id?, reply_count?, file_props?: {}, ... }] }`；**v5 忽略 `offset/limit`**；`file` 类型 `file_props` 为对象，`normal` 类型可能缺失该字段；线程初始页不传根 `post_id` |
+| 全文搜索 / 置顶列表 | `Chat.Post` / `search` / `5` | `POST`：全文搜索传 `keyword: string`, `in: [int]`, `offset`, `limit`；置顶列表传 `in: [int]`, `has: ["pin"]`, `offset`, `limit`, `sort_by`, `sort_by_array` | `{ offset: int, limit: int, total: int, search_results: [...] }`；独立维护搜索游标 |
+| 编辑与上传策略 | `Chat.Admin.Setting` / `get` / `3` | `POST`，无业务参数 | `{ allow_edit_message: bool, allow_edit_message_time_within_min: int, allow_read_status: bool, allow_encryption: bool, allow_pc_upload: bool, allow_drive_upload: bool, allow_ds_upload: bool, file_size_limit: int, ... }` |
+| 投票选项与票数 | `Chat.Post.Vote` / `get_choices` / `1` | `POST`：`post_id: string` | 返回各选项 `choice_id`、文案、当前票数与本人已选状态 |
+| 提醒列表 | `Chat.Post.Reminder` / `list` / `1` | `POST`：`channel_id: string` | `{ posts: [...] }` |
+| 定时消息列表 | `Chat.Post.Schedule` / `list` / `1` | `POST`：`channel_id: string` | `{ schedule_posts: [...] }`（含 `cronjob_id`、消息内容与 `send_at` 时间戳） |
+| 附件缩略图与原文件 | `Chat.Post.File` / `thumbnail` & `get` / `2` | `GET`（凭据仅走 Header！）：`thumbnail` 传 `post_id`, `type: "small"\|"medium"\|"large"`；`get` 传 `post_id` | **二进制图片/文件流**；NAS 可能不为 HEIC/HEIF 附件生成缩略图，客户端对 ≤64 MB 图片附件做本机降采样兜底 |
 
-领域输出为 `ChatUser/ChatConversation/ChatMessage/ChatMessagePage` 及专用创建/发送结果。新端必须区分本机草稿、请求已提交、服务端消息已确认和未知状态。遇到丢失回执，不允许凭相同文字、时间近似或可见列表中相似条目断言是本次发送。
+## 3. 写操作接口规范
 
-图片、语音及附件使用既有下载/上传接口与尺寸/类型约束；不要把消息里任意 URL 当成有权携带 NAS 会话访问的地址。加密会话与普通会话的支持范围分开记录，缺少已验证实现时不假装解密。
+| 领域操作 | API / Method / Version | HTTP / 请求参数 | 返回值与安全/回读约束 |
+| --- | --- | --- | --- |
+| 发送文字 / 线程回复 | `Chat.Post` / `create` / `5` | `POST`：`channel_id: string`, `message: string`；线程回复加 `type`, `is_thread: true`, `thread_id: string` | 返回新消息 `post_id`；确认服务端 `post_id` 或精确回读匹配后才视为成功；丢回执绝不凭相似内容误判 |
+| 发送附件（图片/语音/文件） | `Chat.Post` / `create` / `5` | `POST multipart/form-data`：`channel_id`, `type`, `message`, `is_thread`, 可选 `thread_id`, `file: binary`；凭据走 Header + multipart | 确认新消息 ID；超 `file_size_limit` 前置拦阻；未知结果禁止重传 |
+| 编辑本人消息 | `Chat.Post` / `set` / `8` | `POST`：`channel_id: string`, `post_id: string`, `message: string` | 先调用 `Admin.Setting.get` v3 校验 `allow_edit_message` 与时限，校验作者与原文，写后精确回读 |
+| 删除消息 | `Chat.Post` / `delete` / `5` | `POST`：`post_id: string` | 预检作者/原文，写后完整分页回读确认消失；列表报错不能伪装为空 |
+| 置顶 / 取消置顶 | `Chat.Post` / `pin` & `unpin` / `5` | `POST`：`channel_id: string`, `post_id: string` | 绑定目标消息与会话后回读置顶列表 |
+| 转发消息 | `Chat.Post` / `forward` / `5` | `POST`：`post_id: string`, `channel_ids: [string]` | 需成功回执且目标会话出现相对提交前新增的唯一匹配记录，丢回执不重放 |
+| 发起单聊 | `Chat.Channel.Anonymous` / `initiate` / `2` | `POST`：`user_ids: [string]`, `encrypted: false`, `channel_key_encs: [string]` | 先核对是否已有同对端未加密双人会话；写入前固化本地恢复身份，丢回执仅通过 `Channel.list` 回读恢复 |
+| 创建 / 加入 / 邀请私人群聊 | `Chat.Channel.Named` / `create`, `join`, `invite` / `1` | `create`: `name`, `type`；`join`: `channel_id`；`invite`: `channel_id`, `user_ids`, `channel_key_encs` | 三步独立核对，部分失败保留已创建群聊，不重跑已完成步骤 |
+| 关闭/隐藏会话 | `Chat.Channel` / `close` / `5` | `POST`：`channel_id: string` | 仅隐藏会话，界面不得表述为删除全部历史消息 |
+| 已读同步（主会话 / 线程） | `Chat.Channel` / `view` / `2`；`Chat.Post.Subscribe` / `view` / `2` | 主会话：`channel_id`, `last_view_at: int`；线程：`channel_id`, `thread_id` | 仅窗口实际可见活跃时发送；主会话传实际消息时间戳并回读 `last_view_at` |
+| 创建投票 / 参与投票 | `Chat.Post.Vote` / `create` & `vote` / `1` | `create`: `channel_id`, `message`, `choices: [{text}]`, `options: { expire_at, ... }`（`expire_at=0` 无截止）；`vote`: `post_id`, `choice_ids: [string]` | 写入后回读 `get_choices` 确认本人选择与票数 |
+| 设置 / 删除消息提醒 | `Chat.Post.Reminder` / `set` & `delete` / `1` | `set`: `post_id`, `remind_at: int`；`delete`: `post_id` | 写入/删除后回读 `Reminder.list` 核对目标消息与时间 |
+| 创建 / 删除定时消息 | `Chat.Post.Schedule` / `create` & `delete` / `1` | `create`: `channel_id`, `message`, `send_at: int`；`delete`: `cronjob_id: string` | 绑定返回 `cronjob_id` 并回读 `Schedule.list` |
 
-结果判断：文字与附件统一使用既有结果接口；本人身份不再由昵称推断，缺少本人布尔标记时可用本次认证写回执的稳定消息 ID、原会话和精确内容进行回读，明确他人身份或加密内容仍拒绝确认。投票和定时消息必须保留返回身份并检查实际对象，提醒检查同一消息与时间；转发要求成功回执及目标会话相对提交前新增的唯一匹配记录，丢失回执不自动重放。删除定位与结果检查覆盖完整分页，坏列表不能伪装为空。界面只显示业务状态和刷新操作，内部结果分类不作为日常提示。
+## 4. 实时事件通道（WebSocket / Engine.IO）
 
-## 单聊创建与恢复语义
+- **地址**：`wss://<host>:<port>/sc/socket.io/?EIO=4&transport=websocket`（失败可降级 EIO=3；仅限同源且严格遵循当前 NAS 的 TLS 证书策略）。
+- **认证**：仅通过 WebSocket 握手请求头发送 `Cookie: id=<sid>` 与 `X-SYNO-TOKEN`，会话绝不入 URL。
+- **帧与重连保护**：
+  - 单帧文本/二进制上限 **1 MB（`1,048,576` 字节）**，超限立即断开（`oversizedFrame`）。
+  - 仅响应 Engine.IO 握手、命名空间连接、服务端 Ping（回 Pong）与内容变更通知。
+  - 指数退避重连，最大退避 **30 秒**；实时通道断开不得阻断 HTTP 列表读取与手动刷新。
+  - **可信数据原则**：实时事件**只触发既有 HTTP API 回读**，绝不直接用事件载荷构造或覆写聊天记录。
 
-`openDirectConversationResult(...willSubmit:)` 在新鲜用户/会话预检之后、Anonymous v2 写入之前调用本机保存回调；复用已有普通单聊时无需写入。回调失败或提交前取消时零创建请求，原调用方式继续使用相同请求。`recoverDirectConversation` 只查询会话并导入原操作身份，同编号的普通调用也只能回读；必须为当前用户与指定对端组成的未加密单聊，成员总数存在时必须为 2。打开该正确单聊即可满足用户目标，不以群聊同名或消息内容猜测结果。
-
-## 实时通道
-
-[DsmChatRealtimeClient](../../../apple/Packages/DsmNetwork/Sources/DsmChatRealtimeClient.swift) 使用同源 `sc/socket.io/` 的 WSS/Engine.IO 通道。该通道只发握手和心跳，内容事件仅触发既有 API 回读，不从事件载荷直接构造可信聊天记录。
-
-EIO 版本、心跳、帧大小、超时、重连及轮询降级的完整约束见[实时记录](../discovery/endpoints/chat.md#chat-realtime)。Chat 模块启用且 NAS 仍连接时，离开页面或切换当前 NAS 保留该工作区的独立订阅；关闭模块、断开该 NAS 或退出时结束订阅，迟到事件不能刷新另一个工作区；实时失败不阻断普通列表读取与手动刷新。
+更多字段级历史观察见：[消息交互契约](../discovery/endpoints/chat.md#chat-message-interaction)、[高级动作记录](../discovery/endpoints/chat.md#chat-advanced-actions)、[实时通道记录](../discovery/endpoints/chat.md#chat-realtime)。

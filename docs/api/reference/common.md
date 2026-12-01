@@ -1,6 +1,6 @@
 # API 通用标准
 
-适用于 macOS、iPhone、iPad、Android 和 Windows 的调用层；本页定义项目语义，不改变群晖协议。先读本页，再进入[功能目录](../README.md)。
+适用于 macOS、iPhone、iPad、Android 和 Windows 的网络调用层。本页以 macOS 共享网络层（`apple/Packages/DsmNetwork`）为基准，定义跨端统一遵循的传输协议、能力发现、参数编码、会话认证、错误码映射与写操作结果规范。先读本页，再进入[功能目录](../README.md)。
 
 ## 分层与单一事实来源
 
@@ -8,87 +8,153 @@
 
 | 事实 | 唯一维护位置 |
 | --- | --- |
-| 当前 Apple 请求编码 | [DsmRequest.swift](../../../apple/Packages/DsmNetwork/Sources/DsmRequest.swift) |
-| HTTP/DSM 响应信封 | [DsmAPIClient.swift](../../../apple/Packages/DsmNetwork/Sources/DsmAPIClient.swift) |
-| 能力名称和已支持区间 | [DsmCapabilityDiscovery.swift](../../../apple/Packages/DsmNetwork/Sources/DsmCapabilityDiscovery.swift) |
-| 错误分类 | [DsmErrorMapper.swift](../../../apple/Packages/DsmNetwork/Sources/DsmErrorMapper.swift)、[DsmErrorMapping.kt](../../../android/app/src/main/java/io/github/qwertyuiop1995/dsmnativeclient/network/DsmErrorMapping.kt)、[DsmApiClient.Transport.cs](../../../windows/src/LanStash.Infrastructure/Transport/DsmApiClient.Transport.cs) |
-| 写入结果 | [MutationResult.swift](../../../apple/Packages/DsmCore/Sources/MutationResult.swift)、[Schema](../../../contracts/schemas/mutation-result.schema.json) |
-| 原始字段的精确样例 | [请求参数目录](requests.md)和其中的 JSON 链接 |
-| 私有接口真实证据 | [发现记录](../discovery/README.md)和[兼容索引](../../../contracts/private-api/compatibility.json) |
+| 请求编码与会话注入 | [DsmRequest.swift](../../../apple/Packages/DsmNetwork/Sources/DsmRequest.swift) |
+| HTTP/DSM 响应信封与大小保护 | [DsmAPIClient.swift](../../../apple/Packages/DsmNetwork/Sources/DsmAPIClient.swift) |
+| 全量 209 个 API 能力名与版本区间 | [DsmCapabilityDiscovery.swift](../../../apple/Packages/DsmNetwork/Sources/DsmCapabilityDiscovery.swift) |
+| 错误分类与码表 | [DsmErrorMapper.swift](../../../apple/Packages/DsmNetwork/Sources/DsmErrorMapper.swift)、[DsmErrorMapping.kt](../../../android/app/src/main/java/io/github/qwertyuiop1995/dsmnativeclient/network/DsmErrorMapping.kt)、[DsmApiClient.Transport.cs](../../../windows/src/LanStash.Infrastructure/Transport/DsmApiClient.Transport.cs) |
+| 写操作结果语义 | [MutationResult.swift](../../../apple/Packages/DsmCore/Sources/MutationResult.swift)、[Schema](../../../contracts/schemas/mutation-result.schema.json) |
+| 合成请求快照目录（自动生成） | [请求参数目录](requests.md) |
+| 私有接口真实观察与兼容索引 | [发现记录](../discovery/README.md)、[环境索引](../discovery/environments/INDEX.md)、[兼容索引](../../../contracts/private-api/compatibility.json) |
 
-## 地址、发现与版本
+## 基础地址、能力发现与版本选择
 
-- NAS 业务使用 HTTPS。请求入口为已验证基础地址下的 `/webapi/<path>`；拒绝外部绝对地址、点目录、查询或片段混入 API path。
-- 无凭据调用 `SYNO.API.Info` v1 `query`，参数 `query` 是所需 API 名称的逗号分隔串。先使用 `entry.cgi`；仅 HTTP 404/410 或 DSM 102/103 时回退 `query.cgi`，不因认证、TLS 或任意超时改入口。
-- 返回值是以 API 名称为键的对象，记录 `path:String`、`minVersion:Int`、`maxVersion:Int`、`requestFormat:String`。路径必须规范化；范围无效时拒绝。
-- 初始 `selectedVersion` 为 NAS 区间与客户端已支持区间交集的上界。**具体操作要求固定版本时，必须再次确认该版本位于能力区间，并发送该版本**；不能对所有操作直接使用 `maxVersion`。
-- `requestFormat=JSON` 说明业务参数的值需要 JSON 编码，通常仍是表单 HTTP 请求，不等于整个正文改成 `application/json`。
-- 缺少一个 API 只禁用依赖它的功能；不能把权限拒绝解释为空列表或伪造成功。
+1. **基础地址约束**：所有业务请求必须走 `https://<host>:<port>/webapi/<path>`；拒绝 `http://`（仅允许显式配置本地/测试外默认 HTTPS）、拒绝在基础地址中携带 `user/password/query/fragment`，拒绝 `path` 以 `/` 开头或包含空段、`.`、`..`。
+2. **能力发现流程**：
+   - 无凭据调用 `SYNO.API.Info` v1 `method=query`，`query=<逗号分隔的 API 名称或 all>`。
+   - 优先请求 `/webapi/entry.cgi`；**仅在 HTTP 404/410 或 DSM 错误码 102/103 时回退 `/webapi/query.cgi`**，不得因 TLS 错误、认证失败或超时随意切入口。
+   - 响应信封 `data` 是以 API 名称为键的对象：
+     ```json
+     {
+       "SYNO.FileStation.List": {
+         "path": "entry.cgi",
+         "minVersion": 1,
+         "maxVersion": 2,
+         "requestFormat": "JSON"
+       }
+     }
+     ```
+   - `requestFormat` 缺失或非 `"JSON"` 时按 `form` 处理；`minVersion > maxVersion` 或 `path` 非法时丢弃该能力。
+3. **版本协商规则**：
+   - `selectedVersion = min(server.maxVersion, clientPreferred.upperBound)`，且必须 `>= max(server.minVersion, clientPreferred.lowerBound)`；无交集则 `selectedVersion = nil`（视为不支持）。
+   - **固定版本操作**：当业务接口要求固定版本（如 `v2` / `v3` / `v4`）时，必须二次核对 `server.minVersion <= required && required <= server.maxVersion`，不可盲传 `maxVersion`。
+4. **单点降级**：缺少某个 API 仅关闭依赖它的入口，不阻断其他模块，不得把能力缺失或权限拒绝伪装成空列表。
 
-## 请求编码
+## 请求编码标准
 
-默认 `POST`、`application/x-www-form-urlencoded; charset=utf-8`，固定控制字段为 `api`、`version`、`method`。值按 UTF-8 百分号编码，不手工拼接 JSON 引号。
+默认使用 `POST` + `Content-Type: application/x-www-form-urlencoded; charset=utf-8`，请求头带 `Accept: application/json`。固定控制字段为 `api`、`version`、`method`，所有键按字典序排列后按 RFC 3986（仅保留 `A-Za-z0-9-._~`）进行 UTF-8 百分号编码。
 
-| 业务类型 | FORM 值 | JSON 参数格式的值 |
+> **关键坑点**：`requestFormat = "JSON"` **不是**把 HTTP Body 改为 `application/json`，而是仍以表单键发送，但**每个业务参数的值**必须是 JSON 编码后的文本（特别是字符串必须带双引号和转义）。
+
+| 参数类型 | `requestFormat = form` 编码结果 | `requestFormat = JSON` 编码结果 | 示例 |
+| --- | --- | --- | --- |
+| `string` | 原始字符串 | JSON 字符串（带引号） | `form`: `hello`；`JSON`: `"hello"` |
+| `integer` | 十进制整数 | 十进制整数 | `100` |
+| `boolean` | `true` / `false` | `true` / `false` | `true` |
+| `stringArray` | JSON 字符串数组 | JSON 字符串数组 | `["a","b"]` |
+| `integerArray` | JSON 整数数组 | JSON 整数数组 | `[1,2,3]` |
+| `object` | JSON 对象文本 | JSON 对象文本 | `{"base":72806,"nano":11}` |
+| `objectArray` | JSON 对象数组文本 | JSON 对象数组文本 | `[{"id":1}]` |
+
+特殊传输（`multipart/form-data` 文件上传、二进制缩略图/原文件下载、`Range` 流媒体、WebSocket 实时通道）由对应模块单独规定；下载二进制前必须先检测是否返回了 JSON 错误体（如 `{"success":false,"error":{"code":...}}`），防止把 JSON 报错写入本地文件。
+
+## 会话认证与隐私边界
+
+| HTTP 方法 | Cookie 请求头 | CSRF 请求头 | 表单正文凭据 | URL Query 凭据 |
+| --- | --- | --- | --- | --- |
+| `POST`（默认） | `Cookie: id=<sid>` | `X-SYNO-TOKEN: <synoToken>`（存在时） | `_sid=<sid>` 及 `SynoToken=<synoToken>`（存在时） | 禁止 |
+| `GET`（下载/缩略图/Initdata） | `Cookie: id=<sid>` | `X-SYNO-TOKEN: <synoToken>`（存在时） | 无 | **严格禁止** |
+| `POST multipart`（上传） | `Cookie: id=<sid>` | `X-SYNO-TOKEN: <synoToken>`（存在时） | `_sid` / `SynoToken` 表单字段（视接口） | **严格禁止** |
+
+- `sid` 仅允许字符集 `A-Za-z0-9-_.~`，校验不通过时拒绝构造 `Cookie` 头。
+- 凭据严格绑定 `profileID`、源站与证书；跨重定向、流媒体、外部下载和控制台绝不能将 NAS 会话泄露给第三方域。
+- 平台安全存储实现见[安全基线](../../security/SECURITY_BASELINE.md)。
+
+## 响应信封与统一错误码表
+
+### 1. 标准 JSON 响应信封
+
+```json
+// 成功
+{ "success": true, "data": { ... } }
+// 或无返回体写操作
+{ "success": true }
+
+// 失败
+{ "success": false, "error": { "code": 105, "errors": [ ... ] } }
+```
+
+> **通用容错解码规则（五端统一）**：
+> - 未知 JSON 字段必须忽略，不得导致解码失败。
+> - DSM 不同版本间同一数值字段偶尔会以数字、数字字符串（如 `"1024"`）或 `null` 返回，适配器应对易变字段做宽松标量解码。
+> - **顶层数组与 `data: null` 特例**：少量 DSM 接口直接把 `data` 返回为顶层 JSON 数组（实测已确认：`Core.Network.Ethernet.list` v2、`Core.Security.DoS.get` v2、`Core.EventScheduler.list` v1、`Core.TaskScheduler.get_history_status_list` v1、`Docker.Registry.tags` v1、`Foto.Setting.TeamSpace.list_permission` v1），`Docker.Project.list` 无项目时可返回 `data: null`；解析器须按各接口规范解码，不可假设 `data` 恒为 JSON 对象。
+> - 批量操作与异步任务即使外层 `success: true`，仍必须检查内层 `errors` / `finished` / `status` 与最终回读结果。
+
+### 2. HTTP 状态码与通用 DSM 错误码映射
+
+| 来源与错误码 | 公共错误分类 (`AppErrorCategory`) | `isRetryable` | 客户端处理策略 |
+| --- | --- | --- | --- |
+| HTTP `401` | `authenticationRequired` | `false` | 失效旧会话，引导重新登录 |
+| HTTP `403`（认证上下文） | `authenticationRequired` | `false` | 视作认证失败 |
+| HTTP `403`（业务上下文） | `permissionDenied` | `false` | 提示无权限，不自动提权或换号 |
+| HTTP `5xx` | `serverBusy` | `true` | 只读可受控重试；写操作视作结果未知，禁止盲目重发 |
+| HTTP 其他 `4xx` / 响应超限 / 解码失败 | `invalidResponse` | `false` | 保留错误，不补空列表或默认值 |
+| DSM `102`、`103` | `apiUnavailable` | `false` | 接口或方法不存在，关闭对应入口 |
+| DSM `104` | `versionUnsupported` | `false` | 版本不支持，降级或关闭入口 |
+| DSM `105` | `permissionDenied` | `false` | 当前会话无权执行该操作 |
+| DSM `106`、`107`、`119` | `authenticationRequired` | `false` | 会话超时/被踢/SID 失效，需重新登录 |
+| DSM `109`、`110`、`111`、`117`、`118` | `serverBusy` | `true` | 系统忙/网络内部错误；写操作先查状态再决策 |
+| DSM `150` | `networkUnavailable` | `false` | 源 IP 切换导致会话校验不通过，提示重连 |
+| DSM `404`、`408`、`900`（通用） | `notFound` | `false` | 目标不存在 |
+| DSM `1300` / `1400` | `unknown` | `true` | 临时性内部错误 |
+| DSM `1301`、`1401`–`1405` | `invalidResponse` | `false` | 参数或状态不合法 |
+
+### 3. 上下文专用错误码
+
+- **登录上下文（`SYNO.API.Auth`）**：
+  - `400`：账号或密码错误（`authenticationRequired`）
+  - `401`：账号已停用（`authenticationRequired`）
+  - `402`：账号无登录权限（`permissionDenied`）
+  - `403`、`406`：要求输入二次验证 OTP（`otpRequired`）
+  - `404`（已提交 OTP 时）：OTP 验证码无效（`otpRequired`）
+  - `407`：IP 被自动封锁（`permissionDenied`）
+  - `408`：密码已过期（`authenticationRequired`）
+  - `409`、`410`：密码需修改/受策略限制（`authenticationRequired`）
+- **File Station 上下文**：`407`、`411` 映射为 `permissionDenied`。
+- **模块专用已实测错误码**：
+  - `114` / `120`：缺少必填参数或参数校验不通过（`error.errors` 常给出缺失字段名与原因）。
+  - `801`（Synology Photos 共享空间）：NAS 未启用共享空间时，全部 `SYNO.FotoTeam.*` 接口统一返回 `801`。
+  - `1202`（Container Manager）：Docker 映像拉取明确失败终态。
+  - `4501`（套件中心 `Package.Setting.Volume.get`）：未配置或无可选默认安装卷（`volume_status: "unknown"`）。
+- **传输层错误（`URLError`）**：超时 → `timeout (retryable)`；断网/找不到主机 → `networkUnavailable (retryable)`；证书不可信/过期/未知根 → `tlsUntrusted (non-retryable)`；任务取消 → `cancelled (non-retryable)`。
+
+> `isRetryable = true` 仅描述错误性质，**绝不授权对结果未知或危险写操作自动重试**。
+
+## 写操作结果规范 (`MutationResult`)
+
+所有写操作保留显式结果状态，禁止简化为 `Bool`：
+
+| 状态 | 含义 | 客户端下一步 |
 | --- | --- | --- |
-| 字符串 | 原字符串 | JSON 字符串，含引号和正确转义 |
-| 整数、布尔 | 十进制、`true/false` | 相应 JSON 标量 |
-| 字符串/整数数组 | JSON 数组文本 | JSON 数组文本 |
-| 对象、对象数组 | JSON 文本 | JSON 文本 |
+| `confirmedSuccess` | 已通过最终回读确认远端生效 | 刷新界面并结束操作 |
+| `confirmedFailure` / `permissionDenied` / `unsupported` | 明确失败或被拒，未生效 | 显示清晰原因与恢复入口 |
+| `submittedButUnverified` | 请求可能已达 NAS，但断线/超时/5xx 致最终状态未知 | 锁定重复提交，仅允许按原目标只读复查 |
+| `partialSuccess` | 批量操作部分成功、部分失败 | 保留逐项结果，仅重试未完成项 |
+| `cancelledBeforeSubmission` | 发送前取消 | 无远端副作用 |
+| `cancellationRequestedAfterSubmission` | 提交后请求停止/取消 | 继续只读查询已完成部分，不自动回滚或重放 |
 
-multipart、二进制下载、Range 和 WebSocket 由各功能适配器处理，不套用 JSON 响应解码。服务端返回 JSON 错误时不能把它当成下载文件保存。
+## 证据等级约定
 
-## 会话与隐私
-
-POST 业务请求按当前实现同时使用内存构造的 `Cookie: id=…` 和正文 `_sid`；两者来自同一会话。可用 SynoToken 时，发送正文 `SynoToken` 和请求头 `X-SYNO-TOKEN`。GET 只通过请求头认证，秘密不能进入 URL。
-
-请求绑定 NAS/profile、会话和证书。重定向、媒体流、下载及控制台不能将凭据带到未授权源站；QuickConnect 中继强制系统证书信任。平台安全存储的具体形式见[安全基线](../../security/SECURITY_BASELINE.md)，不要照搬 macOS 的本地文件布局到其他端。
-
-## 响应与错误
-
-JSON 成功信封为 `success:true` 与 `data`；失败含 `success:false`、`error.code`。HTTP 成功不等于业务成功；批量请求和异步任务还要检查内层结果与最终状态。领域 Schema 描述适配后的模型，不能拿它直接解码 DSM 原始信封。
-
-| 条件 | 当前公共分类 | 调用方行为 |
-| --- | --- | --- |
-| DSM 102/103、104 | `apiUnavailable`、`versionUnsupported` | 关闭对应能力，必要时重新发现；不循环换参数试探 |
-| DSM 105；一般 HTTP 403 | `permissionDenied` | 显示权限限制；不自动换账号或升权 |
-| DSM 106/107/119；HTTP 401 | `authenticationRequired` | 结束旧会话使用并引导重新登录 |
-| DSM 109/110/111/117/118、HTTP 5xx | `serverBusy` | 读取可受控重试；写入先判断是否已提交 |
-| DSM 150 | `networkUnavailable`，不可直接重试 | 核查网络或源地址变化 |
-| 网络超时/中断 | `timeout` / `networkUnavailable` | 写请求可能已生效，先查询结果 |
-| 解码、响应大小、请求构造错误 | `invalidResponse` | 保留失败；不要补空集合、零值或默认关闭 |
-
-认证与 File Station 有单独错误上下文，例如 DSM 登录错误码 403/406 表示 OTP 要求，不能照搬一般 HTTP/DSM 权限分类。完整码表以 `DsmErrorMapper` 为准。`isRetryable` 只描述错误，不授权自动重发危险或结果未知的写请求。
-
-## 写操作结果
-
-写 API 可返回统一 `MutationResult` 或功能专用结果对象；各端必须保留同等状态，不强行压成成功/失败布尔值。
-
-| 状态 | 意义 | 下一步 |
-| --- | --- | --- |
-| `confirmedSuccess` | 所需最终证据已满足 | 更新列表，可结束操作界面 |
-| `confirmedFailure` / `permissionDenied` / `unsupported` | 明确失败或未获准 | 显示原因，按真实条件允许用户修正 |
-| `submittedButUnverified` | 可能已提交，最终状态不明 | 使用原操作身份只读查看；禁止盲目重发 |
-| `partialSuccess` | 部分已完成 | 保留逐项结果，只处理未完成目标 |
-| `cancelledBeforeSubmission` | 未发送前取消 | 不宣称产生远端效果 |
-| `cancellationRequestedAfterSubmission` | 已请求取消，最终效果未定 | 继续查明已完成部分，不自动回滚或重发 |
-
-必须保存稳定目标、原始基线和操作身份，先检查权限与当前目标，再保护重复提交，最后按功能核对结果。普通按钮可以构成明确操作确认；具体危险后果才追加风险确认。异步任务已接受、任务已结束、实际业务成功是不同结论。
-
-## 每个功能文档必须回答
-
-功能文档统一给出：用户结果及领域入口、官方/内部分类、API/method/版本规则、请求字段/编码、原始响应到领域结果的映射、权限与副作用、失败及恢复、源码/快照/证据链接、目标平台范围。未知字段或方法明确标未验证；不得用另一个版本的结果填空。
-
-维护私有接口时保留版本化证据；本目录只引用，不复制。跨端新增能力按[平台矩阵](../../progress/PLATFORM_MATRIX.md)推进，禁止将 macOS 的已实现状态直接填到其他端。
+本目录各模块接口表均标注证据等级，严格区分事实边界：
+- `official-doc`：Synology 官方公开 API 指南定义；
+- `behavior-verified`：已在真实 DSM 上观察完整写入与最终结果回读；
+- `read-verified`：已在真实 DSM 上只读调用核验响应字段名与类型；
+- `static`：已对照 DSM 官方前端 JS 脚本静态核对方法与参数；
+- `macOS-client`：以 macOS 共享网络层实现为基准，尚未在当前实机完成全部写路径验证。
 
 ## 跨端迁移与回归要求
 
-新增或修改公开模型/Repository 签名必须单独评估五端影响、增量迁移和回滚并取得授权；文档归并不构成该授权。请求 fixture、领域 Schema、原始响应和运行结果各自承担不同证据，不能用一个合成样例推定所有 NAS 字段必需。
-
-每个写操作至少验证提交前失败、提交且回读成功、提交后网络失败、回读失败、部分成功、提交后取消；同一操作身份重复请求不得产生第二次副作用。校验器必须拒绝真实秘密/环境数据、未知字段以及危险写的自动重试配置。
+新增或修改共享模型/Repository 签名必须评估五端影响。每个写操作至少覆盖：提交前失败、提交并回读成功、提交后网络中断（`submittedButUnverified`）、回读失败、部分成功、提交后取消及同身份重复提交保护。
 
 ### 认证位置与候选边界
 
-File Station GET/上传的会话秘密不得进入 URL。旧请求样例可能保留历史认证位置；它们用于既有测试快照，不覆盖本页安全规则。兼容失败不能成为恢复 URL 凭据或自动重发未知上传的理由。
-
-静态资料只有名称而缺版本、路径或参数时保持零猜测请求，例如 Printer BonjourSharing。平台适配缺口见[已知限制](../../progress/KNOWN_LIMITATIONS.md)。
+File Station GET/上传的会话秘密不得进入 URL。旧请求样例可能保留历史认证位置，仅用于既有测试快照，不覆盖本页安全规则。静态资料仅含 API 名称而缺版本/路径/参数时保持零猜测请求（例如 `SYNO.Core.Sharing.Printer.Bonjour` 等未确认接口）。平台适配缺口见[已知限制](../../progress/KNOWN_LIMITATIONS.md)。

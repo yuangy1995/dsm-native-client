@@ -286,6 +286,7 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
         let taskAPI = usesOfficial
             ? DsmAPIName.downloadStationTask
             : DsmAPIName.downloadStation2Task
+        let officialV1 = usesOfficial && officialDownloadTaskV1Capability() != nil
         let taskValue = try await call(
             taskAPI,
             method: "list",
@@ -293,9 +294,14 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
                 ? [
                     "offset": .integer(0),
                     "limit": .integer(1_000),
-                    "additional": .stringArray(["detail", "transfer"])
+                    "additional": .string("detail,transfer")
                 ]
-                : ["offset": .integer(0), "limit": .integer(1_000)]
+                : [
+                    "offset": .integer(0),
+                    "limit": .integer(1_000),
+                    "additional": .stringArray(["detail", "transfer"])
+                ],
+            fixedVersion: officialV1 ? 1 : nil
         )
 
         let taskObjects = taskValue.objects(for: ["tasks", "task", "items", "list"])
@@ -1220,7 +1226,7 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
         async let containersValue = containerInventoryPayload()
         async let imagesValue = containerImageListResult()
         async let networksValue = supplementaryCall(DsmAPIName.dockerNetwork, methods: ["list"])
-        async let projectsValue = supplementaryCall(DsmAPIName.dockerProject, methods: ["list"])
+        async let projectsValue = supplementaryCall(DsmAPIName.dockerProject, methods: ["list"], emptySuccessPayload: .null)
         async let eventsValue = containerActivityLogs()
         let (containerJSON, imageResult, networkResult, projectResult, eventResult) =
             try await (containersValue, imagesValue, networksValue, projectsValue, eventsValue)
@@ -1708,9 +1714,18 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
             let projects: ServiceJSON
             do {
                 projects = try await client.call(path: capability.path, api: capability.name, version: 1, method: "list",
-                    requestFormat: capability.requestFormat, parameters: [:], credential: credential, as: ServiceJSON.self)
+                    requestFormat: capability.requestFormat, parameters: [:], credential: credential, as: ServiceJSON.self,
+                    emptySuccessPayload: .null)
             } catch let error as DsmNetworkError { throw DsmErrorMapper.map(error) }
-            guard case .object(let entries) = projects else { throw containerMutationChangedError() }
+            let entries: [String: ServiceJSON]
+            switch projects {
+            case .object(let map):
+                entries = map
+            case .null:
+                entries = [:]
+            default:
+                throw containerMutationChangedError()
+            }
             var ownership: [String: Bool] = [:]
             for entry in entries.values {
                 guard case .object(let value) = entry, let name = Self.officialNonEmptyString(value["name"]), ownership[name] == nil else { throw containerMutationChangedError() }
@@ -2494,6 +2509,7 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
             DsmAPIName.virtualizationLog,
             methods: ["list"],
             parameters: [
+                "action": .string("load"),
                 "offset": .integer(0),
                 "limit": .integer(1_000),
                 "loglevel": .string(""),
@@ -5751,13 +5767,14 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
     private func supplementaryCall(
         _ name: String,
         methods: [String],
-        parameters: [String: DsmParameterValue] = [:]
+        parameters: [String: DsmParameterValue] = [:],
+        emptySuccessPayload: ServiceJSON? = nil
     ) async throws -> SupplementaryServiceResult {
         guard capabilities[name]?.selectedVersion != nil else { return .unavailable }
         for method in methods {
             do {
                 return .available(
-                    try await call(name, method: method, parameters: parameters)
+                    try await call(name, method: method, parameters: parameters, emptySuccessPayload: emptySuccessPayload)
                 )
             } catch let error as AppError {
                 switch error.category {
@@ -5776,7 +5793,8 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
         _ name: String,
         method: String,
         parameters: [String: DsmParameterValue] = [:],
-        fixedVersion: Int? = nil
+        fixedVersion: Int? = nil,
+        emptySuccessPayload: ServiceJSON? = nil
     ) async throws -> ServiceJSON {
         guard let capability = capabilities[name],
               let version = capability.selectedVersion else {
@@ -5795,7 +5813,8 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
                 requestFormat: capability.requestFormat,
                 parameters: parameters,
                 credential: credential,
-                as: ServiceJSON.self
+                as: ServiceJSON.self,
+                emptySuccessPayload: emptySuccessPayload
             )
         } catch let error as DsmNetworkError {
             throw DsmErrorMapper.map(error)
@@ -6434,6 +6453,7 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
         failedSections: inout Set<ContainerManagerSection>
     ) -> [ContainerProject] {
         guard case .available(let value) = result else { return [] }
+        if case .null = value { return [] }
         if let dictionary = value.object,
            ["projects", "project", "data", "result", "items"].allSatisfy({ dictionary[$0] == nil }) {
             var projects: [ContainerProject] = []

@@ -1,39 +1,168 @@
 # 认证、会话与连接
 
-分类：`SYNO.API.Info`、`SYNO.API.Auth` 为官方接口；QuickConnect 解析与桌面权限摘要属于内部适配。先遵循[通用标准](common.md)。
+分类：`SYNO.API.Info`、`SYNO.API.Auth` 为官方公开接口；`SYNO.Core.Desktop.Initdata` 与 QuickConnect 中继解析属于内部适配。先遵循[通用标准](common.md)。
 
-## 操作与原始字段
+主实现：[DsmCapabilityDiscovery.swift](../../../apple/Packages/DsmNetwork/Sources/DsmCapabilityDiscovery.swift)、[DsmAuthenticationService.swift](../../../apple/Packages/DsmNetwork/Sources/DsmAuthenticationService.swift)、[DsmAuthRepository.swift](../../../apple/Packages/DsmNetwork/Sources/DsmAuthRepository.swift)、[DsmDesktopAppPrivileges.swift](../../../apple/Packages/DsmNetwork/Sources/DsmDesktopAppPrivileges.swift)、[DsmQuickConnectResolver.swift](../../../apple/Packages/DsmNetwork/Sources/DsmQuickConnectResolver.swift)；领域模型：[Authentication.swift](../../../apple/Packages/DsmCore/Sources/Authentication.swift)。
 
-| 用户结果 / 领域入口 | API、方法与版本 | 请求 | 原始响应 / 领域结果 |
+## 1. API 能力清单
+
+| API 名称 | 实测路径 | 实测版本区间 (DSM 7.2.1) | macOS 选择区间 | 参数格式 | 分类 / 证据等级 |
+| --- | --- | --- | --- | --- | --- |
+| `SYNO.API.Info` | `query.cgi` / `entry.cgi` | `1...1` | `1...1` | `form` | 公开 / `read-verified` |
+| `SYNO.API.Auth` | `entry.cgi` | `1...7` | `3...6` | `form` | 公开 / `behavior-verified` |
+| `SYNO.Core.Desktop.Initdata` | `entry.cgi` | `1...1` | `1...1` | `form` | 内部 / `read-verified` |
+| QuickConnect `Serv.php` | `https://global.quickconnect.to/Serv.php`（及区域 `control_host`） | `version=1` | `1` | `application/json` | 内部 / `observed` |
+
+## 2. 全量读写接口规范
+
+### 2.1 能力发现（读）
+
+- **领域入口**：`AuthRepository.discover`
+- **接口**：`POST /webapi/entry.cgi`（HTTP 404/410 或 DSM 102/103 时回退 `/webapi/query.cgi`），无会话
+- **API / Method / Version**：`SYNO.API.Info` / `query` / `1`
+
+**请求参数**
+
+| 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| 发现能力：`AuthRepository.discover` | `SYNO.API.Info` v1 `query` | `query:String`；无会话 | API 名称 → `path/minVersion/maxVersion/requestFormat`；映射 `CapabilitySet` |
-| 登录：`login` | `SYNO.API.Auth.login`，已支持区间 3…6 与 NAS 取交集 | `account:String`、`passwd:String`、`session="FileStation"`、`format="sid"`；v6 加 `enable_syno_token="yes"`；非空 OTP 加 `otp_code` | `sid:String` 必须非空；可选 `synotoken/did`；`is_portal_port` 按当前解析规则映射 `AuthSession` |
-| 退出：`logout` | `SYNO.API.Auth.logout`，同会话能力版本 | `session="FileStation"`，会话按通用标准发送 | 远端失败也清除本机该 profile 的会话；失败仍返回调用方 |
-| 恢复本机会话：`restoreSession` | 无独立 NAS API | profile ID | 只恢复符合当前传输版本的安全存储记录；后续请求仍可能要求重新认证 |
-| 获取可用模块 | `SYNO.Core.Desktop.Initdata` v1 `get_user_service`，内部 | GET，`launch_app="null"`；会话仅请求头 | 解析当前账号的套件使用权，未知不作允许；管理员身份不代替具体模块授权 |
+| `query` | `string` | 是 | 逗号分隔的 API 名称列表（或 `all`） |
 
-登录不得自动重试 OTP，也不得把认证失败转成保存了错误凭据的“离线成功”。密码是否记住、是否自动登录是两个用户选择；OTP 仅在内存。
+**响应结构（`data`）**
 
-## QuickConnect
+```json
+{
+  "SYNO.API.Auth": {
+    "path": "entry.cgi",
+    "minVersion": 1,
+    "maxVersion": 7,
+    "requestFormat": "JSON"
+  }
+}
+```
 
-`DsmQuickConnectResolver` 先解析直连候选，失败后才请求中继。控制入口使用 `Serv.php` 的 `get_server_info` / `request_tunnel`，这些不是第三方公开稳定 API。
+- 每个条目包含 `path: String`、`minVersion: Int`、`maxVersion: Int`、`requestFormat: String?`（仅 `"JSON"` 视为 JSON 参数编码，其余视为 `form`）。
 
-- 控制请求不携带 NAS 登录凭据、文件内容或会话。
-- 候选主机、端口、HTTPS 和域名按既有适配器规则校验；使用前核对 NAS 身份。
-- 中继必须通过系统证书信任，不以自签名确认绕过。
-- 失败允许输入实际 NAS 地址；解析结果不覆盖用户保存的 QuickConnect ID。
-- 详细命令字段、域名限制和版本证据只维护于[中继控制记录](../discovery/endpoints/dsm-account-and-connection.md#quickconnect-relay-control)。
+### 2.2 登录（写）
 
-## 跨端不变量
+- **领域入口**：`AuthRepository.login` / `DsmAuthenticationService.login`
+- **接口**：`POST /webapi/<Auth.path>`，无旧会话
+- **API / Method / Version**：`SYNO.API.Auth` / `login` / `min(maxVersion, 6)`（区间 `3...6`）
 
-profile、账号、会话、证书及任务上下文不可串用。登录成功后切换 profile 不能让迟到请求写入新的工作区。恢复会话不等于登录永久有效；退出、撤销权限、证书变化均须阻断旧上下文。
+**请求参数**
 
-macOS 主应用使用受保护的本地存储；File Provider 仅在用户启用挂载后获得必要会话，密码不进入共享会话存储。其他端使用自身安全存储和生命周期，不照搬 Keychain group 或目录结构。
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `account` | `string` | 是 | 登录用户名（非空） |
+| `passwd` | `string` | 是 | 登录密码（非空，敏感，禁止写入日志） |
+| `session` | `string` | 是 | 固定 `"FileStation"` |
+| `format` | `string` | 是 | 固定 `"sid"` |
+| `enable_syno_token` | `string` | 条件必填 | 当 `selectedVersion >= 6` 时必传 `"yes"` |
+| `otp_code` | `string` | 可选 | 二次验证 6 位动态码（首尾去空白后非空才传；绝不自动重试） |
 
-## 实现与验证入口
+**响应结构（`data` → `AuthSession`）**
 
-- [认证服务](../../../apple/Packages/DsmNetwork/Sources/DsmAuthenticationService.swift)、[认证 Repository](../../../apple/Packages/DsmNetwork/Sources/DsmAuthRepository.swift)、[领域模型](../../../apple/Packages/DsmCore/Sources/Authentication.swift)。
-- [能力发现](../../../apple/Packages/DsmNetwork/Sources/DsmCapabilityDiscovery.swift)、[QuickConnect](../../../apple/Packages/DsmNetwork/Sources/DsmQuickConnectResolver.swift)、[桌面权限解析](../../../apple/Packages/DsmNetwork/Sources/DsmDesktopAppPrivileges.swift)。
-- [权限摘要证据](../discovery/endpoints/dsm-account-and-connection.md#dsm-desktop-app-privileges)、[网络与认证测试目录](../../../apple/Packages/DsmNetwork/Tests/)、[macOS 测试目录](../../../apple/Apps/DsmMac/Tests/)。
+```json
+{
+  "sid": "<non-empty-string>",
+  "synotoken": "<optional-string>",
+  "did": "<optional-string>",
+  "is_portal_port": false
+}
+```
 
-首次移植至少验证：OTP 错误、过期会话、不同 NAS 同名账号、模块无权限、证书变更、中继身份错误、取消后迟到结果和退出清理。源码/合成通过不能替代目标端安全存储与真实 NAS 验收。
+- **解码容错**：
+  - `sid` 必须非空，否则抛 `invalidResponse`。
+  - `is_portal_port` 兼容 `Bool`、`Int`（`!= 0`）和 `String`（`"1"` / `"true"`），缺失默认 `false`。
+- **错误语义**：见[通用标准 — 登录上下文错误码](common.md#3-上下文专用错误码)（如 `403/406` 触发 OTP 输入，`404` 表示 OTP 错误，`407` 表示 IP 封锁）。
+
+### 2.3 退出登录（写）
+
+- **领域入口**：`AuthRepository.logout` / `DsmAuthenticationService.logout`
+- **接口**：`POST /webapi/<Auth.path>`，携带当前会话 `Cookie` / `_sid` / `SynoToken`
+- **API / Method / Version**：`SYNO.API.Auth` / `logout` / 同登录 `selectedVersion`
+
+**请求参数**
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `session` | `string` | 是 | 固定 `"FileStation"` |
+
+**响应与容错**：返回空 `success: true`。即使远端退出请求失败，客户端也必须清除本机该 `profileID` 的会话记录，再向调用方返回错误。
+
+### 2.4 获取当前账号模块授权（读，内部）
+
+- **领域入口**：`DsmDesktopAppPrivilegesService.read`
+- **接口**：`GET /webapi/<Initdata.path>`，会话**仅通过请求头**（`Cookie` + `X-SYNO-TOKEN`）发送，绝不写入 URL
+- **API / Method / Version**：`SYNO.Core.Desktop.Initdata` / `get_user_service` / 固定 `1`（`requestFormat = form`）
+
+**请求参数**
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `launch_app` | `string` | 是 | 固定 `"null"` |
+
+**响应结构（`data` → `DsmDesktopAppPrivileges`）**
+
+```json
+{
+  "Session": {
+    "is_admin": true,
+    "isLogined": true
+  },
+  "AppPrivilege": {
+    "SYNO.SDS.App.FileStation3.Instance": true,
+    "SYNO.SDS.Chat.Application": true,
+    "SYNO.SDS.DownloadStation.Application": true,
+    "SYNO.SDS.ContainerManager.Application": true,
+    "SYNO.SDS.Virtualization.Application": true,
+    "SYNO.SDS.AdminCenter.Application": true
+  }
+}
+```
+
+- **安全门禁**：
+  - 若 `Session.isLogined == false`，即使外层 `success: true` 也必须视为未认证错误并拒绝使用该授权摘要。
+  - 仅解码白名单内的 6 个内置模块键，不保留响应中的其他敏感会话/个人设置数据。
+  - 管理员身份 (`is_admin == true`) 不能替代某个具体套件的 `AppPrivilege` 布尔值；某键缺失或为 `false` 时默认无权限。
+
+### 2.5 QuickConnect 路由解析与中继请求（内部）
+
+- **领域入口**：`DsmQuickConnectResolver.resolve(id:)` / `requestRelay(id:)`
+- **接口**：`POST https://global.quickconnect.to/Serv.php`（若响应 `env.control_host` 返回区域控制主机，按白名单域名后缀向该主机重试），`Content-Type: application/json`，**绝不携带 NAS 账号、密码、SID 或文件内容**。
+
+**请求 JSON（数组包裹的批量命令）**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `version` | `int` | 固定 `1` |
+| `command` | `string` | 直连解析传 `"get_server_info"`；请求中继传 `"request_tunnel"` |
+| `stop_when_error` | `bool` | 固定 `false` |
+| `stop_when_success` | `bool` | `get_server_info` 传 `false`，`request_tunnel` 传 `true` |
+| `id` | `string` | 固定 `"mainapp_https"` |
+| `serverID` | `string` | 用户输入的 QuickConnect ID |
+| `is_gofile` | `bool` | 固定 `false` |
+| `path` | `string` | 固定 `""` |
+
+**响应 JSON 关键字段**
+
+```json
+{
+  "errno": 0,
+  "server": { "ds_state": "online", "serverID": "...", "pingpong_path": "..." },
+  "service": { "port": 5001, "relay_ip": "...", "relay_port": 443 },
+  "smartdns": { "host": "...", "lan": ["..."] },
+  "sites": ["..."],
+  "env": { "control_host": "...", "relay_region": "..." }
+}
+```
+
+- **安全约束**：
+  - 优先探测直连候选（局域网/外网 SmartDNS），全部失败后才调用 `request_tunnel` 获取中继入口。
+  - 中继入口必须通过系统 CA 证书信任校验，不允许自签名跳过，且连接后须验证 NAS 身份一致性（`relayIdentityMismatch` 时中止）。
+  - 详细域名白名单与版本证据见[中继控制记录](../discovery/endpoints/dsm-account-and-connection.md#quickconnect-relay-control)。
+
+## 3. 跨端不变量与验证入口
+
+- `profile`、账号、会话、证书与异步任务上下文严格隔离；切换 NAS 后迟到响应不得写入新工作区。
+- 记住密码与自动登录为两个独立开关；OTP 仅存内存。
+- 详细证据与测试入口：[权限摘要证据](../discovery/endpoints/dsm-account-and-connection.md#dsm-desktop-app-privileges)、[网络与认证测试目录](../../../apple/Packages/DsmNetwork/Tests/)、[macOS 测试目录](../../../apple/Apps/DsmMac/Tests/)。

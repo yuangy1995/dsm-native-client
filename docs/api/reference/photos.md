@@ -1,79 +1,116 @@
 # Synology Photos
 
-分类：本项目使用的 `SYNO.Foto.*` / `SYNO.FotoTeam.*` 为内部接口。主实现：[SynologyPhotosRepository](../../../apple/Packages/DsmNetwork/Sources/SynologyPhotosRepository.swift)；领域：[SynologyPhotos](../../../apple/Packages/DsmCore/Sources/SynologyPhotos.swift)、[管理模型](../../../apple/Packages/DsmCore/Sources/SynologyPhotosManagement.swift)、[上传恢复模型](../../../apple/Packages/DsmCore/Sources/SynologyPhotosUploadRecovery.swift)。
+分类：本项目使用的 60 个 `SYNO.Foto.*`（个人空间/公共入口）与 `SYNO.FotoTeam.*`（共享空间）接口均为 Synology 内部 API，全部经真实 DSM 7.2.1 核验 `path = entry.cgi`、`requestFormat = JSON`（缩略图另走同源 REST 路径）。
 
-## 命名空间与身份
+主实现：[SynologyPhotosRepository.swift](../../../apple/Packages/DsmNetwork/Sources/SynologyPhotosRepository.swift)；领域模型：[SynologyPhotos.swift](../../../apple/Packages/DsmCore/Sources/SynologyPhotos.swift)、[SynologyPhotosManagement.swift](../../../apple/Packages/DsmCore/Sources/SynologyPhotosManagement.swift)、[SynologyPhotosUploadRecovery.swift](../../../apple/Packages/DsmCore/Sources/SynologyPhotosUploadRecovery.swift)。先遵循[通用标准](common.md)。
 
-- 个人来源通常使用 `SYNO.Foto`，共享来源通常使用 `SYNO.FotoTeam`；照片身份必须包括 profile、space、unit ID，不能只保存整数编号。
-- 相册列表/成员是统一 `SYNO.Foto` 入口。相册项目的 `owner_user_id` 决定原件来源：0 为共享，其他为个人；`provider_user_id` 用于贡献者角色，不能与系统 uid 或 Photos user ID 混用。
-- Photos 不可用时不回退 File Station 扫描，不读取旧 File Station 照片缓存假装 Photos 已接入。
-- 具体操作要求的 API 版本及 JSON 参数格式必须同时满足；取得 DSM 管理员身份不等于取得所有照片或所有相册的管理权。
+## 1. 命名空间映射与身份不变量
 
-## 读取标准
+- **个人空间前缀**：`SYNO.Foto.*`；**共享空间前缀**：`SYNO.FotoTeam.*`（下表以 `<NS>` 简写双空间成对接口，并逐一列出全名）。
+- **统一入口（仅 `SYNO.Foto.*`）**：用户信息、设置、相册、分享与收集请求、后台任务信息均走 `SYNO.Foto.*`。
+- **照片身份三元组**：`(profileID, space: .personal|.shared, unitID: Int)`，禁止仅用整数 `id` 作为跨空间唯一键。
+- **相册原件归属**：读取相册项目时逐项检查 `owner_user_id`（`0` 为共享空间 `SYNO.FotoTeam`，非 `0` 为个人空间 `SYNO.Foto`）；`provider_user_id` 仅代表相册贡献者，不可与系统 `uid` 混用。
+- **关键时间单位（五端强制）**：`Item.list` 中的 `time` 为 **Unix 秒**，`indexed_time` 为 **Unix 毫秒**（保留非整秒精度），绝不可按数值大小猜测单位。
+- **共享空间未启用错误码**：NAS 未启用共享空间时，全部 `SYNO.FotoTeam.*` 接口统一返回 DSM 错误码 **`801`**；客户端须据此区分“未开启”与“空库”。
 
-| 领域入口 | API / 方法与版本 | 关键请求 | 原始响应与领域结果 |
+## 2. 全量 60 个 Photos API 能力清单（DSM 7.2.1 实测 + 官方 `react_bundle.js` 核验）
+
+| API 名称（个人 / 共享成对列出） | 实测版本 | 常用版本（与官方 `react_bundle.js` 对齐） | 分类 / 证据等级 |
 | --- | --- | --- | --- |
-| `access` | `UserInfo.me` v1；`Setting.User/Admin/TeamSpace.get` v1 | 当前会话 | `enabled`、home 服务、team 权限、管理员与设置；映射 `SynologyPhotosAccess`，重新读取时先撤销旧授权 |
-| `timeline` | `Browse.Timeline.get` v5 | `timeline_group_unit="day"` | `section[].list[]` 的年月日与 `item_count` → 天/月定位 |
-| 搜索时间线 | `Search.Search.get_search_timeline` v2 | `keyword`、day 分组 | 同时间线结构；关键词不持久化为协议状态 |
-| 时间线/目录项目 | `Browse.Item.list` v4 | `offset/limit`、时间范围或 `folder_id`、排序、`additional` | `list[]` → `SynologyPhotoPage`；照片 ID、目录 ID、大小必须有效 |
-| 相册项目 | `SYNO.Foto.Browse.Item.list` v4 | `album_id`、排序、分页，保留 provider 信息 | 逐项解析原件来源与相册上下文，不能按当前界面来源批量猜测 |
-| 搜索照片 | `Search.Search.list_item` v1 | `keyword/start_time/end_time/offset/limit` | 项目页 |
-| 条件筛选 | `Browse.Item.list_with_filter` v2 | 已定义筛选条件；没有其他时间条件时发送 `time` 对象数组 | 项目页；能力与条件分别校验 |
-| 最近添加 / 相似 | `Browse.RecentlyAdded.list` v1；`Browse.SimilarItem.list_similar` v1 | 当前来源及时间/分页 | 相似组必须包含当前照片，保留完整成员身份 |
-| 目录、相册、分类与共享 | 对应 `Browse.Folder/Album/Category/Person/Concept/Geocoding/GeneralTag` | 以各方法固定版本与上下文为准 | [读取字段与版本记录](../discovery/endpoints/photos-library.md#photos-library-read) |
+| `SYNO.Foto.UserInfo` | `1...1` | `me: 1`, `get: 1` | 个人 / `read-verified` |
+| `SYNO.Foto.Setting.User`、`SYNO.Foto.Setting.Admin`、`SYNO.Foto.Setting.TeamSpace`、`SYNO.Foto.Setting.Wizard` | `1...1` | `1` | 设置 / `read-verified`（读） / `static`（写） |
+| `SYNO.Foto.Browse.Timeline` / `SYNO.FotoTeam.Browse.Timeline` | `1...5` | `get/get_geocoding: 5`, `*_with_filter: 3` | 双空间 / `read-verified` |
+| `SYNO.Foto.Browse.Item` / `SYNO.FotoTeam.Browse.Item` | `1...6` | `list/count: 4`, `get: 5`, `set/list_with_filter: 2`, `list_face: 6`, `copy/move/delete/add_tag/remove_tag: 1` | 双空间 / `read-verified`（读） / `static`（写） |
+| `SYNO.Foto.Browse.Folder` / `SYNO.FotoTeam.Browse.Folder` | `1...2` | `list/get/set_cover: 2`, `create/rename/move/copy/delete/set_order/list_parents: 1` | 双空间 / `read-verified`（读） / `static`（写） |
+| `SYNO.Foto.Browse.Album` | `1...5` | `list/get: 4`, `count/get_album_list_display/set_album_list_display: 3`, `download/get_album_list_order/set_album_list_order: 2`, `delete/set_name/set_cover/set_order: 1` | 统一 / `read-verified`（读） / `static`（写） |
+| `SYNO.Foto.Browse.NormalAlbum`、`SYNO.Foto.Browse.ConditionAlbum` | `1...4` / `1...3` | `Normal`: `list: 2`（v1 亦可用）, 其余 `1`；`Condition`: `count: 1`, 其余 `3` | 统一 / `read-verified`（读） / `static`（写） |
+| `SYNO.Foto.Browse.Category` | `1...3` | `get: 3` | 统一 / `read-verified` |
+| `SYNO.Foto.Browse.Person` / `SYNO.FotoTeam.Browse.Person` | `1...3` | `list/get/set/set_cover/show/separate/delete_face: 1`, `merge: 2`, `add_face/suggest: 3` | 双空间 / `read-verified`（读） / `static`（写） |
+| `SYNO.Foto.Browse.Concept` / `SYNO.FotoTeam.Browse.Concept` | `1...2` | `list/get/count/set_visibility: 2`, `set_cover/hide_item: 1` | 双空间 / `read-verified`（读） / `static`（写） |
+| `SYNO.Foto.Browse.Geocoding` / `SYNO.FotoTeam.Browse.Geocoding` | `1...1` | `1` | 双空间 / `read-verified` |
+| `SYNO.Foto.Browse.GeneralTag` / `SYNO.FotoTeam.Browse.GeneralTag` | `1...1` | `1` | 双空间 / `read-verified`（读） / `static`（写） |
+| `SYNO.Foto.Browse.RecentlyAdded` / `SYNO.FotoTeam.Browse.RecentlyAdded` | `1...5` | `list/count: 1`（服务端兼容至 `5`）, `get_timeline: 2` | 双空间 / `read-verified` |
+| `SYNO.Foto.Browse.Similar`、`SYNO.Foto.Browse.SimilarItem`、`SYNO.Foto.Browse.SimilarTimeline`、`SYNO.FotoTeam.Browse.Similar`、`SYNO.FotoTeam.Browse.SimilarItem`、`SYNO.FotoTeam.Browse.SimilarTimeline` | `1...1` | `1` | 双空间 / `read-verified`（读） / `static`（写） |
+| `SYNO.Foto.Browse.Unit` / `SYNO.FotoTeam.Browse.Unit` | `1...3` | `get/count: 1` | 双空间 / `read-verified` |
+| `SYNO.Foto.Search.Search` / `SYNO.FotoTeam.Search.Search` | `1...6` | `suggest: 6`, `get_search_timeline: 2`, `list_item/list_album/count_item: 1` | 双空间 / `read-verified` |
+| `SYNO.Foto.Search.Filter` / `SYNO.FotoTeam.Search.Filter` | `1...3` | `list/list_in_similar: 3` | 双空间 / `read-verified` |
+| `SYNO.Foto.Thumbnail` / `SYNO.FotoTeam.Thumbnail` | `1...2` | `2`（同源 `/synofoto/api/v2/p\|t/Thumbnail/get`） | 双空间 / `read-verified` |
+| `SYNO.Foto.Download` / `SYNO.FotoTeam.Download` | `1...2` | `2` | 双空间 / `read-verified`（读） / `static`（写） |
+| `SYNO.Foto.Streaming` / `SYNO.FotoTeam.Streaming` | `1...2` | `2` | 双空间 / `static` |
+| `SYNO.Foto.Upload.Item` / `SYNO.FotoTeam.Upload.Item` | `1...7` | `upload/upload_check/upload_to_folder/copy_to: 1`（`multipart`） | 双空间 / `static` |
+| `SYNO.Foto.Upload.ConvertedFile` / `SYNO.FotoTeam.Upload.ConvertedFile` | `1...5` | `list_convert_needed/set_broken/upload: 3` | 双空间 / `read-verified`（读） / `static`（写） |
+| `SYNO.Foto.Upload.Face` / `SYNO.FotoTeam.Upload.Face` | `1...1` | `upload: 1` | 双空间 / `static` |
+| `SYNO.Foto.RegeneratePreview` / `SYNO.FotoTeam.RegeneratePreview` | `1...1` | `1` | 双空间 / `read-verified`（读） / `static`（写） |
+| `SYNO.Foto.BackgroundTask.File` / `SYNO.FotoTeam.BackgroundTask.File` | `1...1` | `move/copy/delete: 1` | 双空间 / `static` |
+| `SYNO.Foto.BackgroundTask.Info` | `1...1` | `1` | 统一 / `read-verified`（读） / `static`（写） |
+| `SYNO.Foto.Sharing.Misc`、`SYNO.Foto.Sharing.Passphrase` | `1...2` / `1...1` | `Misc`: `list_shared_with_me_album: 2`, `list_user_group: 1`；`Passphrase`: `1` | 统一 / `read-verified`（读） / `static`（写） |
+| `SYNO.Foto.PhotoRequest` | `1...1` | `create/delete/get/list/update: 1` | 统一 / `read-verified`（读） / `static`（写） |
+| `SYNO.Foto.Index` | `1...1` | `get/reindex/reindex_all_user: 1` | 个人 / `static` |
+| `SYNO.FotoTeam.Sharing.FolderPermission`、`SYNO.FotoTeam.Sharing.FolderBatchPermission` | `1...1` | `1` | 共享 / `static` |
 
-项目页没有通用 `total/has_more` 承诺：当前适配器以原始 `list.count` 推进 offset，满页继续、短页/空页结束。不能用筛选后的显示数量推进分页，也不能默认第一批就是完整集合。
+## 3. 只读接口规范（授权、浏览、筛选、缩略图、流媒体）
 
-原始项目的 `id/filename/filesize/time/indexed_time/folder_id/type/additional` 映射为领域对象；`time` 是 Unix 秒，`indexed_time` 是 Unix 毫秒，必须保留非整秒精度，不能按数值大小猜单位。2026-10-16 已通过官方脚本与 Windows 真实只读链路纠正原文将两者均视作秒的错误，详见[观察记录](../discovery/environments/INDEX.md#2026-10-16-windows-read-regression)。相册、目录、分类可能使用不同返回容器，不以“字段名相似”建立通用解码。
+| 领域操作 | API / Method / Version | 关键请求参数 | 返回值核心 JSON 结构 |
+| --- | --- | --- | --- |
+| 当前用户与按 ID 查用户 | `SYNO.Foto.UserInfo` / `me` & `get` / `1` | `me` 无参数；**`get` 必填 `id: [int]`**（漏传返回 `120: id required`） | `me`: `{ enabled: bool, id: int, uid: int, is_admin: bool, is_migration_finished: bool, name: string, profile: { email, nickName, timezone, ... } }`；`get`: `{ list: [{ enabled, id, uid, name, is_migration_finished, profile }] }` |
+| 用户 / 管理员 / 共享空间设置 | `Setting.User.get` / `Setting.Admin.get` / `Setting.TeamSpace.get` / `1` | 无 | `User`: `{ enable_home_service, team_space_permission, ame_status: { has_hevc, has_h264, has_vc1, is_ame_install, ... }, auto_generate_thumbnail, item_sort_by, sort_direction, show_item_info_in_lightbox, ... }`；`Admin`: `{ enable_converted_original_jpeg, enable_person, enable_concept, enable_similar, package_version, ... }`；`TeamSpace`: `{ enabled: bool, team_space_disabled_by_share_folder_disabled: bool }` |
+| 向导与提示状态 | `SYNO.Foto.Setting.Wizard` / `get` / `1` | 无 | `{ info: { enable_home_service, first_install, team_space_permission, ... }, hint: [{ name, show }], prompt: [], tip: [], wizard: [] }` |
+| 时间线日/月索引 | `<NS>.Browse.Timeline` / `get` / `5`（筛选用 `get_with_filter` v3） | `timeline_group_unit: "day"\|"month"`（筛选另附条件） | `{ section: [{ offset: int, limit: int, list: [{ year: int, month: int, day: int, item_count: int }] }] }` |
+| 照片项目分页 | `<NS>.Browse.Item` / `list` / `4`（筛选 `list_with_filter` v2） | `offset: int`, `limit: int`, 可选 `folder_id` / `album_id` / `start_time` / `end_time` / `sort_by` / `sort_direction`, `additional: ["thumbnail","resolution","orientation","video_convert","video_meta","provider_user_id","exif","tag","description","address","gps"]` | `{ list: [PhotoItemPayload] }`；无 `total`，按原始 `list.count` 推进 `offset`（满页继续，短页/空页结束） |
+| 单项详情 / 人脸 / 单元 | `<NS>.Browse.Item` / `get` v5、`list_face` v6、`Browse.Unit.get` v1 | `Item.get`: `id: [int]`, `additional`；**`Browse.Unit.get` 必填 `id_item: [int]`**（传 `id` 返回 `120: id_item required`） | `Item.get`→`{ list: [PhotoItemPayload] }`（含 EXIF/坐标/标签/`orientation_original`）；`Browse.Unit.get`→`{ list: [{ id_item: int, type: string, unit: [...] }] }` |
+| 目录列表 / 详情 | `<NS>.Browse.Folder` / `list` & `get` / `2` | `id: int`（根目录不传或 0）, `offset`, `limit`, `sort_by`, `sort_direction`, `additional` | `list`→`{ list: [{ id, name, parent, owner_user_id, shared, passphrase, sort_by, sort_direction }] }`；**注意 `get` 返回单对象 `{ folder: { ... } }`（非 `list`）** |
+| 相册列表 / 详情 / 排序设置 | `SYNO.Foto.Browse.Album` / `list` v4, `get` v4, `get_album_list_display` v3, `get_album_list_order` v2；`Browse.NormalAlbum.list` v1/v2 | `offset`, `limit`, `additional: ["thumbnail","sharing_info"]` | `list/get`→`{ list: [{ id, name, item_count, shared, passphrase, owner_user_id, type, create_time, start_time, end_time, sort_by, sort_direction, freeze_album, temporary_shared, condition: { is_valid }, cant_migrate_condition, version }] }`；`get_album_list_display`→`{ album_display_type }`；`get_album_list_order`→`{ album_list_sort_by, album_list_sort_direction, shared_with_me_sort_by, shared_with_me_sort_direction, shared_with_others_sort_by, shared_with_others_sort_direction }` |
+| 分类 / 人物 / 主题 / 地点 / 标签 / 最近添加 | `Browse.Category.get` v3；`<NS>.Browse.Person/Geocoding/GeneralTag.list` v1、`Concept.list` v2、`RecentlyAdded.list` v1 | `offset`, `limit`, `additional`（`Concept.list` 含 `show_hidden`） | `Category`→`{ list: [{ id }] }`；`Person`→`{ list: [{ id, name, cover, item_count, show }] }`；`Concept`→`{ list: [{ id, name, item_count, display_threshold, sort_index, visibility }] }`；`Geocoding`→`{ list: [{ id, name, country, country_id, first_level, second_level, item_count }] }`；`RecentlyAdded`→`{ list: [{ id, filename, filesize, folder_id, owner_user_id, time, indexed_time, type }] }` |
+| 相似照片状态 / 组 / 时间线 | `<NS>.Browse.Similar` / `get_status`, `get` v1；`SimilarItem.get` v1；`SimilarTimeline.get_similar` v1 | `id` 或 `timeline_group_unit: "day"` | `get_status`→`{ is_similar_hash_migration_done: bool, similar_clustering_stage: string, waiting_count: int }`；`SimilarTimeline.get_similar`→`{ section: [...] }` |
+| 搜索与筛选选项 | `<NS>.Search.Search` / `get_search_timeline` v2, `list_item` v1, `suggest` v6；`<NS>.Search.Filter.list` v3 | `keyword`, `start_time`, `end_time`, 筛选维度 | `Search.Filter.list`→`{ aperture: [{id,name}], camera: [{id,name}], exposure_time_group: [{start:{num,den}, end:{num,den}}], flash: [int], focal_length_group: [...], ... }` |
+| 共享与收集读取 | `Sharing.Misc.list_shared_with_me_album` v2, `list_user_group` v1；`Sharing.Passphrase.get_permission` v1；`PhotoRequest.list` v1；`Setting.TeamSpace.list_permission` v1；`FotoTeam.Sharing.FolderPermission.get_config/get_folder_link` v1 | `offset/limit` 或 `passphrase` / `folder_id` / `id` | `TeamSpace.list_permission` 返回**顶层数组** `[]`；`list_user_group`→`{ list: [{ id, name, type }] }`；其余返回 `{ list: [...] }` 或权限配置对象 |
+| 后台任务与缓存/转码状态 | `BackgroundTask.Info.list_user_task/get_status/get_error_detail` v1；`SYNO.Foto.Download.get_cache_status` v2；`<NS>.RegeneratePreview.list_regenerating` v1；`<NS>.Upload.ConvertedFile.list_convert_needed` v3 | **`list_convert_needed` 必填 `type: ["photo","video","live_video"]`（数组）+ `preset: "macos"\|"windows"\|"windows2"`**（缺参返回 `120`） | `list_user_task`→`{ list: [...] }`；`get_cache_status`→`{ status: string }`；`list_regenerating`→`{ list: [...] }`；`list_convert_needed`→`{ list: [{ unit_id: int, filename: string, type: int, need_thumbnail: bool }] }` |
+| 缩略图（二进制） | 同源 `GET /synofoto/api/v2/p\|t/Thumbnail/get`（`p`=个人，`t`=共享） | Query: `id`, `cache_key`（JSON 串）, `type: "unit"\|"album"\|"person"\|"concept"`, `size: "sm"\|"m"\|"xl"`；**会话仅走 Header** | 二进制 JPEG/WebP 缩略图 |
+| 原件下载 / 转原尺寸 JPEG | `<NS>.Download` / `download` v2, `convert` v2 | `item_id: [int]` 或 `unit_id`, `download_type`, `force_download` | 二进制文件流（单张原件 / 多项或目录 ZIP / 服务端转换 JPEG） |
+| 视频与 Live Photo 流媒体 | `<NS>.Streaming` / `streaming` / `2` | `GET`（凭据走 Header，支持 `Range`）：`id: int`, `type: "unit"`, `quality`, `use_mov: bool` | 二进制视频流（HTTP 206） |
 
-## 缩略图、原件、预览与下载
+### `PhotoItemPayload` 关键响应字段
 
-当前缩略图适配使用同源 `synofoto/api/v2/p|t/Thumbnail/get`，参数包括 `id/cache_key/type` 及按场景需要的尺寸/上下文。缓存键按 JSON 字符串编码；会话只在头部，不能拼成带令牌的 URL。来源、相册和当前会话必须重新验证。
+```json
+{
+  "id": 12345,
+  "filename": "IMG_5609.MOV",
+  "filesize": 18432000,
+  "time": 1760688000,
+  "indexed_time": 1760688001500,
+  "owner_user_id": 1026,
+  "folder_id": 42,
+  "type": "video",
+  "additional": {
+    "description": "",
+    "orientation": 1,
+    "orientation_original": 1,
+    "resolution": { "width": 1920, "height": 1080 },
+    "thumbnail": { "unit_id": 12345, "cache_key": "12345_1760688001", "sm": "ready", "m": "ready", "xl": "ready" },
+    "video_meta": { "duration": 27.4, "video_codec": "hevc" },
+    "exif": { "camera": "...", "lens": "...", "aperture": "...", "exposure_time": "...", "focal_length": "...", "iso": "..." },
+    "tag": [{ "id": 1, "name": "..." }],
+    "address": { "country": "...", "city": "..." },
+    "gps": { "latitude": 0.0, "longitude": 0.0 }
+  }
+}
+```
 
-原件、视频、实况、压缩包及原尺寸 JPEG 分别使用已记录的 Download/Streaming 或转换流程；保持实际照片/目录身份、预览变体和本机导出冲突保护。原尺寸 JPEG 取决于服务端转换条件，不等同于下载一个大缩略图。
+## 4. 写操作接口规范（上传、编辑、相册、分享、删除、维护）
 
-下载与交付语义：纯照片选择逐项下载，相似组先读取完整成员；ZIP 仅用于完整相册、目录或含子目录的同级混合选择，不新增照片数组打包参数。相册下载权限与原件来源分别检查，原尺寸 JPEG 仍限符合能力和格式条件的单张。客户端按实际返回格式决定扩展名，并在受保护临时目录中处理重名与部分失败，再由系统保存/分享面板交付。幻灯片复用独立分页和受保护范围读取，视频结束回调绑定当前播放项。合成测试不提升目标 NAS 的证据等级。
+| 业务分组 | API / Method / Version | 核心请求参数 | 关键安全与结果规则 |
+| --- | --- | --- | --- |
+| 上传原件 | `<NS>.Upload.Item` / `upload` / `1...3`（multipart） | 目标 `folder_id`, `name`, `mtime`, `duplicate` 策略, `file` 二进制 | 先确认上传落盘，再单独调用 `NormalAlbum.add_item`；加入相册失败不重传文件 |
+| 资料、评分、日期、标签、旋转 | `<NS>.Browse.Item` / `set` v2, `add_tag`；`<NS>.Browse.GeneralTag.create` v1 | `id: [int]`, 变更字段（评分/描述/固定绝对时间戳/旋转后方向值 `1...8`） | 相对日期由客户端转为固定绝对时间戳，防重复累加；详见[基础管理](../discovery/endpoints/photos-management.md#photos-management) |
+| 普通 / 条件 / 冻结相册 | `Browse.Album` (`delete/set_name/set_cover/set_order` v1, `set_album_list_order` v2, `set_album_list_display` v3)；`Browse.NormalAlbum` (`create/copy/add_item/delete_item/set_unfreeze` v1)；`Browse.ConditionAlbum` (`create/set_condition/peek_item_count/suggest` v3) | `id`, `name`, `item: [int]`, `condition` 对象, `sort_by/sort_direction` | 区分所有者与贡献者权限；详见[高级管理](../discovery/endpoints/photos-management.md#photos-advanced-management) |
+| 目录改名、封面、移动/复制、删除 | `<NS>.Browse.Folder` (`create/rename/move/copy/delete/set_order` v1, `set_cover` v2)；`<NS>.BackgroundTask.File` (`delete/move/copy` v1) | `item_id: [int]`, `folder_id: [int]`, `target_folder_id` | **删除主流程必须走 `BackgroundTask.File.delete` v1**；权限拒绝不能当作已消失；详见[删除记录](../discovery/endpoints/photos-management.md#photos-item-deletion) |
+| 分享链接、权限与照片收集 | `Sharing.Passphrase` (`set_shared/update` v1)；`PhotoRequest` (`create/update/delete` v1)；`FotoTeam.Sharing.FolderPermission` (`update/set_config` v1)；`FolderBatchPermission` (`update_by_member/update_all_by_member` v1) | `album_id`, `passphrase`, `enabled`, `policy`, `folder_id`, `member`, `role`, `permission` | 读取现状不创建链接；临时分享确认后才停止原分享 |
+| 人物、主题与手工人脸 | `<NS>.Browse.Person` (`set/show/separate/set_cover/delete_face` v1, `merge` v2, `add_face/suggest` v3)；`<NS>.Browse.Concept` (`set_cover/hide_item` v1, `set_visibility` v2)；`<NS>.Upload.Face` (`upload` v1) | `id`, `target_id`, `merged_id`, `face_id`, `photo_id`, `face` 坐标框 | 固定原件与人物组快照，不把公开相册当共享原件管理权 |
+| 预览重建与客户端辅助转换 | `<NS>.RegeneratePreview` (`set_regenerating/regenerate_preview_by_nas/restore_from_regenerating` v1)；`<NS>.Upload.ConvertedFile` (`upload`, `set_broken` v3) | `item_id` / `unit_id` / 转换后二进制 | 候选消失不等于上传完成；未知上传禁止自动重传 |
+| 后台任务控制与整库维护 | `BackgroundTask.Info` (`abort_task/clear_completed_task` v1)；`SYNO.Foto.Download` (`calculate_cache_size/clear_cache/set_enable` v2)；`SYNO.Foto.Index` (`reindex`)；`Setting.User/TeamSpace/Wizard` (`set/update_permission/reindex`) | 任务 `id` 或设置差量 | 停止任务保留已完成部分；清理不删除仍用于证明结果的任务；详见[后台记录](../discovery/endpoints/photos-library.md#photos-background-tasks) |
 
-自动预览、本机视频/图片转换、ConvertedFile 上传与预览事件分别维护状态；候选消失不等于上传完成。失败可继续其他目标，未知上传不能自动重传。完整参数只维护于[高级管理记录](../discovery/endpoints/photos-management.md#photos-advanced-management)和当前 Repository。
+## 5. 五端统一策略与实现边界
 
-## 管理功能分组
-
-| 用户结果 | 原始接口组 | 跨端必须保持的约束与详细记录 |
-| --- | --- | --- |
-| 资料、评级、时间、标签、旋转 | `Browse.Item/GeneralTag` | 固定原件快照和目标值；相对日期在客户端转成固定绝对时间，未知不重复累加；[基础管理](../discovery/endpoints/photos-management.md#photos-management) |
-| 普通、条件、冻结相册 | `Browse.Album/NormalAlbum/ConditionAlbum` | 相册所有者/贡献者分开；成员完整集合及原相册身份保护；恢复/重建不是原地假成功；[高级管理](../discovery/endpoints/photos-management.md#photos-advanced-management) |
-| 目录、封面、排序、移动/复制 | `Browse.Folder`、`BackgroundTask.File` | 不用照片编号冒充目录，保留父目录、来源和目标权限；跨来源/混选按原件分别核对 |
-| 上传与相册加入 | `Upload.Item`、`NormalAlbum.add_item` | 先确认上传，再加入相册；加入失败只补该步，不重传文件；重复策略、稳定本机输入与恢复检查点分别维护 |
-| 分享、具名成员、密码、有效期、临时分享、收集 | `Browse.Album`、`Sharing.*`、`PhotoRequest` | 读取现状不创建链接；公开/受邀/下载权限与贡献权限分开；临时副本确认后才停止原分享 |
-| 人物、主题、手工人脸 | `Browse.Person/Concept`、`Upload.Face` 等 | 固定组/成员/原件，贡献者仅在实际允许的场景操作；不把公开相册当共享原件管理权 |
-| 相似组整理 | `Browse.Similar/SimilarItem/SimilarTimeline` | 完整组快照、推荐和移出/拆分/撤销的目标绑定；[相似记录](../discovery/endpoints/photos-library.md#photos-similar-items) |
-| 预览重建、自动预览、新格式提示 | `RegeneratePreview`、`Upload.ConvertedFile`、`Browse.Unit`、设置组 | 接受任务与生成完成分开；角色资格、失败状态及只读核对保留 |
-| 后台任务及整库维护 | `BackgroundTask.Info/File`、维护接口 | 列表、停止、固定快照逐项清理、错误详情与目标跳转；停止保留已完成部分，清理只移除记录，不能清掉仍用于证明结果的任务；[后台记录](../discovery/endpoints/photos-library.md#photos-background-tasks) |
-| 共享成员、目录权限、全局/识别/显示/重复偏好 | `Setting.*`、`Sharing.Misc`、`FotoTeam.Sharing.*` | 差量保存、当前来源权限、读取失败不作默认值；共享管理员与普通成员范围不同 |
-
-上表是能力分类，不省略每个方法的字段校验；原始方法名、固定版本、嵌套对象和各角色条件必须从所链接的稳定记录及 Repository 对照。`SynologyPhotosManagementFeature` 是当前领域枚举，各端不能因存在枚举就宣称功能已实现。
-
-## 写入可用性与版本策略（五端统一）
-
-五端均按实际接口能力、当前账号/对象权限、必要确认、防重复提交和结果复查开放操作；不匹配DSM/build/套件或客户端类型版本白名单，也不为版本匹配要求额外系统管理读取权限。未实测版本不标为已验证，但不据此关闭功能。
-
-普通Photos/Chat账号可按套件与对象实际授权使用写入；文件设置、权限、挂载和系统管理仍保留功能本身要求的权限。能力缺失、参数或原对象变化、实际权限拒绝仍会停止对应操作；未知提交只读恢复，不自动重放。
-
-版本记录用于追踪证据和排障，不构成功能白名单。
-
-## 删除与写入结果
-
-删除主流程为个人/共享 `BackgroundTask.File.delete` v1，参数 `item_id:Int[]`、`folder_id:Int[]`；不能用未经主流程确认的目录 helper 替代。单张与混合目录删除有不同结果证据，完整规则见[删除记录](../discovery/endpoints/photos-management.md#photos-item-deletion)。
-
-权限/会话拒绝不能当作“照片已不见”；任务 done 还需检查错误及最终目标。未知结果绑定原操作，自动行为只允许读取状态，不重放写入。目录删除可能涉及后代内容，不能承诺原子性或必然可恢复。
-
-上传与管理命令使用专用结果和恢复记录，不能直接套一个 Bool。跨重启恢复必须先恢复原文件授权、当前 profile 和原始任务/照片身份，再继续未开始项；不能重复已提交步骤。领域持久化版本与平台书签/文件许可是另一类契约，移植前按仓库规则评估迁移。
-
-
-## 实现与验证范围
-
-
-当前 Apple 移动端相册检查点仅接受 `SynologyPhotosAlbumCheckpoint.currentVersion = 16`，不读取开发阶段 1–15；原记录不自动迁移或重放。依据 `apple/Packages/DsmCore/Sources/SynologyPhotosAlbumRecovery.swift` 的构造与恢复校验。它是本地恢复格式，不是 NAS API 版本。
-
-`Item.list.time` 为 Unix 秒，`indexed_time` 为 Unix 毫秒；五端均按该单位解析，旧错误恢复快照不得自动换算后认领或重放。
+- 五端均按实际 API 能力、当前账号/对象权限、确认、防重复提交与回读开放写入，**不设 DSM/build/套件精确版本白名单**。
+- Apple 移动端相册检查点本地格式版本固定为 `SynologyPhotosAlbumCheckpoint.currentVersion = 16`（本地持久化格式，非 NAS API 版本），见 [SynologyPhotosAlbumRecovery.swift](../../../apple/Packages/DsmCore/Sources/SynologyPhotosAlbumRecovery.swift)。
+- 更多字段级静态/行为证据索引见：[读取字段记录](../discovery/endpoints/photos-library.md#photos-library-read)、[相似组记录](../discovery/endpoints/photos-library.md#photos-similar-items)、[管理记录](../discovery/endpoints/photos-management.md#photos-management)。
