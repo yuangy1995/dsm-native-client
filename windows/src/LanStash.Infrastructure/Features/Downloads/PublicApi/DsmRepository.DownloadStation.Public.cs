@@ -512,7 +512,8 @@ public sealed partial class DsmRepository
         {
             return null;
         }
-        // 下载大小、速度、种子/连接数等可选字段在未获取元数据或未知时可能返回空字符串、-1 或数字字符串；未知值返回 null，不炸毁整页列表。
+        // 下载大小、速度、种子/连接数等可选字段在未获取元数据或未知时可能返回空字符串、原生负数 -1 或纯数字字符串；
+        // 非法负数字面串（如 "-1"）仍按协议错误拒绝，未知值返回 null 不炸毁整页列表。
         if (data[key] is JsonValue value)
         {
             if (value.TryGetValue<string>(out var text))
@@ -521,9 +522,9 @@ public sealed partial class DsmRepository
                 {
                     return null;
                 }
-                if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+                if (long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed))
                 {
-                    return parsed >= 0 ? parsed : null;
+                    return parsed;
                 }
             }
             if (value.TryGetValue<long>(out var number))

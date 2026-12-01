@@ -42,7 +42,9 @@ public sealed partial class WindowsPhotoPreviewConverter
             profile.Video.PixelAspectRatio.Numerator = original.Video.PixelAspectRatio.Numerator; profile.Video.PixelAspectRatio.Denominator = original.Video.PixelAspectRatio.Denominator;
             // 与缩略图共用系统合成器，把轨道方向落实到画面；输出不重复附加旋转元数据。
             var properties = await input.Properties.GetVideoPropertiesAsync().AsTask(cancellationToken).ConfigureAwait(false);
-            if ((int)properties.Orientation is 90 or 270) (profile.Video.Width, profile.Video.Height) = (profile.Video.Height, profile.Video.Width);
+            var inputOrientation = (int)properties.Orientation;
+            if (inputOrientation == 0) inputOrientation = PhotoPreviewVideoSignature.TryReadVideoRotationDegrees(source);
+            if (inputOrientation is 90 or 270) (profile.Video.Width, profile.Video.Height) = (profile.Video.Height, profile.Video.Width);
             // 极短或静止视频的平均码率并非编码器可接受的目标码率；按原画面大小提供编码预算。
             var frameRate = original.Video.FrameRate.Denominator == 0 ? 30d : (double)original.Video.FrameRate.Numerator / original.Video.FrameRate.Denominator;
             profile.Video.Bitrate = (uint)Math.Clamp(original.Video.Width * (double)original.Video.Height * frameRate * 0.15, 1_000_000, 120_000_000);
@@ -65,10 +67,15 @@ public sealed partial class WindowsPhotoPreviewConverter
                     throw failure;
                 }
                 cancellationToken.ThrowIfCancellationRequested();
-                // 原生合成偶发忽略已交换的方向而输出横向画面；横竖不符时删除并重试一次，仍不符则不记为损坏媒体。
+                // 原生合成偶发忽略已交换的方向或保留旋转元数据而产出横向画面；确认未残留 90/270 旋转且像素横竖匹配，不符时重试一次，仍不符则不记为损坏媒体。
+                var expectedPortrait = profile.Video.Height > profile.Video.Width;
                 var rendered = await MediaEncodingProfile.CreateFromFileAsync(output).AsTask(cancellationToken).ConfigureAwait(false);
-                var renderedPortrait = rendered.Video?.Height > rendered.Video?.Width;
-                if (renderedPortrait == (profile.Video.Height > profile.Video.Width)) break;
+                var renderedProperties = await output.Properties.GetVideoPropertiesAsync().AsTask(cancellationToken).ConfigureAwait(false);
+                var renderedOrientation = (int)renderedProperties.Orientation;
+                if (renderedOrientation == 0) renderedOrientation = PhotoPreviewVideoSignature.TryReadVideoRotationDegrees(destination);
+                var orientationMatched = renderedOrientation is not (90 or 270) && rendered.Video is not null &&
+                    (rendered.Video.Height > rendered.Video.Width) == expectedPortrait;
+                if (orientationMatched) break;
                 if (attempt == 2) throw new SynologyPhotoConversionException(false);
                 File.Delete(destination);
             }

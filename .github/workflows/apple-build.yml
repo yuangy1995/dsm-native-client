@@ -12,6 +12,17 @@ on:
           - "all"
           - "macos"
           - "mobile"
+      mobile_mode:
+        description: "移动端测试模式（fast: 完整编译 + 全量单测 + 核心 UI 冒烟；full: iPhone/iPad 8 分片全量 UI 回归）"
+        required: false
+        default: "fast"
+        type: choice
+        options:
+          - "fast"
+          - "full"
+  schedule:
+    # 每日北京时间 02:00（UTC 18:00）自动执行完整 Apple 门禁（含 iPhone/iPad 8 分片全量 XCUITest 回归）。
+    - cron: "0 18 * * *"
   push:
     # 标签由正式发布流程验收，避免重复启动整轮移动测试并占用发布执行资源。
     branches:
@@ -47,6 +58,7 @@ jobs:
     outputs:
       run_macos: ${{ steps.detect.outputs.run_macos }}
       run_mobile: ${{ steps.detect.outputs.run_mobile }}
+      mobile_mode: ${{ steps.detect.outputs.mobile_mode }}
     steps:
       - name: 检出仓库
         # v7.0.0
@@ -60,12 +72,24 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           DISPATCH_SCOPE: ${{ inputs.scope || 'all' }}
+          DISPATCH_MOBILE_MODE: ${{ inputs.mobile_mode || 'fast' }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
           HEAD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
+          if [[ "$EVENT_NAME" == "schedule" ]]; then
+            echo "run_macos=true" >> "$GITHUB_OUTPUT"
+            echo "run_mobile=true" >> "$GITHUB_OUTPUT"
+            echo "mobile_mode=full" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            mobile_mode="fast"
+            if [[ "$DISPATCH_MOBILE_MODE" == "full" ]]; then
+              mobile_mode="full"
+            fi
             case "$DISPATCH_SCOPE" in
               macos)
                 echo "run_macos=true" >> "$GITHUB_OUTPUT"
@@ -80,6 +104,7 @@ jobs:
                 echo "run_mobile=true" >> "$GITHUB_OUTPUT"
                 ;;
             esac
+            echo "mobile_mode=$mobile_mode" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -91,9 +116,10 @@ jobs:
           fi
 
           if [[ -z "$base_sha" ]] || ! git cat-file -e "${base_sha}^{commit}" 2>/dev/null; then
-            echo "无法确定基线提交，保守运行全部 Apple 门禁。"
+            echo "无法确定基线提交，保守运行全部 Apple 快速门禁。"
             echo "run_macos=true" >> "$GITHUB_OUTPUT"
             echo "run_mobile=true" >> "$GITHUB_OUTPUT"
+            echo "mobile_mode=fast" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -122,7 +148,8 @@ jobs:
           fi
           echo "run_macos=$run_macos" >> "$GITHUB_OUTPUT"
           echo "run_mobile=$run_mobile" >> "$GITHUB_OUTPUT"
-          echo "Apple scope: run_macos=$run_macos, run_mobile=$run_mobile"
+          echo "mobile_mode=fast" >> "$GITHUB_OUTPUT"
+          echo "Apple scope: run_macos=$run_macos, run_mobile=$run_mobile, mobile_mode=fast"
 
   apple-macos:
     name: shared-macos
@@ -200,7 +227,7 @@ jobs:
   apple-mobile:
     name: ${{ matrix.target }}
     needs: scope
-    if: needs.scope.outputs.run_mobile == 'true'
+    if: needs.scope.outputs.run_mobile == 'true' && needs.scope.outputs.mobile_mode == 'full'
     runs-on: macos-26
     # 模块组包含独立启动的 Files 系统用例，完整回归须留出系统初始化时间。
     timeout-minutes: ${{ matrix.suite == 'modules' && 360 || 300 }}
@@ -429,20 +456,141 @@ jobs:
             ${{ runner.temp }}/DsmMobile-*-diagnostics
           if-no-files-found: warn
 
+  apple-mobile-fast:
+    name: ${{ matrix.family }}-fast
+    needs: scope
+    if: needs.scope.outputs.run_mobile == 'true' && needs.scope.outputs.mobile_mode == 'fast'
+    runs-on: macos-26
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - family: iPhone
+          - family: iPad
+    steps:
+      - name: 检出仓库
+        # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: 配置锁定 Apple 工具链与 XcodeGen
+        uses: ./.github/actions/setup-apple-toolchain
+
+      - name: 生成 iPhone 与 iPad 工程
+        working-directory: apple/Apps/DsmMobile
+        run: |
+          xcodegen generate
+          git diff --exit-code -- DsmMobile.xcodeproj/project.pbxproj
+
+      - name: 选择并启动当前 Xcode 的移动模拟器
+        shell: bash
+        env:
+          MOBILE_FAMILY: ${{ matrix.family }}
+        run: |
+          xcrun simctl list devices available --json > "$RUNNER_TEMP/mobile-simulators.json"
+          python3 - "$RUNNER_TEMP/mobile-simulators.json" "$MOBILE_FAMILY" >> "$GITHUB_ENV" <<'PYTHON'
+          import json, re, sys
+          data = json.load(open(sys.argv[1]))
+          family = sys.argv[2]
+          candidates = []
+          preferred = {"iPhone": "iPhone 17 Pro", "iPad": "iPad Air 11-inch (M4)"}
+          for runtime, devices in data["devices"].items():
+              match = re.search(r"\.iOS-(\d+(?:-\d+)*)$", runtime)
+              if not match:
+                  continue
+              version = tuple(map(int, match[1].split("-")))
+              for device in devices:
+                  if device.get("isAvailable") and device["name"].startswith(family):
+                      candidates.append((version, device["name"] == preferred[family], device["name"], device["udid"], device["deviceTypeIdentifier"], runtime))
+          if not candidates:
+              raise SystemExit(f"缺少 {family} 可用模拟器，不能跳过移动端测试")
+          version, _, name, device, device_type, runtime_id = max(candidates)
+          print(f"MOBILE_DEVICE={device}")
+          print(f"MOBILE_DEVICE_NAME={name}")
+          print(f"MOBILE_DEVICE_TYPE={device_type}")
+          print(f"MOBILE_RUNTIME_ID={runtime_id}")
+          print(f"MOBILE_RUNTIME={'.'.join(map(str, version))}")
+          PYTHON
+
+      - name: 构建移动应用与全部测试
+        working-directory: apple/Apps/DsmMobile
+        shell: bash
+        run: |
+          echo "Testing $MOBILE_DEVICE_NAME on iOS $MOBILE_RUNTIME (fast gate)"
+          xcrun simctl bootstatus "$MOBILE_DEVICE" -b
+          # 完整编译主应用、扩展与全部单元/界面测试目标，第一时间拦截编译与符号回归。
+          xcodebuild build-for-testing \
+            -project DsmMobile.xcodeproj -scheme DsmMobile \
+            -sdk iphonesimulator -destination "platform=iOS Simulator,id=$MOBILE_DEVICE" \
+            -derivedDataPath "$RUNNER_TEMP/DsmMobile-build" -jobs 3 \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-
+
+      - name: 运行全部移动单元测试与核心界面冒烟
+        working-directory: apple/Apps/DsmMobile
+        shell: bash
+        env:
+          MOBILE_FAMILY: ${{ matrix.family }}
+        run: |
+          set -o pipefail
+          capture_diagnostics=(
+            python3 "$GITHUB_WORKSPACE/tools/release/capture_apple_ui_hangs.py"
+            --output "$RUNNER_TEMP/DsmMobile-$MOBILE_FAMILY-fast-diagnostics"
+          )
+          xcodebuild test-without-building \
+            -project DsmMobile.xcodeproj -scheme DsmMobile \
+            -derivedDataPath "$RUNNER_TEMP/DsmMobile-build" -parallel-testing-enabled NO \
+            -destination "platform=iOS Simulator,id=$MOBILE_DEVICE" \
+            -resultBundlePath "$RUNNER_TEMP/DsmMobile-$MOBILE_FAMILY-fast.xcresult" \
+            -only-testing:DsmMobileTests \
+            -only-testing:DsmMobileUITests/MobileSessionUITests \
+            -only-testing:DsmMobileUITests/MobileWorkspaceUITests/test文件页加载空内容和错误均有实际呈现 \
+            -only-testing:DsmMobileUITests/MobileWorkspaceUITests/test默认仅文件与App设置并按当前账号筛选开关 \
+            -only-testing:DsmMobileUITests/MobileWorkspaceUITests/test文件读取等待时仍能打开本机设置 \
+            2>&1 | "${capture_diagnostics[@]}" --device "$MOBILE_DEVICE"
+
+      - name: 上传移动端快速测试结果
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: LanStash-Apple-mobile-fast-${{ matrix.family }}
+          path: |
+            ${{ runner.temp }}/DsmMobile-*-fast.xcresult
+            ${{ runner.temp }}/DsmMobile-*-fast-diagnostics
+          if-no-files-found: warn
+
   test-and-build:
     if: always()
-    needs: [scope, apple-macos, apple-mobile]
+    needs: [scope, apple-macos, apple-mobile, apple-mobile-fast]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: 汇总全部 Apple 门禁
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
+          RUN_MACOS: ${{ needs.scope.outputs.run_macos }}
+          RUN_MOBILE: ${{ needs.scope.outputs.run_mobile }}
+          MOBILE_MODE: ${{ needs.scope.outputs.mobile_mode }}
           MACOS_RESULT: ${{ needs.apple-macos.result }}
-          MOBILE_RESULT: ${{ needs.apple-mobile.result }}
+          MOBILE_FULL_RESULT: ${{ needs.apple-mobile.result }}
+          MOBILE_FAST_RESULT: ${{ needs.apple-mobile-fast.result }}
         run: |
           set -euo pipefail
           test "$SCOPE_RESULT" = "success"
-          [[ "$MACOS_RESULT" == "success" || "$MACOS_RESULT" == "skipped" ]]
-          [[ "$MOBILE_RESULT" == "success" || "$MOBILE_RESULT" == "skipped" ]]
-          [[ "$MACOS_RESULT" == "success" || "$MOBILE_RESULT" == "success" ]]
+          if [[ "$RUN_MACOS" == "true" ]]; then
+            test "$MACOS_RESULT" = "success"
+          else
+            test "$MACOS_RESULT" = "skipped"
+          fi
+          if [[ "$RUN_MOBILE" == "true" ]]; then
+            if [[ "$MOBILE_MODE" == "full" ]]; then
+              test "$MOBILE_FULL_RESULT" = "success"
+              test "$MOBILE_FAST_RESULT" = "skipped"
+            else
+              test "$MOBILE_FAST_RESULT" = "success"
+              test "$MOBILE_FULL_RESULT" = "skipped"
+            fi
+          else
+            test "$MOBILE_FAST_RESULT" = "skipped"
+            test "$MOBILE_FULL_RESULT" = "skipped"
+          fi
+          [[ "$MACOS_RESULT" == "success" || "$MOBILE_FAST_RESULT" == "success" || "$MOBILE_FULL_RESULT" == "success" ]]

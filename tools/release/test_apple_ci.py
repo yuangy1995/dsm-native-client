@@ -138,7 +138,8 @@ class AppleCIShardTests(unittest.TestCase):
 
     def test_each_device_runs_every_test_class_in_exactly_one_shard(self):
         source = WORKFLOW.read_text()
-        matrix = source.split("      matrix:\n", 1)[1].split("    steps:\n", 1)[0]
+        full_job = source.split("\n  apple-mobile:\n", 1)[1].split("\n  apple-mobile-fast:\n", 1)[0]
+        matrix = full_job.split("      matrix:\n", 1)[1].split("    steps:\n", 1)[0]
         rows = re.findall(r"- target: (\S+)\n\s+family: (\S+)\n\s+suite: (\S+)", matrix)
         self.assertEqual(len(rows), 8)
         self.assertEqual(len({target for target, _, _ in rows}), 8)
@@ -248,7 +249,8 @@ class AppleCIShardTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, b"")
 
-    def run_scope_detection(self, *, event_name="push", dispatch_scope="all", changed_files=None, base_exists=True):
+    def run_scope_detection(self, *, event_name="push", dispatch_scope="all", dispatch_mobile_mode="fast",
+                            changed_files=None, base_exists=True):
         source = WORKFLOW.read_text()
         step = source.split("      - name: 根据改动路径判定执行范围\n", 1)[1].split("\n  apple-macos:", 1)[0]
         script = textwrap.dedent(step.split("        run: |\n", 1)[1])
@@ -272,6 +274,7 @@ class AppleCIShardTests(unittest.TestCase):
                 os.environ,
                 EVENT_NAME=event_name,
                 DISPATCH_SCOPE=dispatch_scope,
+                DISPATCH_MOBILE_MODE=dispatch_mobile_mode,
                 PR_BASE_SHA="a" * 40 if event_name == "pull_request" else "",
                 PUSH_BEFORE_SHA="b" * 40 if event_name == "push" else "",
                 HEAD_SHA="c" * 40,
@@ -285,36 +288,61 @@ class AppleCIShardTests(unittest.TestCase):
     def test_scope_routing_isolates_macos_and_mobile_and_runs_both_for_shared_changes(self):
         self.assertEqual(
             self.run_scope_detection(changed_files=["apple/Apps/DsmMac/Sources/App.swift"]),
-            {"run_macos": "true", "run_mobile": "false"},
+            {"run_macos": "true", "run_mobile": "false", "mobile_mode": "fast"},
         )
         self.assertEqual(
             self.run_scope_detection(changed_files=["tools/release/verify_macos_distribution.sh"]),
-            {"run_macos": "true", "run_mobile": "false"},
+            {"run_macos": "true", "run_mobile": "false", "mobile_mode": "fast"},
         )
         self.assertEqual(
             self.run_scope_detection(changed_files=["apple/Apps/DsmMobile/Sources/Features/Files/MobileFilePreviewView.swift"]),
-            {"run_macos": "false", "run_mobile": "true"},
+            {"run_macos": "false", "run_mobile": "true", "mobile_mode": "fast"},
         )
         self.assertEqual(
             self.run_scope_detection(changed_files=["apple/Packages/DsmNetwork/Sources/DsmApiClient.swift"]),
-            {"run_macos": "true", "run_mobile": "true"},
+            {"run_macos": "true", "run_mobile": "true", "mobile_mode": "fast"},
         )
         self.assertEqual(
             self.run_scope_detection(changed_files=[".github/actions/setup-apple-toolchain/action.yml"]),
-            {"run_macos": "true", "run_mobile": "true"},
+            {"run_macos": "true", "run_mobile": "true", "mobile_mode": "fast"},
         )
         self.assertEqual(
             self.run_scope_detection(changed_files=["apple/Apps/DsmMac/Sources/App.swift"], base_exists=False),
-            {"run_macos": "true", "run_mobile": "true"},
+            {"run_macos": "true", "run_mobile": "true", "mobile_mode": "fast"},
+        )
+        self.assertEqual(
+            self.run_scope_detection(event_name="schedule"),
+            {"run_macos": "true", "run_mobile": "true", "mobile_mode": "full"},
         )
         self.assertEqual(
             self.run_scope_detection(event_name="workflow_dispatch", dispatch_scope="macos"),
-            {"run_macos": "true", "run_mobile": "false"},
+            {"run_macos": "true", "run_mobile": "false", "mobile_mode": "fast"},
         )
         self.assertEqual(
-            self.run_scope_detection(event_name="workflow_dispatch", dispatch_scope="mobile"),
-            {"run_macos": "false", "run_mobile": "true"},
+            self.run_scope_detection(event_name="workflow_dispatch", dispatch_scope="mobile", dispatch_mobile_mode="full"),
+            {"run_macos": "false", "run_mobile": "true", "mobile_mode": "full"},
         )
+
+    def test_fast_mobile_gate_runs_all_unit_tests_and_valid_smoke_ui_tests(self):
+        source = WORKFLOW.read_text()
+        fast_job = source.split("\n  apple-mobile-fast:\n", 1)[1].split("\n  test-and-build:\n", 1)[0]
+        families = re.findall(r"- family: (\S+)", fast_job)
+        self.assertEqual(families, ["iPhone", "iPad"])
+        targets = re.findall(r"-only-testing:(\S+)", fast_job)
+        self.assertIn("DsmMobileTests", targets)
+        ui_targets = [target for target in targets if target.startswith("DsmMobileUITests/")]
+        self.assertGreaterEqual(len(ui_targets), 2)
+        ui_dir = ROOT / "apple/Apps/DsmMobile/UITests"
+        classes = {}
+        for path in ui_dir.glob("*.swift"):
+            text = path.read_text()
+            for class_name in re.findall(r"class\s+(\w+)\s*:\s*XCTestCase\b", text):
+                classes[class_name] = set(re.findall(r"\bfunc\s+(test\w+)\s*\(\s*\)", text))
+        for target in ui_targets:
+            parts = target.split("/")
+            self.assertIn(parts[1], classes, target)
+            if len(parts) == 3:
+                self.assertIn(parts[2], classes[parts[1]], target)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 name: DsmMac
 
 options:
+  xcodeVersion: "16.0"
   createIntermediateGroups: true
   deploymentTarget:
     macOS: "14.0"

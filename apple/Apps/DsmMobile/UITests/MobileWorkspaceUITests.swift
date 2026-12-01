@@ -1878,11 +1878,19 @@ final class MobileWorkspaceUITests: XCTestCase {
         for name in ["photos", "chat", "containers", "virtualMachines", "nasSettings"] {
             XCTAssertFalse(element("mobile.settings.module.\(name)", in: app).exists)
         }
-        downloads.switches.firstMatch.tap()
+        MobileUITestNavigation.enableModule(app, module: "downloads", test: self)
         navigate("downloads", title: "Downloads", in: app)
         XCTAssertTrue(app.staticTexts["Sample archive.zip"].waitForExistence(timeout: 8))
         navigate("settings", title: "App settings", in: app)
-        downloads.switches.firstMatch.tap()
+        let downloadsAfterReturn = element("mobile.settings.module.downloads", in: app)
+        XCTAssertTrue(downloadsAfterReturn.waitForExistence(timeout: 8))
+        let disableControl = downloadsAfterReturn.switches.firstMatch
+        disableControl.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).press(
+            forDuration: 0.5,
+            thenDragTo: disableControl.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)),
+            withVelocity: .slow,
+            thenHoldForDuration: 0.1
+        )
         assertOnlyDefaultNavigation(app)
         attachScreenshot(app, name: "Account features and two default destinations")
     }

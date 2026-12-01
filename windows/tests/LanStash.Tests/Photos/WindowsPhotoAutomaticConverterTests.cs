@@ -47,25 +47,27 @@ public sealed class WindowsPhotoAutomaticConverterTests
     [Fact]
     public async Task SmallNativeVideoNeverUpscalesAndUnsupportedPortraitDoesNotMarkMediaBroken()
     {
-        var source = Temp(); var output = Temp(); var converter = new WindowsPhotoPreviewConverter();
+        var source = Temp(); var portraitSource = Temp(); var output = Temp(); var portraitOutput = Temp(); var converter = new WindowsPhotoPreviewConverter();
         try
         {
             await CreateVideo(source); await converter.ConvertVideoAsync(source, output);
             Assert.Equal((160u, 96u), await Dimensions((await converter.ConvertAsync(output, "video")).Large)); File.Delete(output);
-            Rotate(source, 90, 160, 96); var before = await File.ReadAllBytesAsync(source);
+            await CreateVideo(portraitSource); Rotate(portraitSource, 90, 160, 96); var before = await File.ReadAllBytesAsync(portraitSource);
             try
             {
-                await converter.ConvertVideoAsync(source, output);
-                Assert.Equal((96u, 160u), await Dimensions((await converter.ConvertAsync(output, "video")).Large));
+                await converter.ConvertVideoAsync(portraitSource, portraitOutput);
+                Assert.Equal((96u, 160u), await Dimensions((await converter.ConvertAsync(portraitOutput, "video")).Large));
             }
-            catch (System.Runtime.InteropServices.COMException error) when (unchecked((uint)error.HResult) == 0xC00D6D60)
+            catch (Exception error) when (
+                error is System.Runtime.InteropServices.COMException com && unchecked((uint)com.HResult) == 0xC00D6D60 ||
+                error is SynologyPhotoConversionException { CanRecordFailure: false })
             {
-                // 此机器的原生转换器拒绝该极小竖屏尺寸；能力限制必须保留原件且清除输出。
-                Assert.False(WindowsPhotoPreviewConverter.ShouldRecordFailure(error)); Assert.False(File.Exists(output));
+                // 此机器的原生转换器拒绝或无法保持该极小竖屏尺寸方向；能力限制必须保留原件且清除输出。
+                Assert.False(WindowsPhotoPreviewConverter.ShouldRecordFailure(error)); Assert.False(File.Exists(portraitOutput));
             }
-            Assert.Equal(before, await File.ReadAllBytesAsync(source));
+            Assert.Equal(before, await File.ReadAllBytesAsync(portraitSource));
         }
-        finally { File.Delete(source); File.Delete(output); }
+        finally { File.Delete(source); File.Delete(portraitSource); File.Delete(output); File.Delete(portraitOutput); }
     }
     [Fact]
     public async Task ExistingDestinationAndCancellationCannotOverwriteContent()
