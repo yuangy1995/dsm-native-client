@@ -47,7 +47,7 @@ runs:
         set -euo pipefail
         xcodegen_archive="$RUNNER_TEMP/xcodegen-$XCODEGEN_VERSION.zip"
         xcodegen_root="$RUNNER_TEMP/xcodegen-$XCODEGEN_VERSION"
-        curl -fsSL --retry 3 \
+        curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors \
           --output "$xcodegen_archive" \
           "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
         printf '%s  %s\n' "$XCODEGEN_SHA256" "$xcodegen_archive" | shasum -a 256 -c -
