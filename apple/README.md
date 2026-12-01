@@ -1,5 +1,5 @@
 <!-- doc-role: platform-readme -->
-<!-- last-reviewed: 2026-10-16 -->
+<!-- last-reviewed: 2026-12-01 -->
 
 # Apple 原生客户端
 

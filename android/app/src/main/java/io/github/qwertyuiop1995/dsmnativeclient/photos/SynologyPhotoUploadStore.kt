@@ -1,9 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.photos
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.data.validatePhotoUploadCheckpoint
 import io.github.qwertyuiop1995.dsmnativeclient.domain.*
 import io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceOwner
@@ -14,10 +13,7 @@ import kotlinx.serialization.json.Json
 
 /** 索引加密保存，媒体副本位于不参与备份的私有目录；提交边界必须同步落盘。 */
 internal class SynologyPhotoUploadStore(private val preferences: SharedPreferences, private val root: File) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_photos_uploads",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM), File(context.noBackupFilesDir, "photos-uploads"))
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_photos_uploads"), File(context.noBackupFilesDir, "photos-uploads"))
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     fun records(owner: WorkspaceOwner, userId: Long): List<SynologyPhotoUploadBatch> = synchronized(lock) {

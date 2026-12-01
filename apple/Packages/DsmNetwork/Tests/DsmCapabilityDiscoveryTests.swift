@@ -24,7 +24,7 @@ final class DsmCapabilityDiscoveryTests: XCTestCase {
 
         let auth = try XCTUnwrap(result[DsmAPIName.authentication])
         XCTAssertEqual(auth.path, "entry.cgi")
-        XCTAssertEqual(auth.selectedVersion, 6)
+        XCTAssertEqual(auth.selectedVersion, 7)
         XCTAssertFalse(auth.verified)
     }
 

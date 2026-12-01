@@ -38,6 +38,6 @@
 | Apple 基础命名空间 / Android applicationId | `io.github.qwertyuiop1995.dsmnativeclient` |
 | macOS Bundle ID | `io.github.qwertyuiop1995.dsmnativeclient.macos` |
 | iPhone/iPad Bundle ID | `io.github.qwertyuiop1995.dsmnativeclient.mobile` |
-| Windows MSIX Identity Name | `qwertyuiop1995.DsmNativeClient` |
+| Windows MSIX Identity Name（预留；当前为非打包便携分发） | `qwertyuiop1995.DsmNativeClient` |
 
 Windows Publisher 与 Apple 发布身份由真实证书及发布配置决定，不预填虚假值。更改身份须单独评估数据、安全存储和升级兼容，不能随品牌或界面修改迁移。

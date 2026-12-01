@@ -6,11 +6,9 @@ import io.github.qwertyuiop1995.dsmnativeclient.data.elements
 import io.github.qwertyuiop1995.dsmnativeclient.data.firstNonBlank
 import io.github.qwertyuiop1995.dsmnativeclient.data.normalizeEpoch
 import io.github.qwertyuiop1995.dsmnativeclient.data.valueString
-import io.github.qwertyuiop1995.dsmnativeclient.domain.ChatAttachment
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ChatConversation
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ChatMessage
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ChatMessagePage
-import io.github.qwertyuiop1995.dsmnativeclient.domain.ChatPoll
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ChatUser
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ConversationKind
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmFailure

@@ -425,7 +425,3 @@ QuickConnect 登录、隧道建立或 `SYNO.API.Info` 探测证据也不外推�
 兼容这两个状态及原有布尔响应。完整资料缺少 `can_edit` 时允许打开编辑器；显式 false
 继续禁止，缺少可编辑资料继续关闭，服务端权限拒绝不绕过。删除仍要求显式许可，
 当前账号与保留账号保护不变。证据见 [本次观察](../environments/INDEX.md#2026-09-26-nas-settings-read-observation)。
-
-## 证据与实现范围
-
-接口证据按[环境记录](../environments/INDEX.md)中的日期、版本、权限和场景读取；静态线索与合成测试不能提升真实行为等级。各端实现及当前缺口只维护于[平台矩阵](../../../progress/PLATFORM_MATRIX.md)和[已知限制](../../../progress/KNOWN_LIMITATIONS.md)。通用认证、危险写与结果规则见[通用标准](../../reference/common.md)。

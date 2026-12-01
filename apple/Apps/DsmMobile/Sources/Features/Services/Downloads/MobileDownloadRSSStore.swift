@@ -16,7 +16,6 @@ final class MobileDownloadRSSStore {
         var phase: Phase = .submitted
         var unfinished: Bool { phase == .submitted || phase == .accepted }
     }
-    private struct Envelope: Codable { let version: Int; let entries: [Entry] }
     private let root: URL
     private(set) var entries: [Entry] = []
     private(set) var failed = false
@@ -26,7 +25,7 @@ final class MobileDownloadRSSStore {
         do {
             let url = self.root.appendingPathComponent("rss-v1.json")
             if FileManager.default.fileExists(atPath: url.path) {
-                let envelope = try JSONDecoder().decode(Envelope.self, from: Data(contentsOf: url))
+                let envelope = try JSONDecoder().decode(MobileProtectedEnvelopeStore.Envelope<Entry>.self, from: Data(contentsOf: url))
                 guard envelope.version == 1 else { throw MobileTransferRecoveryStore.StoreError.invalidRecord }
                 try validate(envelope.entries); entries = envelope.entries
             }
@@ -50,9 +49,7 @@ final class MobileDownloadRSSStore {
         guard !failed else { throw MobileTransferRecoveryStore.StoreError.invalidRecord }
         try validate(values)
         do {
-            try MobileTransferRecoveryStore.prepareDirectory(root)
-            try JSONEncoder().encode(Envelope(version: 1, entries: values)).write(
-                to: root.appendingPathComponent("rss-v1.json"), options: [.atomic, .completeFileProtection])
+            try MobileProtectedEnvelopeStore.save(values, to: root, fileName: "rss-v1.json", version: 1)
             entries = values
         } catch { failed = true; throw error }
     }

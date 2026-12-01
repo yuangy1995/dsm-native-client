@@ -1,9 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.data.files
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceOwner
 import io.github.qwertyuiop1995.dsmnativeclient.storage.workspaceStorageFailure
 import kotlinx.serialization.encodeToString
@@ -17,10 +16,7 @@ internal val officeDocumentChanges = MutableStateFlow(0L)
 
 /** 私有副本独立于可清理缓存；索引同步加密保存，不把编辑器 URI 当作长期文件身份。 */
 internal class OfficeDocumentStore(private val preferences: SharedPreferences, private val root: File) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_office_documents",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM), File(context.noBackupFilesDir, "office-documents"))
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_office_documents"), File(context.noBackupFilesDir, "office-documents"))
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     fun records(owner: WorkspaceOwner): List<OfficeDocumentRecord> = synchronized(lock) {
         all().filter { it.owner.hasSameIdentity(owner) }.map { row ->

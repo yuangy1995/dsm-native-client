@@ -18,7 +18,6 @@ final class MobileChatTimedActionStore {
         let time: Date
         let textDigest: String?
     }
-    private struct Envelope: Codable { let version: Int; let entries: [Entry] }
     private let root: URL
     private(set) var entries: [Entry] = []
     private(set) var failed = false
@@ -28,7 +27,7 @@ final class MobileChatTimedActionStore {
         do {
             let url = self.root.appendingPathComponent("timed-actions-v1.json")
             if FileManager.default.fileExists(atPath: url.path) {
-                let value = try JSONDecoder().decode(Envelope.self, from: Data(contentsOf: url))
+                let value = try JSONDecoder().decode(MobileProtectedEnvelopeStore.Envelope<Entry>.self, from: Data(contentsOf: url))
                 guard value.version == 1, Set(value.entries.map(\.id)).count == value.entries.count,
                       value.entries.allSatisfy({ !$0.context.isEmpty && !$0.conversationID.isEmpty
                           && $0.time.timeIntervalSince1970.isFinite
@@ -66,9 +65,7 @@ final class MobileChatTimedActionStore {
 
     private func persist(_ value: [Entry]) -> Bool {
         do {
-            try MobileTransferRecoveryStore.prepareDirectory(root)
-            try JSONEncoder().encode(Envelope(version: 1, entries: value)).write(
-                to: root.appendingPathComponent("timed-actions-v1.json"), options: [.atomic, .completeFileProtection])
+            try MobileProtectedEnvelopeStore.save(value, to: root, fileName: "timed-actions-v1.json", version: 1)
             entries = value; return true
         } catch { failed = true; return false }
     }

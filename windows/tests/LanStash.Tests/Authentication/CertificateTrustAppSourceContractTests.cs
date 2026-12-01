@@ -17,7 +17,7 @@ public sealed class CertificateTrustAppSourceContractTests
         Assert.Contains("connectionContext.Resolver.DiscoverAsync", app);
         Assert.Contains("connectionContext.Api.LoginAsync", app);
         Assert.Contains("connection.Source", app);
-        Assert.Contains("new DsmRepository(\n                connection.Profile,\n                session,\n                connectionContext.Api", app);
+        Assert.Contains("DsmRepository.CreateProduction(\n                connection.Profile,\n                session,\n                connectionContext.Api", app);
         Assert.Contains("connectionContext.TakeOwnership()", app);
         Assert.DoesNotContain("private readonly HttpClient _http", app);
     }

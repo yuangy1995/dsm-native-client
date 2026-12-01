@@ -336,39 +336,49 @@ struct MobileChatRemoteAttachmentRow: View {
                 .foregroundStyle(.secondary)
                 .accessibilityElement(children: .combine)
             }
-            HStack(spacing: 8) {
-                if attachment.kind == .voice {
-                    MobileChatVoicePlaybackButton(chat: chat, message: message, attachment: attachment)
-                } else {
-                Button {
-                    chat.previewRemoteAttachment(attachment, in: message)
-                } label: {
-                    Label(
-                        L10n.string("mobile.chat.attachment.action.preview"),
-                        systemImage: "eye"
-                    )
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    remoteAttachmentActions
                 }
-                .buttonStyle(.bordered)
-                .frame(minHeight: 44)
-                .disabled(!chat.canOpenRemoteAttachment(attachment, in: message))
-                .accessibilityHint(L10n.string("mobile.chat.attachment.preview.hint"))
+                VStack(alignment: .leading, spacing: 8) {
+                    remoteAttachmentActions
                 }
-                Button {
-                    chat.saveRemoteAttachment(attachment, in: message)
-                } label: {
-                    Label(
-                        L10n.string("mobile.chat.attachment.action.save"),
-                        systemImage: "square.and.arrow.down"
-                    )
-                }
-                .buttonStyle(.bordered)
-                .frame(minHeight: 44)
-                .disabled(!chat.canOpenRemoteAttachment(attachment, in: message))
-                .accessibilityHint(L10n.string("mobile.chat.attachment.save.hint"))
             }
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private var remoteAttachmentActions: some View {
+        if attachment.kind == .voice {
+            MobileChatVoicePlaybackButton(chat: chat, message: message, attachment: attachment)
+        } else {
+            Button {
+                chat.previewRemoteAttachment(attachment, in: message)
+            } label: {
+                Label(
+                    L10n.string("mobile.chat.attachment.action.preview"),
+                    systemImage: "eye"
+                )
+            }
+            .buttonStyle(.bordered)
+            .frame(minHeight: 44)
+            .disabled(!chat.canOpenRemoteAttachment(attachment, in: message))
+            .accessibilityHint(L10n.string("mobile.chat.attachment.preview.hint"))
+        }
+        Button {
+            chat.saveRemoteAttachment(attachment, in: message)
+        } label: {
+            Label(
+                L10n.string("mobile.chat.attachment.action.save"),
+                systemImage: "square.and.arrow.down"
+            )
+        }
+        .buttonStyle(.bordered)
+        .frame(minHeight: 44)
+        .disabled(!chat.canOpenRemoteAttachment(attachment, in: message))
+        .accessibilityHint(L10n.string("mobile.chat.attachment.save.hint"))
     }
 
     private var readOnlyContent: some View {

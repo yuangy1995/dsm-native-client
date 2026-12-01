@@ -18,7 +18,6 @@ final class MobileChatGroupCreationStore {
             try ChatGroupDraft(clientRequestID: id, title: title, memberIDs: memberIDs, isEncrypted: false)
         }
     }
-    private struct Envelope: Codable { let version: Int; let entries: [Entry] }
     private let root: URL
     private(set) var entries: [Entry] = []
     private(set) var failed = false
@@ -31,7 +30,7 @@ final class MobileChatGroupCreationStore {
                try self.root.resourceValues(forKeys: [.isDirectoryKey]).isDirectory != true { throw invalid() }
             let url = self.root.appendingPathComponent("group-creations-v1.json")
             if FileManager.default.fileExists(atPath: url.path) {
-                let value = try JSONDecoder().decode(Envelope.self, from: Data(contentsOf: url))
+                let value = try JSONDecoder().decode(MobileProtectedEnvelopeStore.Envelope<Entry>.self, from: Data(contentsOf: url))
                 guard value.version == 1 else { throw invalid() }
                 try validate(value.entries); entries = value.entries
             }
@@ -120,9 +119,7 @@ final class MobileChatGroupCreationStore {
         guard !failed else { throw invalid() }
         try validate(values)
         do {
-            try MobileTransferRecoveryStore.prepareDirectory(root)
-            try JSONEncoder().encode(Envelope(version: 1, entries: values)).write(
-                to: root.appendingPathComponent("group-creations-v1.json"), options: [.atomic, .completeFileProtection])
+            try MobileProtectedEnvelopeStore.save(values, to: root, fileName: "group-creations-v1.json", version: 1)
             entries = values
         } catch { failed = true; throw error }
     }

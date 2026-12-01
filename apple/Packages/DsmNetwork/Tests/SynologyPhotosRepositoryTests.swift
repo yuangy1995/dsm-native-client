@@ -98,7 +98,7 @@ final class SynologyPhotosRepositoryTests: XCTestCase {
     func test原件删除继续前读取最小身份且不依赖可选媒体资料() async throws {
         let profile = UUID(), photo = deletionPhoto(profile)
         let saved = try SynologyPhotoDeletionCheckpoint(photo: photo, operationID: UUID(), identity: "\(profile.uuidString):12")
-        let minimal = #"{"success":true,"data":{"list":[{"id":7,"filename":"sample.jpg","filesize":128,"time":50,"indexed_time":60,"folder_id":9,"type":"photo","additional":{"exif":{"unexpected":true}}}]}}"#
+        let minimal = #"{"success":true,"data":{"list":[{"id":7,"filename":"sample.jpg","filesize":128,"time":50,"indexed_time":60000,"folder_id":9,"type":"photo","additional":{"exif":{"unexpected":true}}}]}}"#
         let reader = MockHTTPTransport(responses: accessResponses() + [response(minimal)]), repository = try makeRepository(reader, profileID: profile, deletionEnabled: true); _ = try await repository.access()
         let target = try await repository.deletionTarget(saved); XCTAssertTrue(try saved.matches(target))
         let requests = try await reader.recordedRequests().map(decode)
@@ -1515,7 +1515,7 @@ final class SynologyPhotosRepositoryTests: XCTestCase {
             let photo = SynologyPhoto(id: .init(profileID: profile, space: .personal, unitID: 7), filename: "sample.jpg", sizeBytes: 128,
                 takenAt: Date(timeIntervalSince1970: 50), indexedAt: Date(timeIntervalSince1970: 60), folderID: 9, mediaType: "photo",
                 albumContext: .init(albumID: 21, ownerUserID: 99, providerUserID: 12))
-            let transport = MockHTTPTransport(responses: accessResponses(homeEnabled: changed) + [response(collaborationPage().replacingOccurrences(of: #""indexed_time":60"#, with: #""indexed_time":61"#))])
+            let transport = MockHTTPTransport(responses: accessResponses(homeEnabled: changed) + [response(collaborationPage().replacingOccurrences(of: #""indexed_time":60000"#, with: #""indexed_time":61000"#))])
             let repository = try makeRepository(transport, profileID: profile); _ = try await repository.access()
             do { try await repository.prepareMutation(.edit([photo], .rating(3))); XCTFail("不能写入") }
             catch let error as AppError { XCTAssertEqual(error.category, changed ? .conflict : .permissionDenied) }
@@ -2462,7 +2462,7 @@ final class SynologyPhotosRepositoryTests: XCTestCase {
 
     private func visiblePreviewItem(owner: Int = 12, type: String = "photo", filename: String = "Fixture.png", status: String = "ame_defect", codec: String = "h264") -> DsmHTTPResponse {
         response("""
-        {"success":true,"data":{"list":[{"id":7,"owner_user_id":\(owner),"filename":"\(filename)","filesize":128,"time":50,"indexed_time":60,"folder_id":9,"type":"\(type)","additional":{"thumbnail":{"unit_id":701,"cache_key":"fixture","xl":"\(status)","sm":"\(status)"},"video_meta":{"video_codec":"\(codec)"},"video_convert_status":"\(status)"}}]}}
+        {"success":true,"data":{"list":[{"id":7,"owner_user_id":\(owner),"filename":"\(filename)","filesize":128,"time":50,"indexed_time":60000,"folder_id":9,"type":"\(type)","additional":{"thumbnail":{"unit_id":701,"cache_key":"fixture","xl":"\(status)","sm":"\(status)"},"video_meta":{"video_codec":"\(codec)"},"video_convert_status":"\(status)"}}]}}
         """)
     }
 
@@ -4215,7 +4215,7 @@ final class SynologyPhotosRepositoryTests: XCTestCase {
         let photos = (1...101).map { id in SynologyPhoto(id: .init(profileID: profile, space: .personal, unitID: id), filename: "sample.jpg", sizeBytes: 128,
             takenAt: Date(timeIntervalSince1970: 50), indexedAt: Date(timeIntervalSince1970: 60), folderID: 9, mediaType: "photo") }
         func page(_ ids: [Int]) throws -> DsmHTTPResponse {
-            let list = ids.map { ["id": $0, "filename": "sample.jpg", "filesize": 128, "time": 50, "indexed_time": 60, "folder_id": 9, "type": "photo"] as [String: Any] }
+            let list = ids.map { ["id": $0, "filename": "sample.jpg", "filesize": 128, "time": 50, "indexed_time": 60_000, "folder_id": 9, "type": "photo"] as [String: Any] }
             return .init(data: try JSONSerialization.data(withJSONObject: ["success": true, "data": ["list": list]]), statusCode: 200)
         }
         let base = MockHTTPTransport(responses: accessResponses() + [response(deletingFolder()), response(coverFolder()), try page(Array(1...100)), try page([101]), .init(data: archiveFixture, statusCode: 200)])
@@ -4644,7 +4644,7 @@ final class SynologyPhotosRepositoryTests: XCTestCase {
     }
     private func similarMemberResponse(_ ids: [Int], group: [Int], top: Int = 8) -> DsmHTTPResponse {
         let list: [[String: Any]] = ids.map { id in
-            var item: [String: Any] = ["id": id, "filename": "sample.jpg", "filesize": 128, "time": 50, "indexed_time": 60, "folder_id": 9, "type": "photo"]
+            var item: [String: Any] = ["id": id, "filename": "sample.jpg", "filesize": 128, "time": 50, "indexed_time": 60_000, "folder_id": 9, "type": "photo"]
             if group.count >= 2, group.contains(id) { item["similar"] = ["id": 31, "count": group.count, "top_pick": top, "item_id": group] }
             return item
         }
@@ -6112,7 +6112,7 @@ final class SynologyPhotosRepositoryTests: XCTestCase {
     }
 
     func test删除预检不依赖无关详情且不请求附加媒体字段() async throws {
-        let minimal = #"{"success":true,"data":{"list":[{"id":7,"filename":"sample.jpg","filesize":128,"time":50,"indexed_time":60,"folder_id":9,"type":"photo","additional":{"exif":{"iso":800},"address":{"unexpected":{}},"video_convert":false}}]}}"#
+        let minimal = #"{"success":true,"data":{"list":[{"id":7,"filename":"sample.jpg","filesize":128,"time":50,"indexed_time":60000,"folder_id":9,"type":"photo","additional":{"exif":{"iso":800},"address":{"unexpected":{}},"video_convert":false}}]}}"#
         let transport = MockHTTPTransport(responses: accessResponses() + [response(itemPage), response(minimal),
             response(#"{"success":true,"data":{"folder":{"id":9,"name":"/Sample","parent":1,"additional":{"access_permission":{"view":true,"manage":true}}}}}"#)
         ])
@@ -7126,7 +7126,7 @@ final class SynologyPhotosRepositoryTests: XCTestCase {
         let source = try temporaryAlbumFixture(shared: true)
         func members(_ ids: ClosedRange<Int>) throws -> DsmHTTPResponse {
             let list: [[String: Any]] = ids.map { ["id": $0, "owner_user_id": 12, "filename": "fixture-\($0).jpg", "filesize": 128,
-                "time": 50, "indexed_time": 60, "folder_id": 9, "type": "photo"] }
+                "time": 50, "indexed_time": 60_000, "folder_id": 9, "type": "photo"] }
             return response(String(decoding: try JSONSerialization.data(withJSONObject: ["success": true, "data": ["list": list]]), as: UTF8.self))
         }
         let first = try members(1...500), last = try members(501...501)
@@ -11025,12 +11025,23 @@ final class SynologyPhotosRepositoryTests: XCTestCase {
         XCTAssertFalse(fields.contains { $0["api"]?.hasPrefix("SYNO.FotoTeam") == true || $0["api"]?.hasSuffix("Browse.Folder") == true })
     }
 
+    func test索引时间按Unix毫秒保留精度解析() async throws {
+        let page = #"{"success":true,"data":{"list":[{"id":7,"owner_user_id":12,"filename":"sample.jpg","filesize":128,"time":1710000000,"indexed_time":1710000000123,"folder_id":9,"type":"photo"}]}}"#
+        let transport = MockHTTPTransport(responses: accessResponses() + [response(page)])
+        let repository = try makeRepository(transport); _ = try await repository.access()
+        let loaded = try await repository.photos(in: .personal, query: .recentlyAdded, offset: 0, limit: 10)
+        let item = try XCTUnwrap(loaded.items.first)
+        XCTAssertEqual(item.takenAt.timeIntervalSince1970, 1_710_000_000, accuracy: 0.0001)
+        XCTAssertEqual(item.indexedAt.timeIntervalSince1970, 1_710_000_000.123, accuracy: 0.0001)
+        XCTAssertNotEqual(item.indexedAt, Date(timeIntervalSince1970: 1_710_000_000_123))
+    }
+
     private func query(_ request: URLRequest) throws -> [String: String] {
         let url = try XCTUnwrap(request.url)
         return Dictionary(uniqueKeysWithValues: (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
     }
 
-    private let itemPage = #"{"success":true,"data":{"list":[{"id":7,"owner_user_id":12,"filename":"sample.jpg","filesize":128,"time":50,"indexed_time":60,"folder_id":9,"type":"photo","additional":{"resolution":{"width":100,"height":80},"orientation":1,"thumbnail":{"unit_id":7,"cache_key":"fixture-revision"}}}]}}"#
+    private let itemPage = #"{"success":true,"data":{"list":[{"id":7,"owner_user_id":12,"filename":"sample.jpg","filesize":128,"time":50,"indexed_time":60000,"folder_id":9,"type":"photo","additional":{"resolution":{"width":100,"height":80},"orientation":1,"thumbnail":{"unit_id":7,"cache_key":"fixture-revision"}}}]}}"#
 
     private func accessResponses(teamPermission: String = "none", teamEnabled: Bool = true, homeEnabled: Bool = true, peopleEnabled: Bool = false, conceptsEnabled: Bool = false, similarEnabled: Bool = false) -> [DsmHTTPResponse] {
         [

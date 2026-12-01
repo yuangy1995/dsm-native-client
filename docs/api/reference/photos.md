@@ -49,7 +49,7 @@
 | 人物、主题、手工人脸 | `Browse.Person/Concept`、`Upload.Face` 等 | 固定组/成员/原件，贡献者仅在实际允许的场景操作；不把公开相册当共享原件管理权 |
 | 相似组整理 | `Browse.Similar/SimilarItem/SimilarTimeline` | 完整组快照、推荐和移出/拆分/撤销的目标绑定；[相似记录](../discovery/endpoints/photos-library.md#photos-similar-items) |
 | 预览重建、自动预览、新格式提示 | `RegeneratePreview`、`Upload.ConvertedFile`、`Browse.Unit`、设置组 | 接受任务与生成完成分开；角色资格、失败状态及只读核对保留 |
-| 后台任务及整库维护 | `BackgroundTask.Info/File`、维护接口 | macOS与Android接入当前用户列表、停止、固定快照逐项清理、错误详情与目标跳转；停止保留已完成部分，清理只移除记录，不能清掉仍用于证明结果的任务；[后台记录](../discovery/endpoints/photos-library.md#photos-background-tasks) |
+| 后台任务及整库维护 | `BackgroundTask.Info/File`、维护接口 | 列表、停止、固定快照逐项清理、错误详情与目标跳转；停止保留已完成部分，清理只移除记录，不能清掉仍用于证明结果的任务；[后台记录](../discovery/endpoints/photos-library.md#photos-background-tasks) |
 | 共享成员、目录权限、全局/识别/显示/重复偏好 | `Setting.*`、`Sharing.Misc`、`FotoTeam.Sharing.*` | 差量保存、当前来源权限、读取失败不作默认值；共享管理员与普通成员范围不同 |
 
 上表是能力分类，不省略每个方法的字段校验；原始方法名、固定版本、嵌套对象和各角色条件必须从所链接的稳定记录及 Repository 对照。`SynologyPhotosManagementFeature` 是当前领域枚举，各端不能因存在枚举就宣称功能已实现。
@@ -76,4 +76,4 @@
 
 当前 Apple 移动端相册检查点仅接受 `SynologyPhotosAlbumCheckpoint.currentVersion = 16`，不读取开发阶段 1–15；原记录不自动迁移或重放。依据 `apple/Packages/DsmCore/Sources/SynologyPhotosAlbumRecovery.swift` 的构造与恢复校验。它是本地恢复格式，不是 NAS API 版本。
 
-`Item.list.time` 为秒，`indexed_time` 为毫秒。Windows 已按该契约修正；Apple 和 Android 的部分调用仍存在秒单位解释缺口，详见[已知限制](../../progress/KNOWN_LIMITATIONS.md)，不能视为五端已对齐。
+`Item.list.time` 为 Unix 秒，`indexed_time` 为 Unix 毫秒；五端均按该单位解析，旧错误恢复快照不得自动换算后认领或重放。

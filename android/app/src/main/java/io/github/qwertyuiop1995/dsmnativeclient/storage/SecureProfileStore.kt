@@ -2,8 +2,6 @@ package io.github.qwertyuiop1995.dsmnativeclient.storage
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmSession
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmFailure
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmErrorKind
@@ -28,10 +26,7 @@ class SecureProfileStore internal constructor(
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) {
     constructor(context: Context, json: Json = Json { ignoreUnknownKeys = true }) : this(
-        EncryptedSharedPreferences.create(context, "lanstash_secure_profiles",
-            MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM), json)
+        AppEncryptedPreferences.get(context, "lanstash_secure_profiles"), json)
 
     fun profiles(): List<NasProfile> {
         val value = preferences.getString(KEY_PROFILES, null) ?: return emptyList()

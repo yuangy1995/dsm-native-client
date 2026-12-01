@@ -2134,14 +2134,6 @@ final class NasSettingsModel {
         )
     }
 
-    private func settingsVerificationError() -> AppError {
-        AppError(
-            category: .invalidResponse,
-            isRetryable: true,
-            safeUserMessage: L10n.string("ui.981825780cae2565")
-        )
-    }
-
     private func unavailablePackageAction(_ message: String) -> AppError {
         AppError(
             category: .permissionDenied,

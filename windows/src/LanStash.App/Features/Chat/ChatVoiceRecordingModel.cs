@@ -135,7 +135,18 @@ public sealed class ChatVoiceRecordingModel : ObservableObject, IAsyncDisposable
         if (File.Exists(recording.Path)) File.Delete(recording.Path);
         _recording = null;
     }
-    private async void CaptureInterrupted(object? sender, EventArgs args) => await StopAsync();
+    private async void CaptureInterrupted(object? sender, EventArgs args)
+    {
+        if (_disposed) return;
+        try
+        {
+            await StopAsync().ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // 硬件录音中断属于异步事件回调，捕获异常防止未处理异常终止进程。
+        }
+    }
     private void ComposerChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args) => Changed();
     private void Changed() { if (!_disposed) RaisePropertyChanged(string.Empty); }
     public async ValueTask DisposeAsync()

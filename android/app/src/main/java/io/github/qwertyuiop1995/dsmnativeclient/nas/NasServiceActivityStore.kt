@@ -1,9 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.nas
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.data.nas.*
 import io.github.qwertyuiop1995.dsmnativeclient.domain.*
 import io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceOwner
@@ -36,9 +35,7 @@ import kotlinx.serialization.json.Json
 
 /** 不存地址、端口、账号正文或配置值；未知记录只能通过原账号读取实际配置结束。 */
 internal class NasServiceActivityStore(private val preferences: SharedPreferences) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_service_activity",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV, EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM))
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_service_activity"))
     private val json = Json { encodeDefaults = true }; private var failed = false
     fun records(owner: WorkspaceOwner): List<NasServiceRecord> = synchronized(lock) {
         all().filter { it.accessibleTo(owner) || it.kind == NasServiceKind.ETHERNET && it.owner.profileId == owner.profileId && !it.terminal }.sortedByDescending { it.createdAt }

@@ -131,7 +131,7 @@ internal sealed class WindowsTransferOpenPicker(Func<Window?> windowProvider)
     }
 }
 
-internal sealed partial class WindowsTransferPickerService : IPhotoImportTransferService, IDisposable, IAsyncDisposable
+internal sealed partial class WindowsTransferPickerService : IDisposable, IAsyncDisposable
 {
     internal static readonly string[] MediaFileTypeFilters =
     [

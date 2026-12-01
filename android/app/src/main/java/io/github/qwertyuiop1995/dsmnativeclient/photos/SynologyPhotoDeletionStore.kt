@@ -1,9 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.photos
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.domain.*
 import io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceOwner
 import java.util.UUID
@@ -30,10 +29,7 @@ internal data class SynologyPhotoDeletionRecord(
 
 /** 独立版本1加密批次；每项提交边界同步保存，未决批次不能被新确认覆盖。 */
 internal class SynologyPhotoDeletionStore(private val preferences: SharedPreferences) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_photos_deletions",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM))
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_photos_deletions"))
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     fun records(owner: WorkspaceOwner, userId: Long): List<SynologyPhotoDeletionRecord> = synchronized(lock) {

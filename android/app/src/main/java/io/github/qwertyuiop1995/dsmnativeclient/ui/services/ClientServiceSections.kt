@@ -1,7 +1,6 @@
 package io.github.qwertyuiop1995.dsmnativeclient.ui.services
 
 import androidx.compose.ui.res.stringResource
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.ErrorOutline
 import io.github.qwertyuiop1995.dsmnativeclient.R
 

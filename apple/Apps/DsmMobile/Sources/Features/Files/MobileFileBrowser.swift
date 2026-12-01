@@ -294,7 +294,18 @@ struct MobileFileBrowser: View {
                         onOpenFullScreen: openPreviewFullScreen,
                         canOpenFullScreen: horizontalSizeClass == .regular && !showsPreviewFullScreen,
                         onQuickLookDismiss: previewPresentationDidDismiss,
-                        onEditOffice: previewInspectorOfficeAction
+                        onEditOffice: previewInspectorOfficeAction,
+                        onBeginTextEdit: preview.beginTextEditing,
+                        onCancelTextEdit: preview.cancelTextEditing,
+                        onUpdateText: preview.updateEditableText,
+                        onSaveTextEdit: {
+                            guard let repository = model.fileRepository else { return }
+                            Task {
+                                if await preview.saveTextEdits(service: repository) {
+                                    await browser.refresh(repository: repository)
+                                }
+                            }
+                        }
                     )
                 }
             }

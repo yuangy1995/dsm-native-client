@@ -1,6 +1,7 @@
 package io.github.qwertyuiop1995.dsmnativeclient.data
 
 import io.github.qwertyuiop1995.dsmnativeclient.domain.*
+import io.github.qwertyuiop1995.dsmnativeclient.network.supportsJsonVersion
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -147,7 +148,7 @@ internal class WorkspaceAccessReader(
 
 internal fun supportsPhotoAccess(capabilities: Map<String, ApiCapability>): Boolean =
     listOf("SYNO.Foto.UserInfo", "SYNO.Foto.Setting.User", "SYNO.Foto.Setting.Admin", "SYNO.Foto.Setting.TeamSpace")
-        .all { name -> capabilities[name]?.let { 1 in it.minVersion..it.maxVersion && it.requestFormat.equals("JSON", ignoreCase = true) } == true }
+        .all { name -> capabilities[name]?.supportsJsonVersion(1) == true }
 
 internal fun isExpiredWorkspaceSession(error: Throwable): Boolean = error is DsmFailure &&
     error.kind in setOf(DsmErrorKind.SESSION_EXPIRED, DsmErrorKind.SAVED_SESSION_EXPIRED)

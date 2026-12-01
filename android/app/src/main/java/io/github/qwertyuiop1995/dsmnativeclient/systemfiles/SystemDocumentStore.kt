@@ -1,9 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.systemfiles
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.data.files.isFileMutationPath
 import io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceOwner
 import io.github.qwertyuiop1995.dsmnativeclient.storage.workspaceStorageFailure
@@ -24,10 +23,7 @@ import java.util.UUID
 
 /** 系统 URI 只含随机编号；路径和原账号映射独立加密保存，停用不删除用户副本。 */
 internal class SystemDocumentStore(private val preferences: SharedPreferences) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_system_documents",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM))
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_system_documents"))
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
     fun locations(): List<SystemFileLocation> = synchronized(lock) {
         preferences.all.keys.filter { it.startsWith("location:") }.map { location(it.removePrefix("location:")) }

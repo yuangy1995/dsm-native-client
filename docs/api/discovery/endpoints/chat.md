@@ -289,11 +289,3 @@ Windows 系统 ClientWebSocket 的自定义 invoker 接收 WSS 请求。适配�
 上述新增证据为 `static/sourceReviewed` 与本地合成测试 `ChatActionFlowTests`、
 `ChatAdvancedViewModelTests/ChatBatchViewModelTests`，没有真实 NAS 写验证；FORM 与 JSON 均有真实 HttpClient
 编码合成链覆盖。版本观察来源仍是原环境记录，不添加或覆盖历史环境基线。
-
-### 置顶搜索更正
-
-置顶读取使用数字会话数组in；旧channel_id在10-03观察中被搜索忽略，失败证据留于环境索引，当前正文不保留旧参数作为可用方案。
-
-## 证据与实现范围
-
-接口证据按[环境记录](../environments/INDEX.md)中的日期、版本、权限和场景读取；静态线索与合成测试不能提升真实行为等级。各端实现及当前缺口只维护于[平台矩阵](../../../progress/PLATFORM_MATRIX.md)和[已知限制](../../../progress/KNOWN_LIMITATIONS.md)。通用认证、危险写与结果规则见[通用标准](../../reference/common.md)。

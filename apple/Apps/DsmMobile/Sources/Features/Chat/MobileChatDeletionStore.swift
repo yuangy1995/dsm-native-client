@@ -23,7 +23,6 @@ final class MobileChatDeletionStore {
         var hasPlanned: Bool { items.contains { $0.phase == .planned } }
         var hasUnfinished: Bool { hasSubmitted || hasPlanned }
     }
-    private struct Envelope: Codable { let version: Int; let entries: [Entry] }
     private let root: URL
     private(set) var entries: [Entry] = []
     private(set) var failed = false
@@ -34,7 +33,7 @@ final class MobileChatDeletionStore {
         do {
             let url = self.root.appendingPathComponent("message-deletions-v1.json")
             if FileManager.default.fileExists(atPath: url.path) {
-                let value = try JSONDecoder().decode(Envelope.self, from: Data(contentsOf: url))
+                let value = try JSONDecoder().decode(MobileProtectedEnvelopeStore.Envelope<Entry>.self, from: Data(contentsOf: url))
                 guard value.version == 1 else { throw MobileTransferRecoveryStore.StoreError.invalidRecord }
                 try validate(value.entries); entries = value.entries
             }
@@ -81,9 +80,7 @@ final class MobileChatDeletionStore {
         guard !failed else { throw MobileTransferRecoveryStore.StoreError.invalidRecord }
         try validate(value)
         do {
-            try MobileTransferRecoveryStore.prepareDirectory(root)
-            try JSONEncoder().encode(Envelope(version: 1, entries: value)).write(
-                to: root.appendingPathComponent("message-deletions-v1.json"), options: [.atomic, .completeFileProtection])
+            try MobileProtectedEnvelopeStore.save(value, to: root, fileName: "message-deletions-v1.json", version: 1)
             entries = value
         } catch { failed = true; throw error }
     }

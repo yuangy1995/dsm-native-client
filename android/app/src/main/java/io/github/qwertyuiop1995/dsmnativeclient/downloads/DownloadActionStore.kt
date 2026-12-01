@@ -1,9 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.downloads
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.data.downloads.downloadCreationKey
 import io.github.qwertyuiop1995.dsmnativeclient.domain.*
 import io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceOwner
@@ -46,10 +45,7 @@ internal data class DownloadActionRecord(
 
 /** 单一下载恢复账本：原子提交失败不放行写入，损坏记录不被覆盖或清空。 */
 internal class DownloadActionStore(private val preferences: SharedPreferences) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_download_actions",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM))
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_download_actions"))
     private val json = Json { encodeDefaults = true }
     private var writeFailed = false
     fun records(owner: WorkspaceOwner): List<DownloadActionRecord> = synchronized(lock) {

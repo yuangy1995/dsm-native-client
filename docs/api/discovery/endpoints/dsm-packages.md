@@ -225,7 +225,3 @@ Feed.add/set 的 `list` 为 JSON 文本 `{name,feed,orifeed?}`；delete 为 JSON
 - 权限/认证/API 不支持或明确 DSM 拒绝：失败，不继续队列；未知错误不显示原始 NAS 日志。
 - 准备过程中发现不支持表单或签名错误：没有正式安装，只清理属于本次准备的暂存内容。
 - macOS 返回值、任务与安装计划限当前连接内存，退出应用后请先在 DSM 检查已有任务。平台恢复状态见平台矩阵；不把摘要恢复等同于恢复旧提交或后台常驻。
-
-## 证据与实现范围
-
-接口证据按[环境记录](../environments/INDEX.md)中的日期、版本、权限和场景读取；静态线索与合成测试不能提升真实行为等级。各端实现及当前缺口只维护于[平台矩阵](../../../progress/PLATFORM_MATRIX.md)和[已知限制](../../../progress/KNOWN_LIMITATIONS.md)。通用认证、危险写与结果规则见[通用标准](../../reference/common.md)。

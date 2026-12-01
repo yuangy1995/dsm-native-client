@@ -28,6 +28,7 @@ import io.github.qwertyuiop1995.dsmnativeclient.data.virtualmachines.consoleKeyb
 import io.github.qwertyuiop1995.dsmnativeclient.data.virtualmachines.DsmVirtualMachineRepositoryGateway
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ActiveConnection
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ApiCapability
+import io.github.qwertyuiop1995.dsmnativeclient.network.encodeJsonParameters
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ArchiveCompressionLevel
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ArchiveFormat
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ArchiveItem
@@ -521,10 +522,7 @@ class DsmRepository internal constructor(
             override suspend fun call(api: String, method: String, version: Int,
                 parameters: Map<String, kotlinx.serialization.json.JsonElement>, oneShot: Boolean): JsonObject {
                 val capability = requireCapability(api)
-                val json = capability.requestFormat.equals("JSON", true)
-                val values = parameters.mapValues { (_, value) ->
-                    if (json || value !is JsonPrimitive) value.toString() else value.content
-                }
+                val values = capability.encodeJsonParameters(parameters)
                 if (!supports(api, version)) throw unsupportedChatConversationMutation()
                 return authorizedApi.call(profile, session, capability.copy(maxVersion = version), method, values, oneShot)
             }
@@ -1928,7 +1926,7 @@ class DsmRepository internal constructor(
             } catch (_: CancellationException) {
                 val confirmed = withContext(NonCancellable) {
                     kotlinx.coroutines.withTimeoutOrNull(15_000) {
-                        runCatching { uploadMatches(target, source.contentLength, content.get(), true) }.getOrDefault(false)
+                        io.github.qwertyuiop1995.dsmnativeclient.suspendRunCatching { uploadMatches(target, source.contentLength, content.get(), true) }.getOrDefault(false)
                     } ?: false
                 }
                 return if (confirmed) {
@@ -4546,29 +4544,11 @@ class DsmRepository internal constructor(
 
     fun supportsContainerRegistry(): Boolean = containerRepository.supportsRegistry()
 
-    /** 旧无确认快照门面保持不可写；A8正式入口使用containerManagement及独立持久恢复，不代表真实NAS已验收。 */
-    fun supportsVerifiedContainerWrites(): Boolean = containerRepository.supportsVerifiedWrites()
-
     suspend fun searchContainerRegistry(query: String): List<ContainerRegistryImage> =
         containerRepository.searchRegistry(query)
 
     suspend fun containerRegistryTags(repository: String): List<String> =
         containerRepository.registryTags(repository)
-
-    suspend fun controlContainerResult(id: String, action: String): MutationResult =
-        containerRepository.controlResult(id, action)
-
-    suspend fun deleteContainerResult(id: String): MutationResult =
-        containerRepository.deleteResult(id)
-
-    suspend fun deleteContainerImageResult(id: String): MutationResult =
-        containerRepository.deleteImageResult(id)
-
-    suspend fun createContainerNetworkResult(name: String, driver: String): MutationResult =
-        containerRepository.createNetworkResult(name, driver)
-
-    suspend fun deleteContainerNetworkResult(id: String): MutationResult =
-        containerRepository.deleteNetworkResult(id)
 
     suspend fun virtualMachineOverview(): VirtualMachineOverview =
         virtualMachineRepository.overview()
@@ -5614,7 +5594,7 @@ class DsmRepository internal constructor(
         )
         return apis.mapNotNull { (apiName, label) ->
             if (!supports(apiName)) return@mapNotNull null
-            val data = runCatching { firstSuccessful(apiName, listOf("get", "list")) }.getOrNull()
+            val data = io.github.qwertyuiop1995.dsmnativeclient.suspendRunCatching { firstSuccessful(apiName, listOf("get", "list")) }.getOrNull()
                 ?: return@mapNotNull null
             val enabled = data.bool("enable") ?: data.bool("enabled")
             ManagedResource(

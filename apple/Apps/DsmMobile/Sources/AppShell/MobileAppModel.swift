@@ -134,12 +134,7 @@ final class MobileAppModel {
     var selectedModule: MobileModule = .files
     var navigationStates: [UUID: MobileProfileNavigationState] = [:]
     var isLoading = false
-    var actionInProgress = false
     var message: String?
-
-    var currentPath = ""
-    var pathHistory: [String] = []
-    var files: [FileItem] = []
 
     var capabilities: CapabilitySet?
     var session: AuthSession?

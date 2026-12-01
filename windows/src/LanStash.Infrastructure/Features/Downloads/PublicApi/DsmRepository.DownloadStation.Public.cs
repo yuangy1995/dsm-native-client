@@ -136,10 +136,15 @@ public sealed partial class DsmRepository
         int limit,
         CancellationToken cancellationToken = default)
     {
-        var tasks = await ListTasksAsync(offset, limit, cancellationToken).ConfigureAwait(false);
-        var activity = await LoadPublicDownloadActivityAsync(cancellationToken).ConfigureAwait(false);
-        var settings = await LoadPublicDownloadSettingsAsync(cancellationToken).ConfigureAwait(false);
-        var rss = await LoadPublicDownloadRssAsync(cancellationToken).ConfigureAwait(false);
+        var tasksTask = ListTasksAsync(offset, limit, cancellationToken);
+        var activityTask = LoadPublicDownloadActivityAsync(cancellationToken);
+        var settingsTask = LoadPublicDownloadSettingsAsync(cancellationToken);
+        var rssTask = LoadPublicDownloadRssAsync(cancellationToken);
+        await Task.WhenAll(tasksTask, activityTask, settingsTask, rssTask).ConfigureAwait(false);
+        var tasks = await tasksTask.ConfigureAwait(false);
+        var activity = await activityTask.ConfigureAwait(false);
+        var settings = await settingsTask.ConfigureAwait(false);
+        var rss = await rssTask.ConfigureAwait(false);
         var defaultDestination = settings.Status == DownloadStationSectionStatus.Available
             ? settings.Value?.DefaultDestination
             : null;
@@ -230,9 +235,12 @@ public sealed partial class DsmRepository
         try
         {
             var sites = await ListRssSitesAsync(cancellationToken).ConfigureAwait(false);
+            var feedCounts = await Task.WhenAll(
+                sites.Select(async site => (await ListRssFeedsAsync(site.Id, cancellationToken).ConfigureAwait(false)).Count))
+                .ConfigureAwait(false);
             var feedCount = 0;
-            foreach (var site in sites)
-                feedCount = checked(feedCount + (await ListRssFeedsAsync(site.Id, cancellationToken).ConfigureAwait(false)).Count);
+            foreach (var count in feedCounts)
+                feedCount = checked(feedCount + count);
             return new(
                 DownloadStationSectionStatus.Available,
                 new DownloadRssSummary(
@@ -504,12 +512,24 @@ public sealed partial class DsmRepository
         {
             return null;
         }
-        // 下载大小、速度等可选字段也可能返回十进制数字字符串；未知值不补零。
-        // 分页、RSS 编号和回执仍使用严格的必填数值读取，避免改变结果完整性判断。
-        if (data[key] is JsonValue value && value.TryGetValue<string>(out var text) &&
-            long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+        // 下载大小、速度、种子/连接数等可选字段在未获取元数据或未知时可能返回空字符串、-1 或数字字符串；未知值返回 null，不炸毁整页列表。
+        if (data[key] is JsonValue value)
         {
-            return number;
+            if (value.TryGetValue<string>(out var text))
+            {
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    return null;
+                }
+                if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+                {
+                    return parsed >= 0 ? parsed : null;
+                }
+            }
+            if (value.TryGetValue<long>(out var number))
+            {
+                return number >= 0 ? number : null;
+            }
         }
         return RequiredNonNegativeLong(data, key);
     }

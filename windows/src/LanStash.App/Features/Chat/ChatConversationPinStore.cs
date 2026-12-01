@@ -1,5 +1,6 @@
 using System.Security;
 using System.Text.Json;
+using LanStash.Domain;
 
 namespace LanStash.App.Features.Chat;
 
@@ -71,17 +72,12 @@ internal sealed class FileChatConversationPinStore : IChatConversationPinStore
     {
         var normalized = Normalize(conversationIds);
         var path = PinPath(profileId);
-        var temporaryPath = $"{path}.{Guid.NewGuid():N}.tmp";
         try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            Directory.CreateDirectory(_directory);
-            await File.WriteAllTextAsync(
-                temporaryPath,
+            await AtomicTextFile.WriteAllTextAsync(
+                path,
                 JsonSerializer.Serialize(new StoredPins(1, normalized.ToArray())),
                 cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            File.Move(temporaryPath, path, overwrite: true);
             return true;
         }
         catch (OperationCanceledException)
@@ -99,25 +95,6 @@ internal sealed class FileChatConversationPinStore : IChatConversationPinStore
         catch (SecurityException)
         {
             return false;
-        }
-        finally
-        {
-            try
-            {
-                File.Delete(temporaryPath);
-            }
-            catch (IOException)
-            {
-                // 每次写入使用唯一临时名；清理失败不会覆盖已提交的置顶状态。
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // 每次写入使用唯一临时名；清理失败不会覆盖已提交的置顶状态。
-            }
-            catch (SecurityException)
-            {
-                // 每次写入使用唯一临时名；清理失败不会覆盖已提交的置顶状态。
-            }
         }
     }
 

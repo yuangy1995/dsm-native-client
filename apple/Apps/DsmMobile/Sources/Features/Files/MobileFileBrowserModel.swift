@@ -78,8 +78,10 @@ final class MobileFileBrowserModel {
     func activate(profileID: UUID?, repository: (any MobileFileBrowsing)?) async {
         let nextRepositoryIdentity = repository.map { ObjectIdentifier($0) }
         let preservesStorage = activeProfileID == profileID && repositoryIdentity == nextRepositoryIdentity
-        cancelStorageRequest()
-        cancelRequest()
+        if !preservesStorage {
+            cancelStorageRequest()
+            cancelRequest()
+        }
         activeProfileID = profileID
         repositoryIdentity = nextRepositoryIdentity
         guard let profileID, let repository, repository.profileID == profileID else {
@@ -567,7 +569,7 @@ final class MobileFileBrowserModel {
             return
         }
 
-        let preservesContent = state.visibleKey == key && !state.page.items.isEmpty
+        let preservesContent = state.visibleKey == key && state.pageState != .loading && state.pageState != .error
         let requestGeneration = beginRequest { profile in
             profile.errorMessage = nil
             profile.isRefreshing = preservesContent
@@ -848,6 +850,34 @@ final class MobileFileBrowserModel {
         updateActive {
             $0.isRefreshing = false
             $0.isLoadingMore = false
+            if $0.pageState == .loading {
+                let query = $0.query.trimmingCharacters(in: .whitespacesAndNewlines)
+                let options = Self.effectiveOptions($0.options, path: $0.currentPath)
+                let advancedSearch = $0.advancedSearch
+                let key = MobileFileBrowserCacheKey(
+                    path: $0.currentPath,
+                    query: query,
+                    options: options,
+                    advancedSearch: advancedSearch
+                )
+                if let cached = $0.caches[key] {
+                    $0.page = cached
+                    $0.visibleKey = key
+                    $0.pageState = Self.pageState(
+                        items: cached.items,
+                        query: query,
+                        options: options,
+                        advancedSearch: advancedSearch != nil
+                    )
+                } else if $0.visibleKey != nil {
+                    $0.pageState = Self.pageState(
+                        items: $0.page.items,
+                        query: query,
+                        options: options,
+                        advancedSearch: advancedSearch != nil
+                    )
+                }
+            }
         }
     }
 

@@ -140,15 +140,6 @@ final class MobileModuleTests: XCTestCase {
         }))
     }
 
-    func test未完成安全契约的管理写入口保持关闭() {
-        XCTAssertFalse(MobileModule.containers.supportsMutatingManagement)
-        XCTAssertFalse(MobileModule.virtualMachines.supportsMutatingManagement)
-        XCTAssertFalse(MobileModule.downloads.supportsMutatingManagement)
-        XCTAssertFalse(MobileModule.chat.supportsMutatingManagement)
-        XCTAssertFalse(MobileModule.nasSettings.supportsMutatingManagement)
-        XCTAssertTrue(MobileModule.files.supportsMutatingManagement)
-    }
-
     func test模块标题均面向普通用户() {
         XCTAssertTrue(MobileModule.allCases.allSatisfy { !$0.title.isEmpty })
         XCTAssertFalse(MobileModule.allCases.contains { $0.title.contains("API") })

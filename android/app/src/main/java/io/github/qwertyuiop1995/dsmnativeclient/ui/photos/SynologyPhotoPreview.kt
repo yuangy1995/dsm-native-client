@@ -55,9 +55,6 @@ import io.github.qwertyuiop1995.dsmnativeclient.ui.components.ClientPageDialog
 import io.github.qwertyuiop1995.dsmnativeclient.ui.components.ClientSheet
 import java.text.NumberFormat
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import kotlinx.coroutines.*
 
 @Composable
@@ -219,8 +216,11 @@ private fun ColumnScope.PhotoMetadataContent(photo: SynologyPhoto, displaySettin
     val context = LocalContext.current
     val format = remember(locale, displaySettings) { SynologyPhotoDisplayFormat.timestamp(displaySettings, locale) }
     val numbers = remember(locale) { NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 6 } }
-    val dates = listOf(R.string.sp_detail_taken to photo.takenAt, R.string.sp_detail_added to photo.indexedAt)
-    dates.forEach { (label, time) -> MetadataRow(stringResource(label), format.format(Instant.ofEpochMilli((time * 1000).toLong()))) }
+    val dates = listOf(
+        R.string.sp_detail_taken to Instant.ofEpochMilli((photo.takenAt * 1_000).toLong()),
+        R.string.sp_detail_added to Instant.ofEpochMilli(photo.indexedAt.toLong()),
+    )
+    dates.forEach { (label, instant) -> MetadataRow(stringResource(label), format.format(instant)) }
     MetadataRow(stringResource(R.string.sp_detail_size), Formatter.formatShortFileSize(context, photo.sizeBytes))
     MetadataRow(stringResource(R.string.sp_detail_format), photo.filename.substringAfterLast('.', photo.mediaType).uppercase(locale))
     if (photo.width != null && photo.height != null) MetadataRow(stringResource(R.string.sp_detail_resolution), stringResource(R.string.sp_media_dimensions, photo.width, photo.height))

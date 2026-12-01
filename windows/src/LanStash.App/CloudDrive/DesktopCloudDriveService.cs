@@ -47,12 +47,22 @@ internal sealed class DesktopCloudDriveService(DesktopCloudDriveStore? store = n
     internal async Task InitializeAsync()
     {
         _mappings = [.. await _store.LoadAsync().ConfigureAwait(false)];
+        if (await _store.LoadRegistrationEnabledAsync().ConfigureAwait(false))
+        {
+            DesktopCloudDriveCapabilityGate.EnableForCurrentProcess();
+        }
         foreach (var mapping in _mappings)
         {
             _states[mapping.Id] = await _store.LoadRuntimeAsync(mapping.Id)
                 .ConfigureAwait(false);
         }
         UpdateLaunchAtLogin();
+    }
+
+    internal async Task EnableRegistrationAsync()
+    {
+        DesktopCloudDriveCapabilityGate.EnableForCurrentProcess();
+        await _store.SaveRegistrationEnabledAsync(true).ConfigureAwait(false);
     }
 
     internal async Task ActivateAsync(Guid profileId, IDsmRepository repository, CancellationToken token = default)
@@ -892,10 +902,15 @@ internal sealed class DesktopCloudDriveService(DesktopCloudDriveStore? store = n
 
     public void Dispose()
     {
+        Guid[] mappingIds;
         lock (_runtimes)
         {
             _disposed = true;
-            foreach (var mappingId in _runtimes.Keys.ToArray()) Disconnect(mappingId);
+            mappingIds = _runtimes.Keys.ToArray();
+        }
+        foreach (var mappingId in mappingIds)
+        {
+            Disconnect(mappingId);
         }
     }
 
@@ -916,9 +931,10 @@ internal sealed class DesktopCloudDriveService(DesktopCloudDriveStore? store = n
             .ConfigureAwait(false);
         var localNames = await new DesktopCloudDriveSyncStore().RegisterLocalNamesAsync(mapping,
             DesktopDriveWindowsNameCodec.BuildSafeSegments(itemPaths.Values), [], token).ConfigureAwait(false);
-        await Task.Run(() =>
+        await Task.Run(async () =>
         {
-            // 注册、连接和启动与断开互斥；取消后的迟到读取不能重新接管同步根。
+            MappingRuntime? runtime = null;
+            // 注册、连接与字典登记互斥；取消后的迟到读取不能重新接管同步根。
             lock (_runtimes)
             {
                 token.ThrowIfCancellationRequested();
@@ -968,7 +984,7 @@ internal sealed class DesktopCloudDriveService(DesktopCloudDriveStore? store = n
                 }
 
                 token.ThrowIfCancellationRequested();
-                var runtime = new MappingRuntime(
+                runtime = new MappingRuntime(
                     mapping,
                     path,
                     repository,
@@ -1043,14 +1059,14 @@ internal sealed class DesktopCloudDriveService(DesktopCloudDriveStore? store = n
                 runtime.ConnectionKey = connectionKey;
                 runtime.Callbacks = callbacks;
                 _runtimes[mapping.Id] = runtime;
-                try
-                {
-                    token.ThrowIfCancellationRequested();
-                    runtime.StartWritebackAsync().GetAwaiter().GetResult();
-                    token.ThrowIfCancellationRequested();
-                }
-                catch { Disconnect(mapping.Id); throw; }
             }
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                await runtime.StartWritebackAsync().ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+            }
+            catch { Disconnect(mapping.Id); throw; }
         }, token).ConfigureAwait(false);
     }
 
@@ -1092,17 +1108,30 @@ internal sealed class DesktopCloudDriveService(DesktopCloudDriveStore? store = n
 
     private void Disconnect(Guid mappingId)
     {
+        MappingRuntime? runtime;
         lock (_runtimes)
         {
-            if (!_runtimes.Remove(mappingId, out var runtime))
+            if (!_runtimes.Remove(mappingId, out runtime))
             {
                 return;
             }
-            var callbacksDrained = runtime.StopAcceptingCallbacksAsync();
-            _ = CloudFilesInterop.CfDisconnectSyncRoot(runtime.ConnectionKey);
-            callbacksDrained.GetAwaiter().GetResult();
-            if (runtime.ContextHandle.IsAllocated) runtime.ContextHandle.Free();
         }
+        // 在锁外停止接收并断开同步根，异步等待在途回调与写回排空后再释放句柄，避免持锁或阻塞 UI 线程死锁。
+        var callbacksDrained = runtime.StopAcceptingCallbacksAsync();
+        _ = CloudFilesInterop.CfDisconnectSyncRoot(runtime.ConnectionKey);
+        _ = callbacksDrained.ContinueWith(
+            static (_, state) =>
+            {
+                var target = (MappingRuntime)state!;
+                if (target.ContextHandle.IsAllocated)
+                {
+                    target.ContextHandle.Free();
+                }
+            },
+            runtime,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     private void UpdateLaunchAtLogin()

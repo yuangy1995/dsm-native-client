@@ -32,16 +32,6 @@ struct MobileWorkspaceView: View {
             case .upload: EmptyView()
             }
         }
-        .overlay(alignment: .top) {
-            if model.actionInProgress {
-                ProgressView()
-                    .controlSize(.small)
-                    .padding(10)
-                    .background(.regularMaterial, in: .capsule)
-                    .padding(.top, 8)
-                    .accessibilityLabel(L10n.string("ui.36b7dfe53cf9b5df"))
-            }
-        }
         .alert(
             L10n.string("ui.f56c6c82203b33f6"),
             isPresented: Binding(

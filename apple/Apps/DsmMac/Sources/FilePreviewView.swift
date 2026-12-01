@@ -1911,3 +1911,45 @@ private struct LivePhotoPreviewBadgeButton: View {
         }
     }
 }
+
+private extension Image.Orientation {
+    init(_ cgImageOrientation: CGImagePropertyOrientation) {
+        switch cgImageOrientation {
+        case .up: self = .up
+        case .upMirrored: self = .upMirrored
+        case .down: self = .down
+        case .downMirrored: self = .downMirrored
+        case .left: self = .left
+        case .leftMirrored: self = .leftMirrored
+        case .right: self = .right
+        case .rightMirrored: self = .rightMirrored
+        }
+    }
+}
+
+func decodedImage(from data: Data) -> (cgImage: CGImage, orientation: Image.Orientation)? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+    let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
+    guard let cgImage = CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary) else { return nil }
+    let orientation: Image.Orientation
+    if let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options as CFDictionary) as? [String: Any],
+       let orientationValue = properties[kCGImagePropertyOrientation as String] as? NSNumber,
+       let cgOrientation = CGImagePropertyOrientation(rawValue: orientationValue.uint32Value) {
+        orientation = Image.Orientation(cgOrientation)
+    } else {
+        orientation = .up
+    }
+    return (cgImage, orientation)
+}
+
+/// 将解码后的 CGImage 与方向封装为 @unchecked Sendable，便于在后台 Task 中解码并传回主线程。
+final class DecodedImage: @unchecked Sendable {
+    let cgImage: CGImage
+    let orientation: Image.Orientation
+
+    init?(from data: Data) {
+        guard let decoded = decodedImage(from: data) else { return nil }
+        self.cgImage = decoded.cgImage
+        self.orientation = decoded.orientation
+    }
+}

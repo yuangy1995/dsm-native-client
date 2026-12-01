@@ -6805,10 +6805,6 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
         return bytes.map { String(format: "%02x", $0) }.joined(separator: ":")
     }
 
-    private static func isVirtualMachineRunning(_ status: String) -> Bool {
-        ["running", "started", "up", "online"].contains(status.lowercased())
-    }
-
     private static func event(
         offset: Int,
         element: [String: ServiceJSON]

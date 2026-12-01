@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 
 final class MobileFileProviderExtension: NSFileProviderExtension, @unchecked Sendable {
     private let bridgeLock = NSLock()
-    private var configuredBridge: Result<ProviderLocalBridge, Error>?
+    private var configuredBridge: (locationID: UUID, mapping: DesktopDriveMapping, bridge: ProviderLocalBridge)?
 
     override init() {
         let preference = MobileExtensionStorage.preferences?.string(forKey: "lanstash.app-language.v1")
@@ -15,33 +15,56 @@ final class MobileFileProviderExtension: NSFileProviderExtension, @unchecked Sen
         super.init()
     }
 
-    deinit { try? configuredBridge?.get().invalidate() }
+    deinit { configuredBridge?.bridge.invalidate() }
 
     private func bridge() throws -> ProviderLocalBridge {
         try bridgeLock.withLock {
-            if let configuredBridge { return try configuredBridge.get() }
-            let result = Result {
-                guard let domain, let id = UUID(uuidString: domain.identifier.rawValue) else {
-                    throw NSFileProviderError(.notAuthenticated)
+            guard let domain, let id = UUID(uuidString: domain.identifier.rawValue) else {
+                if let stale = configuredBridge {
+                    stale.bridge.invalidate()
+                    configuredBridge = nil
                 }
-                let manager = NSFileProviderManager.default
-                let directory = manager.documentStorageURL.appendingPathComponent(domain.pathRelativeToDocumentStorage, isDirectory: true)
-                #if DEBUG
-                if let fixture = MobileFilesDebugEnvironment.active(),
-                   let location = try? fixture.locations.location(id: id),
-                   location.profile.id == fixture.id, location.profile.host == "files-ui.invalid" {
-                    return try MobileFilesDependencies.localBridge(locationID: id, documentStorageURL: directory,
-                        purposeIdentifier: manager.providerIdentifier, locations: fixture.locations,
-                        accounts: fixture.accounts, sessions: MobileExtensionStorage.sessionStore(),
-                        transport: MobileFilesSyntheticTransport(root: fixture.rootURL().appendingPathComponent("Server"), mode: fixture.mode))
-                }
-                #endif
-                return try MobileFilesDependencies.localBridge(locationID: id, documentStorageURL: directory,
-                    purposeIdentifier: manager.providerIdentifier, locations: .live(),
-                    accounts: .init(rootURL: MobileExtensionStorage.rootURL()), sessions: MobileExtensionStorage.sessionStore())
+                throw NSFileProviderError(.notAuthenticated)
             }
-            configuredBridge = result
-            return try result.get()
+            let manager = NSFileProviderManager.default
+            let directory = manager.documentStorageURL.appendingPathComponent(domain.pathRelativeToDocumentStorage, isDirectory: true)
+            #if DEBUG
+            if let fixture = MobileFilesDebugEnvironment.active(),
+               let location = try? fixture.locations.location(id: id),
+               location.profile.id == fixture.id, location.profile.host == "files-ui.invalid" {
+                if let cached = configuredBridge, cached.locationID == id, cached.mapping == location.mapping {
+                    return cached.bridge
+                }
+                configuredBridge?.bridge.invalidate()
+                configuredBridge = nil
+                let created = try MobileFilesDependencies.localBridge(locationID: id, documentStorageURL: directory,
+                    purposeIdentifier: manager.providerIdentifier, locations: fixture.locations,
+                    accounts: fixture.accounts, sessions: MobileExtensionStorage.sessionStore(),
+                    transport: MobileFilesSyntheticTransport(root: fixture.rootURL().appendingPathComponent("Server"), mode: fixture.mode))
+                configuredBridge = (id, location.mapping, created)
+                return created
+            }
+            #endif
+            let locations: MobileFilesLocationStore
+            let currentLocation: MobileFilesLocation
+            do {
+                locations = try MobileFilesLocationStore.live()
+                currentLocation = try locations.location(id: id)
+            } catch {
+                configuredBridge?.bridge.invalidate()
+                configuredBridge = nil
+                throw error
+            }
+            if let cached = configuredBridge, cached.locationID == id, cached.mapping == currentLocation.mapping {
+                return cached.bridge
+            }
+            configuredBridge?.bridge.invalidate()
+            configuredBridge = nil
+            let created = try MobileFilesDependencies.localBridge(locationID: id, documentStorageURL: directory,
+                purposeIdentifier: manager.providerIdentifier, locations: locations,
+                accounts: .init(rootURL: MobileExtensionStorage.rootURL()), sessions: MobileExtensionStorage.sessionStore())
+            configuredBridge = (id, currentLocation.mapping, created)
+            return created
         }
     }
 

@@ -37,7 +37,7 @@ enum MobileArchiveDownloadSelection {
         let value = sources.sorted { $0.path < $1.path }.map {
             "\($0.path.utf8.count):\($0.path):\($0.isDirectory ? 1 : 0)"
         }.joined()
-        return "archive:" + SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+        return "archive:" + MobileProtectedEnvelopeStore.sha256Hex(value)
     }
 
     private static func isValidPath(_ path: String) -> Bool {

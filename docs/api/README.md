@@ -26,7 +26,7 @@
 ## 事实来源与边界
 
 - [领域契约](../../contracts/README.md)：各端共同使用的业务模型；不是 DSM 原始响应格式。
-- [原始请求快照](../../contracts/request-fixtures/README.md)：完全合成、可复验的编码样例；不包含真实凭据或环境数据。
+- [原始请求快照](../../contracts/README.md#请求与响应样例)：完全合成、可复验的编码样例；不包含真实凭据或环境数据。
 - [私有接口端点记录](discovery/endpoints/INDEX.md)：原始参数、响应、权限、副作用及版本差异。
 - [匿名环境索引](discovery/environments/INDEX.md)与[机器兼容索引](../../contracts/private-api/compatibility.json)：真实观察或验证的具体版本，不得用其他版本或其他权限账号替代。
 - [DSM 兼容证据](../compatibility/DSM_COMPATIBILITY_MATRIX.md)：已有环境覆盖与未验证限制。

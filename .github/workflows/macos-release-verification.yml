@@ -39,11 +39,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  XCODE_VERSION: "26.6"
-  XCODE_BUILD_VERSION: "17F113"
-  XCODE_DEVELOPER_DIR: "/Applications/Xcode_26.6.app/Contents/Developer"
-  XCODEGEN_VERSION: "2.46.0"
-  XCODEGEN_SHA256: "4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806"
   LANSTASH_NOTARY_PROFILE: "lanstash-release-notary"
   PACKAGE_MODE: ${{ github.event_name == 'push' && 'release' || inputs.package_mode }}
   PUBLISH_RELEASE: ${{ github.event_name == 'push' || inputs.publish_to_github }}
@@ -91,32 +86,8 @@ jobs:
             echo "LANSTASH_ENABLE_ONLINE_UPDATES=1" >> "$GITHUB_ENV"
           fi
 
-      - name: 选择锁定的 Xcode 工具链
-        shell: bash
-        run: |
-          test -d "$XCODE_DEVELOPER_DIR"
-          echo "DEVELOPER_DIR=$XCODE_DEVELOPER_DIR" >> "$GITHUB_ENV"
-          export DEVELOPER_DIR="$XCODE_DEVELOPER_DIR"
-          installed_version="$(xcodebuild -version | awk 'NR == 1 { print $2 }')"
-          test "$installed_version" = "$XCODE_VERSION"
-          installed_build="$(xcodebuild -version | awk 'NR == 2 { print $3 }')"
-          test "$installed_build" = "$XCODE_BUILD_VERSION"
-          xcodebuild -version
-          swift --version
-
-      - name: 安装并校验锁定的 XcodeGen
-        shell: bash
-        run: |
-          xcodegen_archive="$RUNNER_TEMP/xcodegen-$XCODEGEN_VERSION.zip"
-          xcodegen_root="$RUNNER_TEMP/xcodegen-$XCODEGEN_VERSION"
-          curl -fsSL --retry 3 \
-            --output "$xcodegen_archive" \
-            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
-          printf '%s  %s\n' "$XCODEGEN_SHA256" "$xcodegen_archive" | shasum -a 256 -c -
-          unzip -q "$xcodegen_archive" -d "$xcodegen_root"
-          "$xcodegen_root/xcodegen/bin/xcodegen" --version
-          test "$("$xcodegen_root/xcodegen/bin/xcodegen" --version | awk '{ print $2 }')" = "$XCODEGEN_VERSION"
-          echo "$xcodegen_root/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: 配置锁定 Apple 工具链与 XcodeGen
+        uses: ./.github/actions/setup-apple-toolchain
 
       - name: 运行共享包测试
         run: swift test --package-path apple

@@ -196,7 +196,7 @@ final class MobileFileSettingsModel {
         }
     }
     static func uploadTarget(data: Data, kind: FileStationThemeImage.Kind) -> String { "upload:" + kind.rawValue + ":" + SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
-    private static func digest(_ value: String) -> String { SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined() }
+    private static func digest(_ value: String) -> String { MobileProtectedEnvelopeStore.sha256Hex(value) }
     private static func profile(_ change: FileStationSettingsChange) -> UUID? {
         switch change {
         case .general(let old, let new): old.profileID == new.profileID ? old.profileID : nil

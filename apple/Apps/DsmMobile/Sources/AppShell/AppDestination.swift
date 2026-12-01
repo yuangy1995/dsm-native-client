@@ -85,15 +85,6 @@ enum MobileModule: String, CaseIterable, Identifiable {
         }
     }
 
-    var supportsMutatingManagement: Bool {
-        switch self {
-        case .chat, .downloads, .containers, .virtualMachines, .nasSettings:
-            false
-        default:
-            true
-        }
-    }
-
     var title: String {
         switch self {
         case .files: L10n.string("ui.8e8343f9178e476d")

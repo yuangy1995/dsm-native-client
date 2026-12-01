@@ -137,8 +137,7 @@ public final class PhotoUploadRecoveryStore: @unchecked Sendable {
 
     func load() throws -> PhotoUploadRecoveryDocument? {
         try lock.withLock {
-            guard FileManager.default.fileExists(atPath: url.path) else { document = nil; return nil }
-            let value = try JSONDecoder().decode(PhotoUploadRecoveryDocument.self, from: Data(contentsOf: url))
+            guard let value = try ProtectedJSONFileStore.read(PhotoUploadRecoveryDocument.self, from: url) else { document = nil; return nil }
             guard value.version == 1, Set(value.entries.map(\.id)).count == value.entries.count,
                   Set(value.directories.map(\.key)).count == value.directories.count,
                   value.checkpoint == nil || value.checkpoint?.operationID == value.pendingOperationID,
@@ -170,20 +169,7 @@ public final class PhotoUploadRecoveryStore: @unchecked Sendable {
 
     private func write(_ value: PhotoUploadRecoveryDocument) throws {
         guard acceptsWrites else { throw CocoaError(.fileWriteNoPermission) }
-        let manager = FileManager.default
-        let root = url.deletingLastPathComponent()
-        try manager.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
-        #if os(iOS)
-        try manager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: root.path)
-        var protectedRoot = root
-        var values = URLResourceValues(); values.isExcludedFromBackup = true
-        try protectedRoot.setResourceValues(values)
-        try JSONEncoder().encode(value).write(to: url, options: [.atomic, .completeFileProtection])
-        #else
-        try JSONEncoder().encode(value).write(to: url, options: [.atomic])
-        #endif
-        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        try ProtectedJSONFileStore.write(value, to: url)
         document = value
     }
 }

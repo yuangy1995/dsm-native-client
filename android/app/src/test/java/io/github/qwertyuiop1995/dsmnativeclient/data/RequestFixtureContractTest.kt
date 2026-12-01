@@ -45,19 +45,6 @@ class RequestFixtureContractTest {
     }
 
     @Test
-    fun `容器删除在行为未验证时保持关闭`() = runTest {
-        val fixture = loadFixture(
-            "container-manager/delete/synthetic-container/request.json"
-        )
-        val harness = RequestHarness(fixture)
-
-        val result = harness.repository.deleteContainerResult("<synthetic-container>")
-
-        assertEquals(MutationResultStatus.UNSUPPORTED, result.status)
-        assertFalse(harness.hasMutationRequest())
-    }
-
-    @Test
     fun `官方虚拟机删除请求与共享 Fixture 一致且没有多余参数`() = runTest {
         val fixture = loadFixture(
             "vmm/delete/synthetic-virtual-machine/request.json"

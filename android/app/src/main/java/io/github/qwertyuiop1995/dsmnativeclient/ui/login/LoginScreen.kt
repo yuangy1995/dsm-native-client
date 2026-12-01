@@ -106,6 +106,44 @@ internal fun LoginScreen(state: LoginState, model: AppViewModel,
             onDismiss = { removal = null },
         )
     }
+    state.pendingCertificateReview?.let { review ->
+        AlertDialog(
+            onDismissRequest = model::dismissCertificateReview,
+            title = {
+                Text(stringResource(if (review.isChanged) R.string.cert_changed_title else R.string.cert_trust_title))
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(if (review.isChanged) R.string.cert_changed_message else R.string.cert_trust_message))
+                    if (review.host.isNotBlank()) {
+                        Text(
+                            stringResource(R.string.cert_trust_host, review.host),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.cert_trust_fingerprint),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        review.formattedFingerprint,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = model::trustPendingCertificate) {
+                    Text(stringResource(R.string.cert_trust_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = model::dismissCertificateReview) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
 }
 
 @Composable

@@ -100,5 +100,14 @@ public sealed class WindowsProtectedTaskStore(string directory) : IProtectedTask
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_failure is not null) throw new IOException("recovery.storage-unavailable", _failure);
     }
-    public void Dispose() { _disposed = true; _lease?.Dispose(); }
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+        _disposed = true;
+        _lease?.Dispose();
+        _gate.Dispose();
+    }
 }

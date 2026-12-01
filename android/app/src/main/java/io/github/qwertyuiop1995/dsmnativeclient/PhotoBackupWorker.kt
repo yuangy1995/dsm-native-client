@@ -42,18 +42,39 @@ class PhotoBackupWorker(
         }
         val openTaskIntent = TransferNotifications.openAppIntent(applicationContext, taskId,
             io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceRecordKind.UPLOAD)
-        setForeground(
-            TransferNotifications.foreground(
-                applicationContext,
-                taskId,
-                id,
-                TransferState.WAITING,
-                initial.completedBytes,
-                initial.expectedBytes,
-                TransferDirection.UPLOAD,
-                openTaskIntent = openTaskIntent,
-            ),
-        )
+        try {
+            setForeground(
+                TransferNotifications.foreground(
+                    applicationContext,
+                    taskId,
+                    id,
+                    TransferState.WAITING,
+                    initial.completedBytes,
+                    initial.expectedBytes,
+                    TransferDirection.UPLOAD,
+                    openTaskIntent = openTaskIntent,
+                ),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            val failed = transfers.updateUpload(taskId) { current ->
+                if (!current.ownsUploadExecution(executionId) ||
+                    current.state !in setOf(TransferState.WAITING, TransferState.RUNNING)
+                ) {
+                    current
+                } else {
+                    current.copy(
+                        state = TransferState.FAILED,
+                        errorKind = DsmErrorKind.UPLOAD_FAILED.name,
+                    )
+                }
+            }
+            if (failed?.ownsUploadExecution(executionId) == true && failed.state == TransferState.FAILED) {
+                notifyMutationCompletion(taskId, failed)
+            }
+            return Result.failure(errorData(DsmErrorKind.UPLOAD_FAILED.name))
+        }
         if (initial.state == TransferState.RUNNING) {
             val interrupted = transfers.updateUpload(taskId) { current ->
                 current.applyUploadMutationResult(

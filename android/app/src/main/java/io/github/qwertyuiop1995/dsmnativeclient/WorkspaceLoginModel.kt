@@ -132,6 +132,7 @@ internal class WorkspaceLoginModel(
                         connectionStatus = null,
                         error = failure,
                         needsOtp = failure.kind in setOf(DsmErrorKind.OTP_REQUIRED, DsmErrorKind.OTP_INVALID),
+                        pendingCertificateReview = failure.certificateReview,
                     )
                 }
             }
@@ -140,8 +141,18 @@ internal class WorkspaceLoginModel(
 
     internal fun cancelLogin(): Boolean {
         if (isSwitching() || activeProfileId() != null || !loginAttempt.cancel()) return false
-        _login.update { it.copy(isConnecting = false, connectionStatus = null, error = null) }
+        _login.update { it.copy(isConnecting = false, connectionStatus = null, error = null, pendingCertificateReview = null) }
         return true
+    }
+
+    internal fun dismissCertificateReview() {
+        _login.update { it.copy(pendingCertificateReview = null) }
+    }
+
+    internal fun trustPendingCertificate(onTrust: (DsmCertificateReview) -> Unit) {
+        val review = _login.value.pendingCertificateReview ?: return
+        onTrust(review)
+        _login.update { it.copy(pendingCertificateReview = null, error = null) }
     }
 
     fun restore(profile: NasProfile, fallbackPassword: String? = null) {

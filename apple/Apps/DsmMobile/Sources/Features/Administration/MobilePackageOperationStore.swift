@@ -33,7 +33,6 @@ final class MobilePackageOperationStore {
         var failure: Failure?
         var isProtected: Bool { phase == .prepared || phase == .submitted }
     }
-    private struct Envelope: Codable { let version: Int; let entries: [Entry] }
     private struct SettingsSignature: Encodable {
         let beta: Bool; let email: Bool; let desktop: Bool; let policy: String; let volume: String; let packages: [[String]]
     }
@@ -65,7 +64,7 @@ final class MobilePackageOperationStore {
             }
             var values: [Entry] = []
             if FileManager.default.fileExists(atPath: url.path) {
-                let envelope = try JSONDecoder().decode(Envelope.self, from: Data(contentsOf: url))
+                let envelope = try JSONDecoder().decode(MobileProtectedEnvelopeStore.Envelope<Entry>.self, from: Data(contentsOf: url))
                 guard envelope.version == 1 else { throw MobileTransferRecoveryStore.StoreError.invalidRecord }
                 try validate(envelope.entries); values = envelope.entries
             } else if entries.contains(where: \.isProtected) { throw MobileTransferRecoveryStore.StoreError.invalidRecord }
@@ -165,8 +164,7 @@ final class MobilePackageOperationStore {
         guard !failed else { throw MobileTransferRecoveryStore.StoreError.invalidRecord }
         try validate(values)
         do {
-            try MobileTransferRecoveryStore.prepareDirectory(root)
-            try JSONEncoder().encode(Envelope(version: 1, entries: values)).write(to: root.appendingPathComponent("package-operations-v1.json"), options: [.atomic, .completeFileProtection])
+            try MobileProtectedEnvelopeStore.save(values, to: root, fileName: "package-operations-v1.json", version: 1)
             entries = values
         } catch { failed = true; throw error }
     }
@@ -187,5 +185,5 @@ final class MobilePackageOperationStore {
             if value.isProtected, !contexts.insert(value.context).inserted { throw MobileTransferRecoveryStore.StoreError.invalidRecord }
         }
     }
-    private static func isDigest(_ value: String) -> Bool { value.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } }
+    private static func isDigest(_ value: String) -> Bool { MobileProtectedEnvelopeStore.isSHA256Hex(value) }
 }

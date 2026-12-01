@@ -1,9 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.data.files
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.domain.*
 import io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceOwner
 import io.github.qwertyuiop1995.dsmnativeclient.storage.workspaceStorageFailure
@@ -104,10 +103,7 @@ internal data class FileSharePendingChange(
 
 /** 独立版本键，写前同步保存；存储不可读时拒绝新写，不能悄悄丢弃未知结果。 */
 internal class FileShareRecoveryStore(private val preferences: SharedPreferences) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_share_recovery",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM))
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_share_recovery"))
     private val json = Json { ignoreUnknownKeys = true }
 
     fun pending(owner: WorkspaceOwner): List<FileSharePendingChange> = synchronized(lock) {

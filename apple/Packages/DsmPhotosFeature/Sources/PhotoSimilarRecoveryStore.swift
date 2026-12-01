@@ -103,23 +103,12 @@ public final class PhotoSimilarRecoveryStore: @unchecked Sendable {
         }
     }
     private func read() throws -> PhotoSimilarRecovery? {
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        let value = try JSONDecoder().decode(PhotoSimilarRecovery.self, from: Data(contentsOf: url))
+        guard let value = try ProtectedJSONFileStore.read(PhotoSimilarRecovery.self, from: url) else { return nil }
         try value.validate(); return value
     }
     private func write(_ value: PhotoSimilarRecovery) throws {
         guard acceptsWrites else { throw CocoaError(.fileWriteNoPermission) }
         try value.validate()
-        let root = url.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        #if os(iOS)
-        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: root.path)
-        var protected = root; var values = URLResourceValues(); values.isExcludedFromBackup = true
-        try protected.setResourceValues(values)
-        try JSONEncoder().encode(value).write(to: url, options: [.atomic, .completeFileProtection])
-        #else
-        try JSONEncoder().encode(value).write(to: url, options: [.atomic])
-        #endif
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        try ProtectedJSONFileStore.write(value, to: url)
     }
 }

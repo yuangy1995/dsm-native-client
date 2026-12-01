@@ -882,7 +882,7 @@ public struct MediaStreamSource: @unchecked Sendable {
     }
 }
 
-public protocol FileRepository: PhotoFileServing, Sendable {
+public protocol FileRepository: Sendable {
     var profileID: UUID { get }
     var allowsVerifiedRestore: Bool { get }
     var allowsRemoteMountManagement: Bool { get }

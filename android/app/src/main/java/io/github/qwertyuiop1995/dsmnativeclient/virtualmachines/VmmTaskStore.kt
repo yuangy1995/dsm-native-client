@@ -1,9 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.virtualmachines
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.data.virtualmachines.*
 import io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceOwner
 import java.util.UUID
@@ -28,9 +27,7 @@ private val VmmStage.taskPending get() = this in setOf(VmmStage.PREPARED, VmmSta
 
 /** 名称、源路径、存储与响应均不落盘；仅原导入任务保留恢复必需的标识，文件独立加密。 */
 internal class VmmTaskStore(private val preferences: SharedPreferences) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_vmm_tasks",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV, EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM))
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_vmm_tasks"))
     private val json = Json { encodeDefaults = true }; private var failed = false
     fun imports(owner: WorkspaceOwner) = synchronized(lock) { imports().filter { it.owner.hasSameIdentity(owner) }.sortedByDescending { it.createdAt } }
     fun cleanups(owner: WorkspaceOwner) = synchronized(lock) { cleanups().filter { it.owner.hasSameIdentity(owner) }.sortedByDescending { it.createdAt } }

@@ -1526,8 +1526,11 @@ public sealed partial class FilesPage : Page, IDisposable
         CrossNasCopyButton.Visibility = canCrossNasCopy
             ? Visibility.Visible
             : Visibility.Collapsed;
-        CrossNasMoveButton.IsEnabled = false;
-        CrossNasMoveButton.Visibility = Visibility.Collapsed;
+        var canCrossNasMove = canCrossNasCopy && _copyMoveRepository?.CrossNasAvailability.CanCrossMove == true;
+        CrossNasMoveButton.IsEnabled = canCrossNasMove;
+        CrossNasMoveButton.Visibility = canCrossNasMove
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         LocationsButton.IsEnabled = _locationsViewModel.IsActive;
         FilterBox.IsEnabled = !_viewModel.IsLoading;
         AdvancedSearchButton.IsEnabled = _searchRepository?.IsSearchAvailable == true && !_viewModel.IsLoading;

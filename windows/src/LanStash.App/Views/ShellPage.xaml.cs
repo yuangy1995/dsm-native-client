@@ -888,11 +888,12 @@ public sealed partial class ShellPage : Page
                 updateStatus: null,
                 cancellationToken).ConfigureAwait(true);
             cancellationToken.ThrowIfCancellationRequested();
-            var repository = new DsmRepository(
+            var repository = DsmRepository.CreateProduction(
                 connection.Profile,
                 session,
                 context.Api,
-                connection.Capabilities, WindowsProtectedTaskStore.CrossNas);
+                connection.Capabilities,
+                WindowsProtectedTaskStore.CrossNas);
             await repository.InitializeCrossNasRecoveryAsync().ConfigureAwait(true);
             cancellationToken.ThrowIfCancellationRequested();
             if (repository.ProfileId != targetProfileId ||

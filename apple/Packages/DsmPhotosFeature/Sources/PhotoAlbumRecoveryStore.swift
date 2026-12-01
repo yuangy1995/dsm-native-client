@@ -40,8 +40,7 @@ public final class PhotoAlbumRecoveryStore: @unchecked Sendable {
 
     public func load() throws -> SynologyPhotosAlbumCheckpoint? {
         try lock.withLock {
-            guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-            let checkpoint = try JSONDecoder().decode(SynologyPhotosAlbumCheckpoint.self, from: Data(contentsOf: url))
+            guard let checkpoint = try ProtectedJSONFileStore.read(SynologyPhotosAlbumCheckpoint.self, from: url) else { return nil }
             _ = try checkpoint.reviewMutation()
             return checkpoint
         }
@@ -51,15 +50,14 @@ public final class PhotoAlbumRecoveryStore: @unchecked Sendable {
         try lock.withLock {
             guard acceptsWrites else { throw CocoaError(.fileWriteNoPermission) }
             _ = try checkpoint.reviewMutation()
-            try writeProtected(checkpoint, to: url)
+            try ProtectedJSONFileStore.write(checkpoint, to: url)
         }
     }
 
     private var codecURL: URL { url.deletingLastPathComponent().appendingPathComponent("codec-v12.json") }
     func loadCodecContinuation() throws -> SynologyPhotosAlbumCheckpoint? {
         try lock.withLock {
-            guard FileManager.default.fileExists(atPath: codecURL.path) else { return nil }
-            let value = try JSONDecoder().decode(SynologyPhotosAlbumCheckpoint.self, from: Data(contentsOf: codecURL))
+            guard let value = try ProtectedJSONFileStore.read(SynologyPhotosAlbumCheckpoint.self, from: codecURL) else { return nil }
             _ = try value.reviewMutation()
             guard case .codec(_, true, true, true) = value.previewMaintenanceDetails else { throw CocoaError(.coderReadCorrupt) }
             return value
@@ -68,63 +66,47 @@ public final class PhotoAlbumRecoveryStore: @unchecked Sendable {
     func retainCodecContinuation(operationID: UUID) throws {
         try lock.withLock {
             guard acceptsWrites else { throw CocoaError(.fileWriteNoPermission) }
-            let value = try JSONDecoder().decode(SynologyPhotosAlbumCheckpoint.self, from: Data(contentsOf: url))
+            guard let value = try ProtectedJSONFileStore.read(SynologyPhotosAlbumCheckpoint.self, from: url) else { throw CocoaError(.fileReadNoSuchFile) }
             _ = try value.reviewMutation()
             guard value.operationID == operationID, case .codec(_, true, true, true) = value.previewMaintenanceDetails else { throw CocoaError(.coderReadCorrupt) }
-            try writeProtected(value, to: codecURL)
+            try ProtectedJSONFileStore.write(value, to: codecURL)
         }
     }
     func clearCodecContinuation() throws {
         try lock.withLock {
             guard acceptsWrites else { throw CocoaError(.fileWriteNoPermission) }
-            if FileManager.default.fileExists(atPath: codecURL.path) { try FileManager.default.removeItem(at: codecURL) }
+            try ProtectedJSONFileStore.removeIfExists(at: codecURL)
         }
     }
 
     private var temporaryURL: URL { url.deletingLastPathComponent().appendingPathComponent("temporary-v1.json") }
     func loadTemporarySharing() throws -> PhotoTemporarySharingRecovery? {
         try lock.withLock {
-            guard FileManager.default.fileExists(atPath: temporaryURL.path) else { return nil }
-            let value = try JSONDecoder().decode(PhotoTemporarySharingRecovery.self, from: Data(contentsOf: temporaryURL))
+            guard let value = try ProtectedJSONFileStore.read(PhotoTemporarySharingRecovery.self, from: temporaryURL) else { return nil }
             try value.validate(); return value
         }
     }
     func saveTemporarySharing(_ value: PhotoTemporarySharingRecovery) throws {
         try lock.withLock {
             guard acceptsWrites else { throw CocoaError(.fileWriteNoPermission) }
-            try value.validate(); try writeProtected(value, to: temporaryURL)
+            try value.validate(); try ProtectedJSONFileStore.write(value, to: temporaryURL)
         }
     }
     func clearTemporarySharing(id: UUID) throws {
         try lock.withLock {
             guard acceptsWrites else { throw CocoaError(.fileWriteNoPermission) }
-            guard FileManager.default.fileExists(atPath: temporaryURL.path) else { return }
-            let value = try JSONDecoder().decode(PhotoTemporarySharingRecovery.self, from: Data(contentsOf: temporaryURL))
+            guard let value = try ProtectedJSONFileStore.read(PhotoTemporarySharingRecovery.self, from: temporaryURL) else { return }
             guard value.id == id else { throw CocoaError(.fileWriteNoPermission) }
-            try FileManager.default.removeItem(at: temporaryURL)
+            try ProtectedJSONFileStore.removeIfExists(at: temporaryURL)
         }
-    }
-    private func writeProtected<T: Encodable>(_ value: T, to destination: URL) throws {
-        let root = destination.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        #if os(iOS)
-        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: root.path)
-        var protected = root; var values = URLResourceValues(); values.isExcludedFromBackup = true
-        try protected.setResourceValues(values)
-        try JSONEncoder().encode(value).write(to: destination, options: [.atomic, .completeFileProtection])
-        #else
-        try JSONEncoder().encode(value).write(to: destination, options: [.atomic])
-        #endif
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
     }
 
     public func clear(operationID: UUID) throws {
         try lock.withLock {
             guard acceptsWrites else { throw CocoaError(.fileWriteNoPermission) }
-            guard FileManager.default.fileExists(atPath: url.path) else { return }
-            let checkpoint = try JSONDecoder().decode(SynologyPhotosAlbumCheckpoint.self, from: Data(contentsOf: url))
+            guard let checkpoint = try ProtectedJSONFileStore.read(SynologyPhotosAlbumCheckpoint.self, from: url) else { return }
             guard checkpoint.operationID == operationID else { throw CocoaError(.fileWriteNoPermission) }
-            try FileManager.default.removeItem(at: url)
+            try ProtectedJSONFileStore.removeIfExists(at: url)
         }
     }
 }

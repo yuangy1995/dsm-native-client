@@ -22,10 +22,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: community-compatibility-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 30
     steps:
       - name: 检出仓库 / Check out repository
         uses: actions/checkout@v7

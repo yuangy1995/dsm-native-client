@@ -257,11 +257,17 @@ public sealed partial class AppViewModel : ObservableObject
                 cancellation.Token).ConfigureAwait(true);
             _connectionAttempts.ThrowIfNotCurrent(attempt);
             ConnectionStatus = localization.Get("StatusNasFoundSigningIn");
+            connection.Capabilities.TryGetValue("SYNO.API.Auth", out var authCapability);
+            var previousSession = await _sessionStore
+                .LoadAsync(input.Profile.Id, cancellation.Token)
+                .ConfigureAwait(true);
             var session = await connectionContext.Api.LoginAsync(
                 connection.Profile,
                 input.Password,
                 input.Otp,
                 connection.Source,
+                authCapability,
+                previousSession?.DeviceId,
                 cancellation.Token).ConfigureAwait(true);
             _connectionAttempts.ThrowIfNotCurrent(attempt);
             if (input.RememberPassword)
@@ -284,13 +290,19 @@ public sealed partial class AppViewModel : ObservableObject
                     cancellation.Token).ConfigureAwait(true);
             }
             _connectionAttempts.ThrowIfNotCurrent(attempt);
-            var repository = new DsmRepository(
+            var repository = DsmRepository.CreateProduction(
                 connection.Profile,
                 session,
                 connectionContext.Api,
-                connection.Capabilities, _crossNasStore, _photosUploadsStore, _photosManagementStore,
-                _officeEditingStore, _downloadActionsStore, _nasManagementStore) { ConfiguredChatProfile = input.Profile, ConfiguredDownloadProfile = input.Profile, ConfiguredNasManagementProfile = input.Profile,
-                    ConsoleUsesSystemTrust = !connectionContext.UsesPinnedCertificate || connection.Source == DsmConnectionSource.QuickConnectRelay };
+                connection.Capabilities,
+                _crossNasStore,
+                _photosUploadsStore,
+                _photosManagementStore,
+                _officeEditingStore,
+                _downloadActionsStore,
+                _nasManagementStore,
+                configuredProfile: input.Profile,
+                consoleUsesSystemTrust: !connectionContext.UsesPinnedCertificate || connection.Source == DsmConnectionSource.QuickConnectRelay);
             await repository.InitializeCrossNasRecoveryAsync().ConfigureAwait(true);
             await repository.InitializeOfficeRecoveryAsync().ConfigureAwait(true);
             _connectionAttempts.ThrowIfNotCurrent(attempt);
@@ -404,13 +416,19 @@ public sealed partial class AppViewModel : ObservableObject
                 },
                 cancellation.Token).ConfigureAwait(true);
             _connectionAttempts.ThrowIfNotCurrent(attempt);
-            var repository = new DsmRepository(
+            var repository = DsmRepository.CreateProduction(
                 connection.Profile,
                 session,
                 connectionContext.Api,
-                connection.Capabilities, _crossNasStore, _photosUploadsStore, _photosManagementStore,
-                _officeEditingStore, _downloadActionsStore, _nasManagementStore) { ConfiguredChatProfile = profile, ConfiguredDownloadProfile = profile, ConfiguredNasManagementProfile = profile,
-                    ConsoleUsesSystemTrust = !connectionContext.UsesPinnedCertificate || connection.Source == DsmConnectionSource.QuickConnectRelay };
+                connection.Capabilities,
+                _crossNasStore,
+                _photosUploadsStore,
+                _photosManagementStore,
+                _officeEditingStore,
+                _downloadActionsStore,
+                _nasManagementStore,
+                configuredProfile: profile,
+                consoleUsesSystemTrust: !connectionContext.UsesPinnedCertificate || connection.Source == DsmConnectionSource.QuickConnectRelay);
             await repository.InitializeCrossNasRecoveryAsync().ConfigureAwait(true);
             await repository.InitializeOfficeRecoveryAsync().ConfigureAwait(true);
             _connectionAttempts.ThrowIfNotCurrent(attempt);
@@ -620,6 +638,11 @@ public sealed partial class AppViewModel : ObservableObject
             }
         }
         finally { _signingOutProfiles.Remove(profile.Id); }
+    }
+
+    public async Task EnableDesktopDriveRegistrationAsync()
+    {
+        await _cloudDrives.EnableRegistrationAsync().ConfigureAwait(true);
     }
 
     public async Task AddDesktopDriveAsync(string? folderPath)

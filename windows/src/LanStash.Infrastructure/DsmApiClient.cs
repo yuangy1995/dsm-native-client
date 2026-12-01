@@ -39,29 +39,65 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
         return builder.Uri;
     }
 
+    public static string ResolveApiPath(ApiCapability capability) =>
+        capability.Path.StartsWith('/') ? capability.Path : $"/webapi/{capability.Path}";
+
+    public static bool UsesJsonRequestFormat(ApiCapability capability) =>
+        string.Equals(capability.RequestFormat, "JSON", StringComparison.OrdinalIgnoreCase);
+
+    public static string EncodeParameter(ApiCapability capability, string value) =>
+        UsesJsonRequestFormat(capability) ? JsonSerializer.Serialize(value) : value;
+
+    public static int ResolveVersion(ApiCapability capability, int? maxSupportedVersion = null)
+    {
+        if (maxSupportedVersion is null)
+        {
+            return capability.MaxVersion;
+        }
+        return Math.Clamp(Math.Min(capability.MaxVersion, maxSupportedVersion.Value), capability.MinVersion, capability.MaxVersion);
+    }
+
     public Task<JsonObject> CallAsync(
         NasProfile profile,
         DsmSession session,
         ApiCapability capability,
         string method,
         IReadOnlyDictionary<string, string>? parameters = null,
+        CancellationToken cancellationToken = default) =>
+        CallAsync(
+            profile,
+            session,
+            capability,
+            method,
+            parameters,
+            maxSupportedVersion: null,
+            encodeParametersForRequestFormat: false,
+            cancellationToken: cancellationToken);
+
+    public Task<JsonObject> CallAsync(
+        NasProfile profile,
+        DsmSession session,
+        ApiCapability capability,
+        string method,
+        IReadOnlyDictionary<string, string>? parameters,
+        int? maxSupportedVersion,
+        bool encodeParametersForRequestFormat = false,
         CancellationToken cancellationToken = default)
     {
         var values = new Dictionary<string, string>
         {
             ["api"] = capability.Name,
-            ["version"] = capability.MaxVersion.ToString(),
+            ["version"] = ResolveVersion(capability, maxSupportedVersion).ToString(CultureInfo.InvariantCulture),
             ["method"] = method,
         };
         if (parameters is not null)
         {
             foreach (var (key, value) in parameters)
             {
-                values[key] = value;
+                values[key] = encodeParametersForRequestFormat ? EncodeParameter(capability, value) : value;
             }
         }
-        var path = capability.Path.StartsWith('/') ? capability.Path : $"/webapi/{capability.Path}";
-        return PostAsync(profile, path, values, session, cancellationToken);
+        return PostAsync(profile, ResolveApiPath(capability), values, session, cancellationToken);
     }
 
     public async Task<JsonObject> CallReadJsonObjectAsync(

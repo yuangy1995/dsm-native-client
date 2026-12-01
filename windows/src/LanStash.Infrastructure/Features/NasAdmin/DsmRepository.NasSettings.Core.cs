@@ -6,10 +6,6 @@ namespace LanStash.Infrastructure;
 
 public sealed partial class DsmRepository
 {
-    // 旧通用写入口没有确认请求边界，继续隔离；已实现操作使用专用安全流程。
-    private const bool NasSettingsWritesEnabled = false;
-    private readonly SemaphoreSlim _nasWriteGate = new(1, 1);
-
     NasSettingsWriteAvailability INasSettingsRepository.WriteAvailability => NasSettingsWriteAvailability;
 
     private NasSettingsWriteAvailability NasSettingsWriteAvailability => new(
@@ -46,96 +42,6 @@ public sealed partial class DsmRepository
         CanSavePowerSchedule = AllowsPowerScheduleChanges && _nasServiceSessionVerified && _nasServiceAdministrator &&
             SecurityCapability("SYNO.Core.Hardware.PowerSchedule", 1) is not null,
     };
-
-    private async Task<MutationResult> SaveSettingsAsync(
-        string apiName,
-        string method,
-        IReadOnlyDictionary<string, string> parameters,
-        string operation,
-        Func<CancellationToken, Task>? readback = null,
-        CancellationToken cancellationToken = default)
-    {
-        if (!NasSettingsWritesEnabled || !Supports(apiName))
-        {
-            return UnsupportedResult(operation);
-        }
-
-        if (cancellationToken.IsCancellationRequested)
-        {
-            return CancelledBeforeSubmissionResult(operation);
-        }
-
-        if (!await _nasWriteGate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
-        {
-            return new MutationResult(
-                1, MutationResultStatus.ConfirmedFailure, operation,
-                submitted: false, requiresRefresh: false,
-                new MutationResultCounts(0, 1, 0), MutationErrorCategory.Conflict,
-                diagnosticTag: $"{operation.ToLowerInvariant()}.already-in-progress");
-        }
-
-        try
-        {
-            try
-            {
-                await CallVoidAsync(apiName, method, parameters, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                return CancellationRequestedAfterSubmissionResult(operation);
-            }
-            catch (DsmException error) when (error.AuthenticationFailure == true)
-            {
-                return ConfirmedFailureResult(operation, MutationErrorCategory.Authentication,
-                    $"{operation}.authentication");
-            }
-            catch (DsmException error) when (error.Code == 105)
-            {
-                return ConfirmedFailureResult(operation, MutationErrorCategory.Permission,
-                    $"{operation}.permission");
-            }
-            catch (DsmException)
-            {
-                return SubmittedButUnverifiedResult(operation);
-            }
-            catch (Exception) when (cancellationToken.IsCancellationRequested)
-            {
-                return CancellationRequestedAfterSubmissionResult(operation);
-            }
-            catch (OperationCanceledException)
-            {
-                return CancellationRequestedAfterSubmissionResult(operation);
-            }
-            catch (Exception)
-            {
-                return SubmittedButUnverifiedResult(operation);
-            }
-
-            try
-            {
-                if (readback is null)
-                {
-                    return SubmittedButUnverifiedResult(operation);
-                }
-
-                await readback(cancellationToken).ConfigureAwait(false);
-                return ConfirmedSuccessResult(operation);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                return CancellationRequestedAfterSubmissionResult(operation);
-            }
-            catch
-            {
-                return SubmittedButUnverifiedResult(operation);
-            }
-        }
-        finally
-        {
-            _nasWriteGate.Release();
-        }
-    }
 
     private static MutationResult UnsupportedResult(string operation) =>
         new(1, MutationResultStatus.Unsupported, operation, submitted: false,

@@ -3,17 +3,14 @@ package io.github.qwertyuiop1995.dsmnativeclient.ui.transfers
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import io.github.qwertyuiop1995.dsmnativeclient.AppViewModel
-import io.github.qwertyuiop1995.dsmnativeclient.Loadable
 import io.github.qwertyuiop1995.dsmnativeclient.R
 import io.github.qwertyuiop1995.dsmnativeclient.WorkspaceState
 import io.github.qwertyuiop1995.dsmnativeclient.allows
 import io.github.qwertyuiop1995.dsmnativeclient.domain.Module
 import io.github.qwertyuiop1995.dsmnativeclient.ui.WorkspaceAccessNotice
-import io.github.qwertyuiop1995.dsmnativeclient.domain.TransferState
 import io.github.qwertyuiop1995.dsmnativeclient.ui.components.ClientModeTabs
 import io.github.qwertyuiop1995.dsmnativeclient.ui.downloads.DownloadsScreen
 

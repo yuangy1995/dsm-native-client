@@ -2,8 +2,6 @@ package io.github.qwertyuiop1995.dsmnativeclient.chat
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ChatReminder
 import io.github.qwertyuiop1995.dsmnativeclient.storage.*
 import kotlinx.serialization.Serializable
@@ -17,9 +15,7 @@ import java.util.UUID
 
 /** 通知正文不落盘；系统任务只携带随机记录编号。关闭先保存禁用，再取消系统请求。 */
 internal class ChatNoticeStore(private val preferences: SharedPreferences) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_chat_notices",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV, EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM))
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_chat_notices"))
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
     fun enabled() = synchronized(lock) { preferences.getBoolean("enabled", false) }
     fun setEnabled(value: Boolean) = synchronized(lock) { commit(preferences.edit().putBoolean("enabled", value)) }

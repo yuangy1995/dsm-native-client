@@ -7517,3 +7517,13 @@
 
 "photos.selection.add" = "Add to Selection";
 "photos.selection.remove" = "Remove from Selection";
+
+"mobile.files.preview.text.edit" = "Edit";
+"mobile.files.preview.text.save" = "Save";
+"mobile.files.preview.text.cancel" = "Cancel";
+"mobile.files.preview.text.saving" = "Saving changes…";
+"mobile.files.preview.text.saved" = "Text saved.";
+"mobile.files.preview.text.too-large-save" = "Text exceeds the editable size limit. Shorten it before saving.";
+"mobile.files.preview.text.save-unverified" = "Changes may have reached the NAS, but matching content could not be confirmed. Refresh the file to check before retrying.";
+"mobile.files.preview.text.save-failed" = "Could not save text. Check your connection and write permissions, then try again.";
+"mobile.files.preview.text.editor-label" = "Text editor";

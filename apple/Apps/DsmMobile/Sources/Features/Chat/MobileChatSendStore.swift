@@ -34,7 +34,6 @@ final class MobileChatSendStore {
         var failure: Failure?
         var hasUnfinished: Bool { phase == .prepared || phase == .submitted }
     }
-    private struct Envelope: Codable { let version: Int; let entries: [Entry] }
     let root: URL
     private(set) var entries: [Entry] = []
     private(set) var failed = false
@@ -50,7 +49,7 @@ final class MobileChatSendStore {
             }
             let url = self.root.appendingPathComponent("message-sends-v1.json")
             if FileManager.default.fileExists(atPath: url.path) {
-                let value = try JSONDecoder().decode(Envelope.self, from: Data(contentsOf: url))
+                let value = try JSONDecoder().decode(MobileProtectedEnvelopeStore.Envelope<Entry>.self, from: Data(contentsOf: url))
                 guard value.version == 1 else { throw MobileTransferRecoveryStore.StoreError.invalidRecord }
                 try validate(value.entries); entries = value.entries
                 entries.filter { $0.phase == .complete }.forEach { cleanFiles($0.id) }
@@ -160,16 +159,14 @@ final class MobileChatSendStore {
         guard !failed else { throw invalid() }
         try validate(values)
         do {
-            try MobileTransferRecoveryStore.prepareDirectory(root)
-            try JSONEncoder().encode(Envelope(version: 1, entries: values)).write(
-                to: root.appendingPathComponent("message-sends-v1.json"), options: [.atomic, .completeFileProtection])
+            try MobileProtectedEnvelopeStore.save(values, to: root, fileName: "message-sends-v1.json", version: 1)
             entries = values
         } catch { failed = true; throw error }
     }
     private func validate(_ values: [Entry]) throws {
         func hasID(_ value: String) -> Bool { !value.isEmpty && value == value.trimmingCharacters(in: .whitespacesAndNewlines) }
         func isDigest(_ value: String) -> Bool {
-            value.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+            MobileProtectedEnvelopeStore.isSHA256Hex(value)
         }
         var identities: Set<UUID> = [], unfinished: Set<String> = []
         for entry in values {

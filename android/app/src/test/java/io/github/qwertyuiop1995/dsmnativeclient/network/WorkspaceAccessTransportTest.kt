@@ -123,17 +123,24 @@ class WorkspaceAccessTransportTest {
     }
 
     @Test fun `通用会话与能力错误严格按已记录的上下文分类`() {
-        for (code in listOf(106, 107, 119)) {
+        for (code in listOf(106, 107, 119, 150)) {
             assertTrue(isExpiredWorkspaceSession(dsmApiFailure(code)))
             assertTrue(dsmApiFailure(code).isAuthenticationFailure)
         }
-        for (code in listOf(102, 103, 104, 105, 400, 401, 402, 403, 404, 406, 407)) {
+        for (code in listOf(102, 103, 104, 105, 109, 110, 111, 117, 118, 400, 401, 402, 403, 404, 406, 407)) {
             assertFalse(isExpiredWorkspaceSession(dsmApiFailure(code)))
             assertFalse(dsmApiFailure(code).isAuthenticationFailure)
         }
+        assertEquals(DsmErrorKind.FEATURE_UNSUPPORTED, dsmApiFailure(103).kind)
         assertEquals(DsmErrorKind.FEATURE_UNSUPPORTED, dsmApiFailure(104).kind)
+        for (code in listOf(109, 110, 111, 117, 118)) {
+            assertEquals(DsmErrorKind.RATE_LIMITED, dsmApiFailure(code).kind)
+        }
         assertEquals(DsmErrorKind.OTP_REQUIRED, dsmApiFailure(403, authenticationRequest = true).kind)
         assertEquals(DsmErrorKind.AUTHENTICATION_FAILED, dsmApiFailure(400, authenticationRequest = true).kind)
+        assertEquals(DsmErrorKind.AUTHENTICATION_FAILED, dsmApiFailure(404, authenticationRequest = true, otpSubmitted = false).kind)
+        assertEquals(DsmErrorKind.OTP_INVALID, dsmApiFailure(404, authenticationRequest = true, otpSubmitted = true).kind)
+        assertEquals(DsmErrorKind.PERMISSION_DENIED, dsmApiFailure(407, authenticationRequest = true).kind)
     }
 
     @Test fun `未读取权限不能发出文件业务请求`() = runBlocking {

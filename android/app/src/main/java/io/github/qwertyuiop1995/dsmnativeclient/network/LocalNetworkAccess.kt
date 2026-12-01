@@ -40,6 +40,7 @@ internal class LocalNetworkAccess(context: Context) {
 
     fun httpClient(): OkHttpClient = LocalNetworkGuard(::granted, ::requiresPermission,
         localNameNeedsPermission = ::usesLocalNetwork).applyTo(OkHttpClient.Builder())
+        .applyCertificateTrust(DsmCertificateTrustStore(app))
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
 }
 

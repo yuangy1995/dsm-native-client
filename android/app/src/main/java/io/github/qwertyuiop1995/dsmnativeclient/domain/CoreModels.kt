@@ -124,6 +124,16 @@ enum class DsmErrorKind {
     PREVIEW_TOO_LARGE,
 }
 
+data class DsmCertificateReview(
+    val host: String,
+    val subjectSummary: String,
+    val sha256Fingerprint: String,
+    val isChanged: Boolean = false,
+) {
+    val formattedFingerprint: String
+        get() = sha256Fingerprint.chunked(2).joinToString(":")
+}
+
 data class DsmFailure(
     val code: Int?,
     override val message: String,
@@ -131,6 +141,7 @@ data class DsmFailure(
     val isAuthenticationFailure: Boolean = false,
     val kind: DsmErrorKind = DsmErrorKind.UNKNOWN,
     val isExplicitApiRejection: Boolean = false,
+    val certificateReview: DsmCertificateReview? = null,
 ) : RuntimeException(message)
 
 enum class Module {

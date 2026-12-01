@@ -2628,58 +2628,6 @@ final class WorkspacePresentationTests: XCTestCase {
         XCTAssertEqual(model.selectedSpace, .shared); XCTAssertFalse(model.collections.contains { $0.id == person.id })
     }
 
-    func test未完成预览恢复中英浅深色四种状态且打开不写入() async throws {
-        let language = AppLanguageStore.shared.selection
-        defer { AppLanguageStore.shared.selection = language }
-        for locale in [AppLanguageSelection.simplifiedChinese, .english] {
-            AppLanguageStore.shared.selection = locale
-            for scheme in [ColorScheme.light, .dark] {
-                for state in ["ready", "empty", "error", "loading"] {
-                    let service = DatePhotoServiceStub()
-                    await service.enableManagement(); await service.configureRequestAccess(spaces: [.personal, .shared], manager: true)
-                    let model = SynologyPhotosModel(repository: service); await model.refresh()
-                    await service.setPreviewRecovery(state == "empty" ? [] : Array(model.items.prefix(2)), in: .personal,
-                        failure: state == "error", delay: state == "loading" ? .seconds(5) : nil)
-                    let host = NSHostingView(rootView: PhotoPreviewRecoveryPanel(model: model, initialSpace: .personal).preferredColorScheme(scheme))
-                    let window = attach(host, size: NSSize(width: 640, height: 540))
-                    try await settle(host)
-                    try snapshot(host, name: "photos-preview-recovery-\(state)-\(locale.rawValue)-\(scheme)")
-                    let writes = await service.managementWriteCount, reads = await service.previewRecoveryReads
-                    XCTAssertEqual(writes, 0); XCTAssertEqual(reads, [.personal])
-                    if state != "loading" {
-                        let picker = try XCTUnwrap(nativeViews(host, of: NSSegmentedControl.self).first)
-                        XCTAssertEqual(picker.segmentCount, 2)
-                        picker.selectedSegment = 1; XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
-                        try await settle(host)
-                        let switchedReads = await service.previewRecoveryReads
-                        XCTAssertEqual(switchedReads, [.personal, .shared])
-                        let afterWrites = await service.managementWriteCount; XCTAssertEqual(afterWrites, 0)
-                    }
-                    window.contentView = nil; window.close()
-                }
-            }
-        }
-    }
-
-    func test恢复预览窗口回车仅继续原所选照片且保持相册位置() async throws {
-        let service = DatePhotoServiceStub(); await service.enableManagement()
-        let model = SynologyPhotosModel(repository: service, deletionReviewDelay: { _ in }); await model.refresh()
-        let targets = Array(model.items.prefix(2)); await service.setPreviewRecovery(targets, in: .personal)
-        let originalItems = model.items
-        let host = NSHostingView(rootView: PhotoPreviewRecoveryPanel(model: model, initialSpace: .personal))
-        let window = attach(host, size: NSSize(width: 640, height: 540))
-        defer { window.contentView = nil; window.close() }
-        try await settle(host); window.makeKeyAndOrderFront(nil)
-        let before = await service.managementWriteCount; XCTAssertEqual(before, 0)
-        let enter = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
-        if !window.performKeyEquivalent(with: enter) { window.sendEvent(enter) }
-        try await settle(host)
-        let commands = await service.managementCommands
-        XCTAssertEqual(commands, [.regeneratePreviews(targets, resuming: true)])
-        XCTAssertEqual(model.items, originalItems); XCTAssertFalse(model.isManaging); XCTAssertNil(model.pendingMutationID)
-    }
-
     func test混合来源编辑表单中英浅深色保留两空间目标且不提前提交() async throws {
         let original = AppLanguageStore.shared.selection
         defer { AppLanguageStore.shared.selection = original }
@@ -6175,51 +6123,6 @@ final class WorkspacePresentationTests: XCTestCase {
         }
     }
 
-    func test照片页双语主题与窄窗口筛选保留选择() async throws {
-        let context = try XCTUnwrap(CGContext(data: nil, width: 160, height: 120, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.setFillColor(CGColor(red: 0.2, green: 0.5, blue: 0.8, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: 160, height: 120))
-        context.setFillColor(CGColor(red: 0.95, green: 0.75, blue: 0.3, alpha: 1))
-        context.fill(CGRect(x: 30, y: 20, width: 100, height: 80))
-        let thumbnail = try XCTUnwrap(NSBitmapImageRep(cgImage: XCTUnwrap(context.makeImage())).representation(using: .png, properties: [:]))
-        let previousLanguage = AppLanguageStore.shared.selection
-        defer { AppLanguageStore.shared.selection = previousLanguage }
-        let cache = FileManager.default.temporaryDirectory.appendingPathComponent("PhotoPresentation-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: cache) }
-        for language in [AppLanguageSelection.simplifiedChinese, .english] {
-            AppLanguageStore.shared.selection = language
-            for scheme in [ColorScheme.light, .dark] {
-                let profileID = UUID()
-                let item = try XCTUnwrap(PhotoLibraryItem(FileItem(profileID: profileID, name: "Sample.jpg", path: "/home/Photos/Sample.jpg", kind: .file, times: FileTimes(modifiedAt: Date(timeIntervalSince1970: 1_788_800_000), createdAt: nil, accessedAt: nil))))
-                let repository = PhotoLibraryRepositoryStub(spaces: [.personal, .shared], pages: [0: PhotoLibraryPage(folderPath: "/home/Photos", items: [item], offset: 0, nextOffset: 1, sourceTotal: 1, hasMore: false)], fixtureThumbnailData: thumbnail)
-                let model = PhotoLibraryModel(repository: repository, profileID: profileID, cacheStore: PhotoLibraryCacheStore(baseURL: cache), thumbnailDiskCacheStore: PhotoThumbnailDiskCacheStore(baseURL: cache.appendingPathComponent("thumbnails")))
-                await model.loadIfNeeded()
-                let thumbnailResult = await model.thumbnailData(for: item)
-                let loadedThumbnail = try XCTUnwrap(thumbnailResult)
-                XCTAssertNotNil(NSImage(data: loadedThumbnail))
-                model.selection = [item.id]
-                let host = NSHostingView(rootView: PhotoLibraryView(model: model, onPreview: { _ in XCTFail("不能自动预览") }, onDownload: { _ in XCTFail("不能自动下载") }, onDelete: { _ in XCTFail("不能自动删除") }, onRestore: { _ in XCTFail("不能自动恢复") }, onMove: { _, _ in XCTFail("不能自动移动") }, onBrowseModeChange: { model.browseMode = $0 })
-                    .environment(MacAppearanceStore())
-                    .environment(AppLanguageStore.shared)
-                    .environment(\.locale, AppLanguageStore.shared.locale)
-                    .background(MacAppearancePalette(scheme: scheme, increasedContrast: false).content)
-                    .preferredColorScheme(scheme))
-                let window = attach(host, size: NSSize(width: 720, height: 640))
-                defer { model.setModuleEnabled(false); window.contentView = nil; window.close() }
-                for state in ["timeline", "filtered", "albums"] {
-                    model.searchText = state == "filtered" ? "no-match" : ""
-                    model.browseMode = state == "albums" ? .albums : .timeline
-                    try await settle(host)
-                    try snapshot(host, name: "photo-library-\(language.rawValue)-\(scheme == .dark ? "dark" : "light")-\(state)")
-                    XCTAssertEqual(host.bounds.width, 720, accuracy: 1)
-                    XCTAssertEqual(model.selection, [item.id])
-                    if state == "filtered" { XCTAssertTrue(model.displayedItems.isEmpty) }
-                }
-            }
-        }
-    }
-
     func test消息新增操作面板双语主题不自动发送或录音() async throws {
         let previousLanguage = AppLanguageStore.shared.selection
         let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
@@ -7243,8 +7146,6 @@ final class WorkspacePresentationTests: XCTestCase {
             AppLanguageStore.shared.selection = language
             for scheme in [ColorScheme.light, .dark] {
                 let samples: [(String, AnyView)] = [
-                    ("photo-destination-empty", AnyView(PhotoFolderDestinationPicker(repository: PhotoLibraryRepositoryStub(spaces: [.personal], pages: [0: PhotoLibraryPage(folderPath: "/home/Photos", items: [], offset: 0, nextOffset: 0, sourceTotal: 0, hasMore: false)]), profileID: nil, sourcePath: "/home/Photos/Synthetic.jpg", onSelect: { _ in XCTFail("不能自动选择移动位置") }, onCancel: { XCTFail("不能自动取消") }))),
-                    ("photo-destination-error", AnyView(PhotoFolderDestinationPicker(repository: PhotoLibraryRepositoryStub(spaces: [.personal], pages: [:]), profileID: nil, sourcePath: "/home/Photos/Synthetic.jpg", onSelect: { _ in XCTFail("不能自动选择移动位置") }, onCancel: { XCTFail("不能自动取消") }))),
                     ("mapping-create", AnyView(DesktopDriveMappingCreatorSheet(manager: mappingManager, profileName: "Synthetic NAS", currentPath: "/synthetic"))),
                     ("cache-cleanup", AnyView(SelectiveCacheCleanupSheet(storage: AppStorageSnapshot(previewCache: 200_000, photoCache: 800_000, systemCache: 100_000, protectedData: 20_000), onClean: { _ in XCTFail("不能自动清理缓存"); return false }))),
                     ("certificate-new", AnyView(CertificateReviewView(prompt: CertificatePrompt(error: .untrusted(DsmCertificateReview(host: "example.invalid", subjectSummary: "Synthetic certificate", sha256Fingerprint: String(repeating: "A", count: 64), canBePinned: true)), previousFingerprint: nil), onCancel: { XCTFail("不能自动取消核对") }, onTrust: { XCTFail("不能自动信任证书") }))),

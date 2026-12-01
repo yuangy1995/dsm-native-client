@@ -36,7 +36,13 @@ internal class WorkspaceConnectionService(
         val discovered = discover(profile, status)
         currentCoroutineContext().ensureActive()
         status(ConnectionStatus.AUTHENTICATING)
-        val session = api.login(discovered.profile, password, otp.ifBlank { null }, deviceId = previousSession?.deviceId)
+        val session = api.login(
+            discovered.profile,
+            password,
+            otp.ifBlank { null },
+            deviceId = previousSession?.deviceId,
+            capability = discovered.capabilities["SYNO.API.Auth"],
+        )
         val repo = DsmRepository(discovered.profile, session, api, discovered.capabilities)
         repo.refreshAccess()
         currentCoroutineContext().ensureActive()

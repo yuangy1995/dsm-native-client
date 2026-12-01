@@ -10,9 +10,7 @@ import io.github.qwertyuiop1995.dsmnativeclient.data.PersistedDownload
 import io.github.qwertyuiop1995.dsmnativeclient.data.TransferStore
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmErrorKind
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmFailure
-import io.github.qwertyuiop1995.dsmnativeclient.domain.FileItem
 import io.github.qwertyuiop1995.dsmnativeclient.domain.TransferState
-import java.io.IOException
 import io.github.qwertyuiop1995.dsmnativeclient.data.isArchiveDownload
 import kotlinx.coroutines.CancellationException
 
@@ -64,12 +62,17 @@ class FileDownloadWorker(
         return try {
             val repo = repository(initial)
             var lastPublishedAt = 0L
+            var lastActiveCheckAt = 0L
             val written = executeFileDownload(applicationContext, repo, initial, transfers,
                 requireExactResume = inputData.getBoolean(KEY_REQUIRE_EXACT_RESUME, false),
                 requireActive = {
-                    val current = transfers.download(taskId)
-                    if (current?.ownsDownloadExecution(executionId) != true || current.state != TransferState.RUNNING)
-                        throw CancellationException("Download execution changed")
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - lastActiveCheckAt >= 250L) {
+                        lastActiveCheckAt = now
+                        val current = transfers.download(taskId)
+                        if (current?.ownsDownloadExecution(executionId) != true || current.state != TransferState.RUNNING)
+                            throw CancellationException("Download execution changed")
+                    }
                 },
                 onReset = { transfers.update(taskId) { current ->
                     if (current.ownsDownloadExecution(executionId)) current.copy(completedBytes = 0, totalBytes = current.expectedBytes) else current

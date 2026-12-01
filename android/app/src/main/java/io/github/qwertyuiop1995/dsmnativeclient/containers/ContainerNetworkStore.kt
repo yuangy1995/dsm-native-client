@@ -1,9 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.containers
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.data.container.*
 import io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceOwner
 import kotlinx.serialization.Serializable
@@ -22,9 +21,7 @@ import kotlinx.serialization.json.Json
 
 /** 网络名称及地址只留在界面内存；恢复文件只有身份/配置摘要、接受事实和逐项阶段。 */
 internal class ContainerNetworkStore(private val preferences: SharedPreferences) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_container_networks",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV, EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM))
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_container_networks"))
     private val json = Json { encodeDefaults = true }; private var failed = false
     fun records(owner: WorkspaceOwner) = synchronized(lock) { all().filter { it.owner.hasSameIdentity(owner) }.sortedByDescending { it.createdAt } }
     fun begin(record: ContainerNetworkActivity) = synchronized(lock) {

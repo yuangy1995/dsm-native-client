@@ -1,9 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.photos
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.data.SynologyPhotoCodecPromptCodec
 import io.github.qwertyuiop1995.dsmnativeclient.data.SynologyPhotoPreviewRegenerationCodec
 import io.github.qwertyuiop1995.dsmnativeclient.data.SynologyPhotoAutomaticPreviewCodec
@@ -36,10 +35,7 @@ internal data class SynologyPhotoAlbumRecord(
 
 /** 相册独立版本 1 加密存储，不迁移登录、上传和原件编辑记录。 */
 internal class SynologyPhotoAlbumStore(private val preferences: SharedPreferences) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_photos_albums",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM))
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_photos_albums"))
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     fun records(owner: WorkspaceOwner, userId: Long): List<SynologyPhotoAlbumRecord> = synchronized(lock) {

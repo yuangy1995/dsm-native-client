@@ -212,6 +212,14 @@ public final class URLSessionTransport: DsmBinaryHTTPTransport, @unchecked Senda
         )
     }
 
+    deinit {
+        session.invalidateAndCancel()
+    }
+
+    public func invalidate() {
+        session.invalidateAndCancel()
+    }
+
     public func send(_ request: URLRequest) async throws -> DsmHTTPResponse {
         let task = session.dataTask(with: request)
         return try await executeDataTask(

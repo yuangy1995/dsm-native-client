@@ -1,54 +1,34 @@
 package io.github.qwertyuiop1995.dsmnativeclient.ui
 
 import androidx.compose.ui.platform.LocalResources
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.Group
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.PersonAdd
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.AlarmAdd
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Poll
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Close
 import io.github.qwertyuiop1995.dsmnativeclient.ui.components.ClientSheet
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -69,10 +49,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -92,16 +70,11 @@ import android.net.Uri
 import android.widget.MediaController
 import android.widget.VideoView
 import io.github.qwertyuiop1995.dsmnativeclient.AppViewModel
-import io.github.qwertyuiop1995.dsmnativeclient.ChatMutationEntry
 import io.github.qwertyuiop1995.dsmnativeclient.ChatMutationOperation
-import io.github.qwertyuiop1995.dsmnativeclient.chatMutationCanRemoveFailed
 import io.github.qwertyuiop1995.dsmnativeclient.Loadable
 import io.github.qwertyuiop1995.dsmnativeclient.R
 import io.github.qwertyuiop1995.dsmnativeclient.WorkspaceState
-import io.github.qwertyuiop1995.dsmnativeclient.domain.ChatMessage
-import io.github.qwertyuiop1995.dsmnativeclient.domain.ChatDeliveryState
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ChatAttachment
-import io.github.qwertyuiop1995.dsmnativeclient.domain.ConversationKind
 import io.github.qwertyuiop1995.dsmnativeclient.localization.localize
 import java.text.DateFormat
 import java.util.Date
@@ -710,9 +683,14 @@ internal fun ChatAttachment.isPreviewableAudio(): Boolean =
 internal fun ChatAttachmentPreviewDialog(state: WorkspaceState, model: AppViewModel) {
     val name = state.chatAttachmentPreviewName ?: return
     val bytes = state.chatAttachmentPreviewBytes
-    val bitmap = remember(bytes) {
-        bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+    val bitmap by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(initialValue = null, key1 = bytes) {
+        value = bytes?.let { data ->
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                decodeSampledByteArrayBitmap(data, maximumDimension = 2048)
+            }
+        }
     }
+    val imageBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
     ChatFormSheet(
         onDismissRequest = model::closeChatAttachmentPreview,
         title = name,
@@ -743,8 +721,8 @@ internal fun ChatAttachmentPreviewDialog(state: WorkspaceState, model: AppViewMo
                     if (state.chatAttachmentPreviewIsAudio) Box(Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 280.dp)) {
                         MediaPreview(state.chatAttachmentPreviewVideoFile, null, name, audio = true)
                     } else ChatVideoAttachmentPlayer(state.chatAttachmentPreviewVideoFile, name)
-                bitmap != null -> Image(
-                    bitmap = bitmap.asImageBitmap(),
+                imageBitmap != null -> Image(
+                    bitmap = imageBitmap,
                     contentDescription = name,
                     modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp),
                 )
@@ -756,6 +734,22 @@ internal fun ChatAttachmentPreviewDialog(state: WorkspaceState, model: AppViewMo
                 Text(stringResource(R.string.close))
             }
         },
+    )
+}
+
+private fun decodeSampledByteArrayBitmap(bytes: ByteArray, maximumDimension: Int): android.graphics.Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sampleSize = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > maximumDimension) {
+        sampleSize *= 2
+    }
+    return BitmapFactory.decodeByteArray(
+        bytes,
+        0,
+        bytes.size,
+        BitmapFactory.Options().apply { inSampleSize = sampleSize },
     )
 }
 

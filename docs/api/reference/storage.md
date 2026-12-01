@@ -10,9 +10,7 @@
 | SMART 当前状态 | `SYNO.Core.Storage.Disk.get_smart_test_log` v1 | `device` 必须来自当前存储列表，不能拿 UI 的磁盘 ID 替代 |
 | SMART 历史 | `Core.Storage.Disk.disk_test_log_get` v1 | `device/offset/limit/sort_by/sort_direction/type`；保持检测类型和实际结果 |
 | 启动 / 停止 SMART | `Core.Storage.Disk.do_smart_test` v1 | `device`、`type=quick/extend/stop`；确认目标/可检测能力/占用，再单次发送并读取最终状态 |
-| 外接存储 | `Core.ExternalDevice.Storage.USB/eSATA` v1 的已接读取 | 分别保留可用性；当前不提供弹出写操作；[外接存储记录](../discovery/endpoints/dsm-hardware-and-power.md#dsm-external-storage) |
-| 电源计划 | `Core.Hardware.PowerSchedule.load/save` v1 | `savePowerScheduleResult` 使用原快照、计划规则及最终回读；未知时间/启用状态不补值；[记录](../discovery/endpoints/dsm-hardware-and-power.md#dsm-power-schedule) |
-| 内存压缩 | `Core.Hardware.ZRAM.get/set` v1 | `saveZRAMResult` 核对原快照及 `enable_zram`，保存后回读；[记录](../discovery/endpoints/dsm-hardware-and-power.md#dsm-zram) |
+| 外接存储 | `Core.ExternalDevice.Storage.USB/eSATA` v1 的已接读取 | 分别保留可用性；当前不提供弹出写操作；[外接存储记录](../discovery/endpoints/dsm-hardware-and-power.md#dsm-external-storage)（电源计划与内存压缩见[系统管理](system-management.md)） |
 
 写入实现见[HardwareEditing](../../../apple/Packages/DsmNetwork/Sources/DsmNasAdministrationRepository+HardwareEditing.swift)；平台状态见[平台矩阵](../../progress/PLATFORM_MATRIX.md)。
 

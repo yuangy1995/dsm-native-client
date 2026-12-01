@@ -1,9 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.virtualmachines
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.data.virtualmachines.*
 import io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceOwner
 import kotlinx.serialization.Serializable
@@ -22,9 +21,7 @@ import kotlinx.serialization.json.Json
 
 /** 独立加密摘要，不保存虚拟机名称、原始 ID、主机或日志正文。写前落盘失败不得发送。 */
 internal class VmmControlStore(private val preferences: SharedPreferences) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_vmm_controls",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV, EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM))
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_vmm_controls"))
     private val json = Json { encodeDefaults = true }; private var failed = false
     fun records(owner: WorkspaceOwner) = synchronized(lock) { all().filter { it.owner.hasSameIdentity(owner) }.sortedByDescending { it.createdAt } }
     fun begin(record: VmmControlActivity) = synchronized(lock) {

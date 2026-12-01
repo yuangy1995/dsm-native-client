@@ -13,9 +13,14 @@ extension MobileDownloadsModel {
         return controlRecovery.protects(id, context: context)
     }
     func canStartDownloadControl(_ task: DownloadStationTask) -> Bool {
-        downloadTask(id: task.id) != nil && !isControllingDownloadTask && !isDeletingDownloadTask && !controlProtects(task.id)
+        #if DEBUG
+        let hasControlOverride = downloadStationControlOverride != nil
+        #else
+        let hasControlOverride = false
+        #endif
+        return downloadTask(id: task.id) != nil && !isControllingDownloadTask && !isDeletingDownloadTask && !controlProtects(task.id)
             && !isEditingDownloadTask && !editProtects(task.id) && !removalProtects(task.id)
-            && activeProfile != nil && (serviceRepository != nil || downloadStationControlOverride != nil)
+            && activeProfile != nil && (serviceRepository != nil || hasControlOverride)
     }
 
     @discardableResult
@@ -38,14 +43,19 @@ extension MobileDownloadsModel {
     }
 
     func runDownloadControlBatch(_ id: UUID, continuePlanned: Bool, originals: [String: DownloadStationTask] = [:]) {
+        #if DEBUG
+        let writeOverride = downloadStationControlOverride
+        let readOverride = downloadControlReadOverride
+        #else
+        let writeOverride: (@Sendable (DownloadTaskControlRequest) async throws -> DownloadTaskControlOutcome)? = nil
+        let readOverride: (@Sendable (String) async throws -> DownloadStationTask?)? = nil
+        #endif
         guard !isControllingDownloadTask, !isDeletingDownloadTask, let context = controlContext,
               !isEditingDownloadTask,
               let entry = controlRecovery.entry(id, context: context), entry.hasUnfinished,
-              serviceRepository != nil || downloadStationControlOverride != nil || downloadControlReadOverride != nil,
+              serviceRepository != nil || writeOverride != nil || readOverride != nil,
               controlRecovery.begin(id, context: context) else { return }
         let repository = serviceRepository
-        let writeOverride = downloadStationControlOverride
-        let readOverride = downloadControlReadOverride
         // 已提交项优先只读，完成查询不能顺带发送剩余项目。
         let allowsNew = continuePlanned && !entry.hasSubmitted
         controlBatchID = id; controlCancelRequestedID = nil; controlErrorKey = nil

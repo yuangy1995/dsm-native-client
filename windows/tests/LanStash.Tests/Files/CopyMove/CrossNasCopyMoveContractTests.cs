@@ -1,4 +1,6 @@
+using System.Net.Http;
 using LanStash.Domain;
+using LanStash.Infrastructure;
 
 namespace LanStash.Tests.Files.CopyMove;
 
@@ -145,12 +147,44 @@ public sealed class CrossNasCopyMoveContractTests
         Assert.Contains("internal bool CrossNasSourceDeletionEnabled { get; set; }", source);
         Assert.Contains("file.cross-nas.source-no-capability", source);
         Assert.Contains("CrossNasCopyButton.Visibility", view);
-        Assert.Contains("CrossNasMoveButton.Visibility = Visibility.Collapsed", view);
+        Assert.Contains("var canCrossNasMove = canCrossNasCopy && _copyMoveRepository?.CrossNasAvailability.CanCrossMove == true;", view);
+        Assert.Contains("CrossNasMoveButton.Visibility = canCrossNasMove", view);
+        Assert.Contains("DsmRepository.CreateProduction(", shell);
         Assert.Contains("LoadSavedSessionForCrossNasAsync", shell);
         Assert.Contains("CreateCrossNasConnectionAsync", shell);
         Assert.Contains("new LeasedFileCopyMoveFolderSource", shell);
         Assert.Contains("CrossNasTargetUnavailableMessage", crossNasPage);
         Assert.Contains("CrossNasFailureMessage", crossNasPage);
+    }
+
+    [Fact]
+    public void ProductionRepositoryEnablesConfirmedWriteGatesAlignedWithMacOS()
+    {
+        var profile = new NasProfile(Guid.NewGuid(), "Synthetic", "nas.example.invalid", 5001, "user");
+        var session = new DsmSession(profile.Id, "synthetic-sid", "synthetic-token", null);
+        using var http = new HttpClient();
+        var repository = DsmRepository.CreateProduction(
+            profile,
+            session,
+            new DsmApiClient(http),
+            new Dictionary<string, ApiCapability>());
+
+        Assert.True(repository.CrossNasSourceDeletionEnabled);
+        Assert.True(repository.OfficeAutomaticUploadEnabled);
+        Assert.True(repository.CanFinishIncomplete);
+        Assert.True(repository.AllowsPowerScheduleChanges);
+        Assert.True(repository.AllowsPackageInstallation);
+        Assert.True(repository.AllowsPackageAutomaticUpdates);
+        Assert.True(repository.AllowsPackageSourceTrust);
+        Assert.True(repository.AllowsPackageRemoval);
+
+        var photos = repository.SynologyPhotos;
+        Assert.True(photos.CanDeleteOriginals);
+        Assert.Equal(new SynologyPhotoFileSafety(true, true, true), photos.FileSafety);
+        Assert.Equal(new SynologyPhotoAlbumSafety(true, true, true), photos.AlbumSafety);
+        Assert.Equal(new SynologyPhotoSharingSafety(true, true, true, true), photos.SharingSafety);
+        Assert.Equal(new SynologyPhotoRecognitionSafety(true, true, true, true), photos.RecognitionSafety);
+        Assert.Equal(new SynologyPhotoSettingsSafety(true, true, true, true), photos.SettingsSafety);
     }
 
     [Fact]

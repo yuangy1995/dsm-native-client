@@ -105,7 +105,7 @@ public sealed partial class CloudDriveSettingsPage : Page
         try
         {
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || !IsCurrent) return;
-            DesktopCloudDriveCapabilityGate.EnableForCurrentProcess();
+            await _app.EnableDesktopDriveRegistrationAsync();
             UpdateValidationState();
         }
         finally { _confirmation = null; }
