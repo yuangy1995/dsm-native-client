@@ -226,14 +226,14 @@ jobs:
 
   apple-mobile:
     name: ${{ matrix.target }}
-    needs: scope
-    if: needs.scope.outputs.run_mobile == 'true' && needs.scope.outputs.mobile_mode == 'full'
+    needs: [scope, apple-macos]
+    if: always() && needs.scope.result == 'success' && (needs.apple-macos.result == 'success' || needs.apple-macos.result == 'skipped') && needs.scope.outputs.run_mobile == 'true' && needs.scope.outputs.mobile_mode == 'full'
     runs-on: macos-26
     # 模块组包含独立启动的 Files 系统用例，完整回归须留出系统初始化时间。
     timeout-minutes: ${{ matrix.suite == 'modules' && 360 || 300 }}
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1
       matrix:
         include:
           - target: iPhone-workspace
@@ -459,8 +459,8 @@ jobs:
 
   apple-mobile-fast:
     name: ${{ matrix.family }}-fast
-    needs: scope
-    if: needs.scope.outputs.run_mobile == 'true' && needs.scope.outputs.mobile_mode == 'fast'
+    needs: [scope, apple-macos]
+    if: always() && needs.scope.result == 'success' && (needs.apple-macos.result == 'success' || needs.apple-macos.result == 'skipped') && needs.scope.outputs.run_mobile == 'true' && needs.scope.outputs.mobile_mode == 'fast'
     runs-on: macos-26
     timeout-minutes: 90
     strategy:
