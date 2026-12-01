@@ -1,38 +1,47 @@
 # 存储、硬盘检测与客户端挂载
 
-主实现：[存储读取扩展](../../../apple/Packages/DsmNetwork/Sources/DsmNasAdministrationRepository+Storage.swift)、[硬件/检测 Repository](../../../apple/Packages/DsmNetwork/Sources/DsmNasAdministrationRepository.swift)；领域：[NasAdministration](../../../apple/Packages/DsmCore/Sources/NasAdministration.swift)。
+分类：存储总览、SMART 检测与外接存储接口均为 Synology 内部 API（经真实 DSM 7.2.1 核验 `path = entry.cgi`、`requestFormat = JSON`）。先遵循[通用标准](common.md)。
 
-## NAS 存储接口
+主实现：[DsmNasAdministrationRepository+Storage.swift](../../../apple/Packages/DsmNetwork/Sources/DsmNasAdministrationRepository+Storage.swift)、[DsmNasAdministrationRepository.swift](../../../apple/Packages/DsmNetwork/Sources/DsmNasAdministrationRepository.swift)、[DsmNasAdministrationRepository+HardwareEditing.swift](../../../apple/Packages/DsmNetwork/Sources/DsmNasAdministrationRepository+HardwareEditing.swift)；领域模型：[NasAdministration.swift](../../../apple/Packages/DsmCore/Sources/NasAdministration.swift)。
 
-| 功能 | API / 方法与版本 | 输入 / 输出及限制 |
-| --- | --- | --- |
-| 存储总览 | `SYNO.Storage.CGI.Storage.load_info` v1 | 无业务参数；存储池/卷/硬盘映射为 `NasStorageSnapshot`，磁盘 `id/device` 必须非空且唯一 |
-| SMART 当前状态 | `SYNO.Core.Storage.Disk.get_smart_test_log` v1 | `device` 必须来自当前存储列表，不能拿 UI 的磁盘 ID 替代 |
-| SMART 历史 | `Core.Storage.Disk.disk_test_log_get` v1 | `device/offset/limit/sort_by/sort_direction/type`；保持检测类型和实际结果 |
-| 启动 / 停止 SMART | `Core.Storage.Disk.do_smart_test` v1 | `device`、`type=quick/extend/stop`；确认目标/可检测能力/占用，再单次发送并读取最终状态 |
-| 外接存储 | `Core.ExternalDevice.Storage.USB/eSATA` v1 的已接读取 | 分别保留可用性；当前不提供弹出写操作；[外接存储记录](../discovery/endpoints/dsm-hardware-and-power.md#dsm-external-storage)（电源计划与内存压缩见[系统管理](system-management.md)） |
+## 1. 存储与外接设备 API 能力清单（DSM 7.2.1 实测核验）
 
-写入实现见[HardwareEditing](../../../apple/Packages/DsmNetwork/Sources/DsmNasAdministrationRepository+HardwareEditing.swift)；平台状态见[平台矩阵](../../progress/PLATFORM_MATRIX.md)。
+| API 名称 | 实测版本 | macOS 固定版本 | 实测路径 / 参数格式 | 分类 / 证据等级 |
+| --- | --- | --- | --- | --- |
+| `SYNO.Storage.CGI.Storage` | `1...1` | `1` | `entry.cgi` / `JSON` | 内部 / `read-verified` |
+| `SYNO.Storage.CGI.Smart` | `1...1` | `1`（仅能力探测，Smart 检测主流程走 `Core.Storage.Disk`） | `entry.cgi` / `JSON` | 内部 / `static` |
+| `SYNO.Core.Storage.Disk` | `1...1` | `1` | `entry.cgi` / `JSON` | 内部 / `read-verified`（读） / `static`（写） |
+| `SYNO.Core.Storage.Volume` | `1...1` | `1`（仅能力探测，`StorageManager` 仅提供 `conf_get`/`get_space_usage`，无 `list`） | `entry.cgi` / `JSON` | 内部 / `static` |
+| `SYNO.Core.ExternalDevice.Storage.USB` | `1...1` | `1` | `entry.cgi` / `JSON` | 内部 / `read-verified` |
+| `SYNO.Core.ExternalDevice.Storage.eSATA` | `1...1` | `1` | `entry.cgi` / `JSON` | 内部 / `read-verified` |
 
-SMART 详细响应容器、状态别名与占用规则见[硬盘检测记录](../discovery/endpoints/dsm-hardware-and-power.md#dsm-smart-test)，精确写入字段见[参数目录](requests.md#storage)。权限、读取错误、设备换盘和不支持检测均不能解释为“未运行，可启动”。
+## 2. 只读接口规范
 
+| 领域操作 | API / Method / Version | 请求参数 | 返回值核心 JSON 结构与容错规则 |
+| --- | --- | --- | --- |
+| 存储总览（卷/存储池/硬盘） | `Storage.CGI.Storage` / `load_info` / `1` | 无业务参数 | `{ storagePools: [...], volumes: [...], disks: [{ id, device, name, model, vendor, size_total, temp, status, smart_status, ... }], detected_pools: [], missing_pools: [], env: {...}, overview_data: {...}, ports: [...] }`；磁盘 `id` 与 `device` 必须非空且唯一 |
+| SMART 当前状态 | `Core.Storage.Disk` / `get_smart_test_log` / `1` | `device: string`（必须取自当前存储列表的原始 `device`，不可用 UI 磁盘 `id` 替代） | `{ latest_test_time: int, testInfo: [{ device, quickTime, extendTime, remain, latest_test_result, latest_test_type, ihm_testing: bool, perf_testing: bool }] }` |
+| SMART 检测历史 | `Core.Storage.Disk` / `disk_test_log_get` / `1` | `device: string`, `offset: int`, `limit: int`, `sort_by`, `sort_direction`, `type` | `{ total: int, testLog: [{ type, test_type, result, test_code, time }] }`，保留检测类型与实际结果 |
+| 外接 USB 存储列表 | `Core.ExternalDevice.Storage.USB` / `list` / `1` | 无（或标准附加参数） | `{ devices: [...] }`；只读展示，当前不开放弹出写操作；见[外接存储记录](../discovery/endpoints/dsm-hardware-and-power.md#dsm-external-storage) |
+| 外接 eSATA 存储列表 | `Core.ExternalDevice.Storage.eSATA` / `list` / `1` | 无（或标准附加参数） | `{ devices: [...] }`（无设备时为空数组 `[]`），与 USB 独立保留可用性 |
 
-## 文件空间分析
+## 3. 写操作接口规范
 
-客户端的空间分析复用公开 File Station List/Search/MD5，不是一个已固化的 Storage Analyzer API。保持当前账号可见范围，排除明确不在分析范围的回收站、远程挂载及系统数据；先按大小筛选重复候选，再核对内容。取消只停止自己的任务。
+| 领域操作 | API / Method / Version | 请求参数 | 返回值与安全/回读约束 |
+| --- | --- | --- | --- |
+| 启动 / 停止 SMART 检测 | `Core.Storage.Disk` / `do_smart_test` / `1` | `device: string`, `type: "quick"\|"extend"\|"stop"` | 写前核对磁盘身份、支持检测能力与当前未占用状态；权限/读取错误/换盘/不支持均不得解释为“空闲可启动”；单次发送，未知时只读查询 `get_smart_test_log`，禁止重复启动。详见[硬盘检测记录](../discovery/endpoints/dsm-hardware-and-power.md#dsm-smart-test)与[存储参数快照](requests.md#storage) |
 
-文件逻辑大小不等于文件系统实际占用，也不等于可释放空间。Storage Analyzer 套件历史报告、报告配置和计划尚无本项目固化的完整契约，不得根据页面名称猜方法；范围见[已知限制](../../progress/KNOWN_LIMITATIONS.md)。
+## 4. 客户端编排能力与边界（非独立 NAS API）
 
-## Finder / Explorer 挂载属于客户端集成
+### 4.1 文件空间分析
 
-macOS File Provider 与 Windows Cloud Files 复用[文件 API](files.md)，没有新增“挂载成本地磁盘”的 NAS Web API。平台系统注册、按需取回、缓存、工作集、写回与恢复日志是客户端职责，不能从 NAS `Mount` 接口推导出来。
+空间分析复用公开 File Station 的 `List` / `Search` / `MD5`，并非固化的 Storage Analyzer API：
+- 仅统计当前账号可见范围，排除回收站、远程挂载及系统目录；先按大小筛选重复候选再校验内容。
+- 逻辑文件大小不等于文件系统实际占用或可释放空间。Storage Analyzer 套件报告/配置尚无固化契约，禁止猜测方法。
 
-- NAS `FileStation.Mount`：把另一台服务器的远程文件夹接入 NAS。
-- 客户端系统挂载：在 Finder/Explorer 中显示当前 NAS 文件，按需下载或保存。
-- 本机预览缓存/Office 编辑副本：独立生命周期，不是上述任何一种远程挂载。
+### 4.2 Finder / Explorer 本地磁盘挂载
 
-领域参考：[DesktopCloudDrive](../../../apple/Packages/DsmCore/Sources/DesktopCloudDrive.swift)、[写回语义](../../../apple/Packages/DsmCore/Sources/DesktopDriveWriteback.swift)。系统行为和恢复约束只维护于[平台集成](../../development/PLATFORM_INTEGRATION.md)与[发布验收](../../compatibility/DESKTOP_CLOUD_DRIVE_RELEASE_ACCEPTANCE_ZH.md)，不得把临时签名包当成已验证 File Provider。
-
-## 验收
-
-先验证只读存储和原始设备身份，再在用户明确授权的专用磁盘/目标上验证检测。写入未知时只查询原检测，不能重复启动；热点拔插、真实硬盘健康、休眠/唤醒和正式系统挂载需真实设备。合成测试与版本化 NAS 证据分别记录于[测试目录](../../../apple/Packages/DsmNetwork/Tests/)及[兼容索引](../../../contracts/private-api/compatibility.json)。
+macOS File Provider 与 Windows Cloud Files 复用[文件 API](files.md)，不存在专用的“本地磁盘挂载”NAS Web API：
+- **NAS `FileStation.Mount`**：把另一台服务器/ISO 挂载进 NAS 内部目录。
+- **客户端系统挂载**：在 Finder / Explorer 中按需展示并写回当前 NAS 文件，系统注册、工作集缓存与写回恢复日志由客户端实现。
+- 领域模型与验收边界见：[DesktopCloudDrive.swift](../../../apple/Packages/DsmCore/Sources/DesktopCloudDrive.swift)、[DesktopDriveWriteback.swift](../../../apple/Packages/DsmCore/Sources/DesktopDriveWriteback.swift)、[平台集成](../../development/PLATFORM_INTEGRATION.md)、[发布验收](../../compatibility/DESKTOP_CLOUD_DRIVE_RELEASE_ACCEPTANCE_ZH.md)。

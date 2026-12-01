@@ -1,39 +1,40 @@
-# Container Manager
+# Container Manager（Docker）
 
-分类：`SYNO.Docker.*` 为内部接口，当前 Apple 能力范围为 v1。主实现：[DsmServiceManagementRepository](../../../apple/Packages/DsmNetwork/Sources/DsmServiceManagementRepository.swift)；详细原始字段和版本证据：[容器端点组](../discovery/endpoints/container-manager-internal.md)。
+分类：全部 6 个 `SYNO.Docker.*` API 均为 Synology 内部接口，经真实 DSM 7.2.1 核验 `path = entry.cgi`、`requestFormat = JSON`。
 
-## 接口与输入输出
+主实现：[DsmServiceManagementRepository.swift](../../../apple/Packages/DsmNetwork/Sources/DsmServiceManagementRepository.swift)；领域模型：[ServiceManagement.swift](../../../apple/Packages/DsmCore/Sources/ServiceManagement.swift)、[ContainerImagePull.swift](../../../apple/Packages/DsmCore/Sources/ContainerImagePull.swift)、[ContainerNetworkCreation.swift](../../../apple/Packages/DsmCore/Sources/ContainerNetworkCreation.swift)。先遵循[通用标准](common.md)，合成请求样例见[容器请求快照](requests.md#container-manager)，历史字段证据见[容器端点组](../discovery/endpoints/container-manager-internal.md)。
 
-| 用户结果 | API / 方法 | 关键参数 | 结果与校验 |
+## 1. 全量 6 个 Container Manager API 能力清单（DSM 7.2.1 实测核验）
+
+| API 名称 | 实测版本 | macOS 固定版本 | 实测路径 / 参数格式 | 分类 / 证据等级 |
+| --- | --- | --- | --- | --- |
+| `SYNO.Docker.Container` | `1...1` | `1` | `entry.cgi` / `JSON` | 内部 / `read-verified`（读） / `static`（写） |
+| `SYNO.Docker.Image` | `1...1` | `1` | `entry.cgi` / `JSON` | 内部 / `read-verified`（读） / `static`（写） |
+| `SYNO.Docker.Network` | `1...1` | `1` | `entry.cgi` / `JSON` | 内部 / `read-verified`（读） / `static`（写） |
+| `SYNO.Docker.Project` | `1...1` | `1` | `entry.cgi` / `JSON` | 内部 / `read-verified`（读） / `static`（写） |
+| `SYNO.Docker.Log` | `1...1` | `1` | `entry.cgi` / `JSON` | 内部 / `read-verified`（读） / `static`（写） |
+| `SYNO.Docker.Registry` | `1...2` | **必须固定 `1`**（v2 实测返回 103） | `entry.cgi` / `JSON` | 内部 / `read-verified`（读） / `static`（写） |
+
+## 2. 只读接口规范
+
+| 领域操作 | API / Method / Version | 请求参数 | 返回值核心 JSON 结构与容错规则 |
 | --- | --- | --- | --- |
-| 容器清单 | `Container.list` | `offset=0,limit=-1,type="all"` | 稳定 ID/name 与原始 State；Running/Paused/Restarting 等不能由展示文案推断 |
-| 映像清单 | `Image.list` | `offset=0,limit=-1,show_dsm=false`，布尔不编码为字符串 | ID、仓库、标签分别保留；原始条目数与展开后的标签数不同 |
-| 网络 / 项目 / 事件 | `Network.list`、`Project.list`、`Log` 读取 | 实际能力、分页和排序按对应实现 | 各分区独立可用，关联数缺失不补成零 |
-| 仓库搜索 | `Registry.search v1` | `q:String,offset=0,limit=50,page_size=50` | 固定 v1，v2 实测返回 103；data.data 严格数组，畸形不冒充空结果；当前首批结果 |
-| 仓库标签 | `Registry.tags v1` | `repo:String` | 标签原值；不猜测缺失的 latest |
-| 拉取映像 | `Image.pull_start/pull_status` | 启动 `repository/tag`；查询 `task_id` | `ContainerImagePullProgress`；接受请求不等于映像可用，轮询及清单核对分别执行 |
-| 启动 / 停止 / 重启 | `Container.start/stop/restart` | `name`，先按稳定 ID 核对名称及当前状态 | 操作互斥，身份变化拒绝；回读状态，不把 HTTP 成功当转态完成 |
-| 删除容器 | `Container.delete` | `name,force=false,preserve_profile=false` | 与保留配置的“重置”不同；确认全选目标并检查消失 |
-| 删除映像 | `Image.delete` | `images:[{repository,tags:[…]}]` 或裸标识 `{identity}` | 标签地址与映像 ID 分开，检查包括停止容器在内的占用；未知只回查 |
-| 创建网络 | `Network.create` | `name,enable_ipv6,disable_masquerade`；手动 IPv4 加 `subnet/iprange/gateway`，启用 IPv6 加对应三字段 | 输入模型校验、重名检查和配置回读；结果未知不重复创建 |
-| 删除网络 | `Network.remove` | `networks` 对象数组，精确结构见快照 | 目标及关联容器基线固定，不扩大到其他网络 |
+| 容器列表 / 详情 | `Docker.Container` / `list`, `get` / `1` | `list`: `offset: 0`, `limit: -1`, `type: "all"`, 可选 `details: true`；`get`: `name: string` | `list`→`{ offset: int, limit: int, total: int, containers: [{ Id, Name, Image, ImageID, State, Status, Created, Labels: {...}, ... }] }`；`get`→`{ details: { Config, HostConfig, Mounts, NetworkSettings, State, ... }, profile: { name, image, env_variables, port_bindings, volume_bindings, network, ... } }`；以稳定 `Id` 绑定身份，状态不得从本地化文案反推 |
+| 映像列表 | `Docker.Image` / `list` / `1` | `offset: 0`, `limit: -1`, `show_dsm: false`（布尔值，不可编码为字符串） | `{ offset: int, limit: int, total: int, images: [{ id: string, repository: string, tags: [string], digest: string, remote_digest: string, size: int64, virtual_size: int64, created: int, upgradable: bool, description: string }] }`；原始条目数与展开标签数不同 |
+| 网络列表 | `Docker.Network` / `list` / `1` | 无 | `{ network: [{ id: string, name: string, driver: string, subnet: string, gateway: string, iprange: string, enable_ipv6: bool, containers: [string] }] }` — **注意列表键为单数 `network`** |
+| 项目列表 | `Docker.Project` / `list` / `1` | 无 | 有项目时返回数组/对象集合；**无项目时实测可返回 `data: null`**，客户端须容错为空列表（仅只读展示，不代表已支持 Compose 编辑部署） |
+| 仓库搜索 | `Docker.Registry` / `search` / 固定 `1` | `q: string`, `offset: 0`, `limit: 50`, `page_size: 50` | `{ data: [{ name, description, star_count, is_official, is_automated, is_trusted, registry }], offset, limit, page_size, total }`；`data.data` 严格要求数组，畸形不冒充空结果 |
+| 仓库标签查询 | `Docker.Registry` / `tags` / 固定 `1` | `repo: string` | **直接返回顶层 JSON 数组 `[{ tag: string }]`**；保留原值，不凭空猜测 `latest` |
+| 拉取映像进度 | `Docker.Image` / `pull_status` / `1` | `task_id: string` | 返回下载/解压状态与进度；DSM `1202` 视为明确 Docker 拉取失败终态，详见[2026-10-03 观察记录](../discovery/environments/INDEX.md#2026-10-03-container-image-pull-observation) |
+| 套件事件日志 / 单容器日志 | `Docker.Log` / `list` / `1`（另：`Docker.Container.Log` / `get` / `1`） | **`Docker.Log.list` 必填全套参数**：`action: "load", offset, limit, sort_by: "time", sort_dir: "DESC", loglevel: "", filter_content: "", datefrom: 0, dateto: 0`（漏传返回 `114`/`401`）；`Container.Log.get` 传 `name, from, to, level, keyword, sort_dir, offset, limit` | `Docker.Log.list`→`{ total, offset, limit, info_count, warn_count, error_count, logs: [{ event, level, log_type, time, user }] }`；`Container.Log.get`→`{ total, offset, limit, logs: [{ created, docid, stream, text }] }`；分区失败不阻断其他读取 |
 
-精确编码和执行策略见[容器请求快照](requests.md#container-manager)。请求字段以当前 Source/Fixture 为准，不照搬历史端点记录中标为候选或已被后文更正的例子。
+## 3. 写操作接口规范
 
-## 领域边界
-
-- [ServiceManagement](../../../apple/Packages/DsmCore/Sources/ServiceManagement.swift) 保存容器、映像、网络、项目及模块摘要；[ContainerImagePull](../../../apple/Packages/DsmCore/Sources/ContainerImagePull.swift) 和 [ContainerNetworkCreation](../../../apple/Packages/DsmCore/Sources/ContainerNetworkCreation.swift) 保存专用操作语义。
-- 名称、ID、仓库和 tag 是不同标识。删除一个标签不表示底层映像 ID 必须消失；裸 ID 删除也不能扩大到未确认的其他标签。
-- 部分失败保留已执行目标，明确拒绝不因其他客户端恰好改变状态而变成成功。运行中、重启中、暂停中与停止状态不混用。
-- “项目列表可见”不代表 Compose 编辑、项目部署或完整容器创建已经接入。只有 Repository 和原生入口均存在且有对应证据的操作才能标为可用。
-
-## 移植与验证
-
-保留实际能力、账号权限和操作确认，不能把静态发现直接当作所有版本可写，也不能复制历史关闭开关来推断当前所有端的开放状态。最新能力以目标端代码和[平台矩阵](../../progress/PLATFORM_MATRIX.md)为准。
-
-测试入口：[DsmNetwork/Tests](../../../apple/Packages/DsmNetwork/Tests/)、[DsmMac/Tests](../../../apple/Apps/DsmMac/Tests/) 的容器生命周期、映像标签删除、网络创建/删除及拉取任务回归。真实 NAS 的运行影响、占用变化、权限撤销和任务长断线仍须专用目标验收。
-
-下载状态暂时读取失败后继续自动查询原 task_id；1202 明确 Docker 失败保存为失败终态，不再停留在“检查下载状态”。无回执不按名称猜测或重发。真实受控下载已复现 NAS 下载失败，成功结束路径仍待验证；见[当日记录](../discovery/environments/INDEX.md#2026-10-03-container-image-pull-observation)。
-
-
-容器重启须核对同一身份的启动时间变化；下载任务编号保留原字符串/数字类型，不以同名旧标签认领。其他平台实现状态和验收条件见[平台矩阵](../../progress/PLATFORM_MATRIX.md)及[已知限制](../../progress/KNOWN_LIMITATIONS.md)。
+| 领域操作 | API / Method / Version | 请求参数 | 返回值与安全/回读约束 |
+| --- | --- | --- | --- |
+| 启动 / 停止 / 重启容器 | `Docker.Container` / `start`, `stop`, `restart` / `1` | `name: string`（先按稳定 `Id` 核对当前名称与状态） | 同容器操作互斥；重启须核对同一身份的启动时间变化，不把 HTTP 200 当作转态完成 |
+| 删除容器 | `Docker.Container` / `delete` / `1` | `name: string`, `force: false`, `preserve_profile: false` | 与保留配置的“重置”语义不同；写后回读确认消失 |
+| 拉取映像 | `Docker.Image` / `pull_start` / `1` | `repository: string`, `tag: string` | 返回 `task_id`（保留原字符串/数字类型）；随后轮询 `pull_status` 并在完成后回读 `Image.list`，无回执不按名称猜测重发 |
+| 删除映像 / 标签 | `Docker.Image` / `delete` / `1` | `images: [{ repository: string, tags: [string] }]` 或裸标识对象 | 先检查含已停止容器在内的占用；删除单个标签不要求底层映像 ID 消失；未知只回查 |
+| 创建网络 | `Docker.Network` / `create` / `1` | `name`, `enable_ipv6: bool`, `disable_masquerade: bool`；手动 IPv4 加 `subnet`, `iprange`, `gateway`；启用 IPv6 加对应三字段 | 先校验输入模型与重名，写后回读配置；结果未知禁止重复创建 |
+| 删除网络 | `Docker.Network` / `remove` / `1` | `networks: [object]`（精确结构见[容器请求快照](requests.md#container-manager)） | 绑定目标网络及关联容器基线，不扩大到未选网络 |

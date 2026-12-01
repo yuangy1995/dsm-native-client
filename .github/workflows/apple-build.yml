@@ -233,6 +233,7 @@ jobs:
     timeout-minutes: ${{ matrix.suite == 'modules' && 360 || 300 }}
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         include:
           - target: iPhone-workspace
@@ -464,6 +465,7 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - family: iPhone

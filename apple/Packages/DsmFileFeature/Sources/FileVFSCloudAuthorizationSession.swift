@@ -121,7 +121,7 @@ public final class FileVFSCloudAuthorizationSession {
         let html = "<!doctype html><meta charset=\"utf-8\"><p>\(text)</p><script nonce=\"\(scriptNonce)\">history.replaceState(null,'','/complete');window.close();</script>"
         let body = Data(html.utf8)
         let header = "HTTP/1.1 \(status) \(status == 200 ? "OK" : "Invalid Callback")\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; script-src 'nonce-\(scriptNonce)'\r\nConnection: close\r\n\r\n"
-        connection.send(content: Data(header.utf8) + body, completion: .contentProcessed { [weak self] _ in
+        connection.send(content: Data(header.utf8) + body, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { [weak self] _ in
             Task { @MainActor in
                 self?.connections.removeValue(forKey: id); connection.cancel(); onSent?()
             }

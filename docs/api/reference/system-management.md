@@ -1,37 +1,50 @@
 # NAS 系统管理
 
-本页为 DSM 内部接口入口。请求/响应细节只维护于下列稳定定义；[通用标准](common.md)约束认证、错误、权限和写入结果。主实现为 [DsmNasAdministrationRepository](../../../apple/Packages/DsmNetwork/Sources/DsmNasAdministrationRepository.swift)，领域模型为 [NasAdministration](../../../apple/Packages/DsmCore/Sources/NasAdministration.swift)。
+分类：全部系统管理接口均为 Synology 内部 API（经真实 DSM 7.2.1 核验 `path = entry.cgi`、`requestFormat = JSON`）。所有请求与写操作均遵循[通用标准](common.md)。
 
-## 读取与管理
+主实现：[DsmNasAdministrationRepository.swift](../../../apple/Packages/DsmNetwork/Sources/DsmNasAdministrationRepository.swift) 及 `+Accounts/+HardwareEditing/+Logs/+Network/+Package*/+Power/+ScheduledTasks/+Security/+Services/+SystemActions/+SystemUpdate`；领域模型：[NasAdministration.swift](../../../apple/Packages/DsmCore/Sources/NasAdministration.swift)、[NasSystemUpdate.swift](../../../apple/Packages/DsmCore/Sources/NasSystemUpdate.swift)。存储、SMART 与外接存储见[存储文档](storage.md)。
 
-| 用户结果 | API / 版本 | 当前定义与关键边界 |
-| --- | --- | --- |
-| 系统概览与资源 | Core.System.info v3；Utilization.get v1 | [基础读取](../discovery/endpoints/dsm-system-monitoring.md#dsm-system-read)；字段未知保留未知，内存采样不是 NAS 历史 |
-| 进程 / 连接 / 日志 | Process/ProcessGroup v1；CurrentConnection；SyslogClient.Log/LogCenter.History | [进程](../discovery/endpoints/dsm-system-monitoring.md#dsm-system-processes)、[连接](../discovery/endpoints/dsm-account-and-connection.md#dsm-current-connection)、[日志](../discovery/endpoints/dsm-system-monitoring.md#dsm-system-log)；无终止进程接口，断开固定目标，正文不进入诊断材料 |
-| 套件启停与卸载 | Package.list v2；Control/Uninstallation v1 | [套件控制](../discovery/endpoints/dsm-packages.md#dsm-package-control)；列表可见不代表允许操作 |
-| 安装、更新、SPK上传 | Package/Installation 分阶段固定版本 | [套件中心](../discovery/endpoints/dsm-packages.md#dsm-package-installation)；预检、卷、许可、依赖、提交、取消和回读分别处理 |
-| 账号与群组 | Core.User/Group v1 | [账号目录](../discovery/endpoints/dsm-account-and-connection.md#dsm-account-directory)；密码意图、成员差量、当前/保留账号保护 |
-| 计划任务 | TaskScheduler 列表/运行v3；详情/创建/修改v4；EventScheduler | [任务计划](../discovery/endpoints/dsm-system-monitoring.md#dsm-task-scheduler)；任务ID、real_owner与原快照绑定，接受运行不等于脚本成功 |
-| 系统更新检查与在线更新 | Upgrade.Server.check v3；Upgrade.* v1/v2；Upgrade.PreCheck v2 | [更新检查](../discovery/endpoints/dsm-system-monitoring.md#dsm-system-update-check)、[在线系统与补丁更新](../discovery/endpoints/dsm-system-monitoring.md#dsm-system-update-install)；仅 macOS 接入单机 `smallupdate` 及具备 `PreCheck` v2 能力的 `dsm` 跨版本下载/安装，其余端只读检查 |
-| 关机与重启 | Core.System.shutdown/reboot v3 | [电源动作](../discovery/endpoints/dsm-hardware-and-power.md#dsm-system-power-actions)；先info预检、单次发送，只确认接受或未知，不以暂时不可达证明完成 |
+## 1. 系统管理 API 能力清单（55 项，DSM 7.2.1 实测核验）
 
-计划任务首批上限1000是客户端完整性边界，达到上限不能假定已读全；它不是服务器总量限制。各列表容器和分页按对应定义处理，不统一猜测 items/total。
+| 功能分组 | API 名称 | 实测版本 | macOS 使用版本 | 证据等级 |
+| --- | --- | --- | --- | --- |
+| 概览、资源与电源 | `SYNO.Core.System`、`SYNO.Core.System.Utilization`、`SYNO.Core.System.Process`、`SYNO.Core.System.ProcessGroup` | `1...3` / `1` / `1` / `1` | `System: 3`, 其余 `1` | `read-verified` |
+| 连接与日志 | `SYNO.Core.CurrentConnection`、`SYNO.Core.SyslogClient.Log`、`SYNO.LogCenter.History` | `1` / `1` / `1` | `1` | `read-verified` |
+| 账号与群组 | `SYNO.Core.User` / `SYNO.Core.Group` | `1` / `1` | `1` | `read-verified` |
+| 计划任务 | `SYNO.Core.TaskScheduler` / `SYNO.Core.EventScheduler` | `1...4` / `1` | 列表/运行 `3`, 详情/创建/修改 `4`；Event `1` | `read-verified` |
+| 套件中心 | `SYNO.Core.Package`、`SYNO.Core.Package.Info`、`SYNO.Core.Package.Thumb`、`SYNO.Core.Package.Control`、`SYNO.Core.Package.Uninstallation`、`SYNO.Core.Package.Server`、`SYNO.Core.Package.Installation`、`SYNO.Core.Package.Installation.Download`、`SYNO.Core.Package.Setting`、`SYNO.Core.Package.Setting.Volume`、`SYNO.Core.Package.Feed` | `Package/Server/Installation: 1...2`, 其余 `1` | 按分阶段固定版本（见下表） | `read-verified` |
+| 系统在线更新 | `SYNO.Core.Upgrade`、`SYNO.Core.Upgrade.PreCheck`、`SYNO.Core.Upgrade.Server`、`SYNO.Core.Upgrade.Server.Download`（及集群探测 `SYNO.SHA.Upgrade`） | `1...2` / `1...2` / `1...4` / `1...2` | `Upgrade: 1`, `PreCheck: 2`, `Server: 3`, `Download: 2` | `behavior-verified`（补丁） / `read-verified`（大版本 PreCheck） |
+| 文件服务与 DSM 端口 | `SYNO.Core.FileServ.SMB`、`SYNO.Core.FileServ.NFS`、`SYNO.Core.FileServ.FTP`、`SYNO.Core.FileServ.FTP.SFTP`、`SYNO.Core.FileServ.ServiceDiscovery`、`SYNO.Core.Web.DSM` | `SMB/NFS/FTP: 1...3`, `Web.DSM: 1...2`, 其余 `1` | 协商至支持上限 | `read-verified` |
+| 网络、终端与远程访问 | `SYNO.Core.Network.Ethernet`、`SYNO.Core.Network.Proxy`、`SYNO.Core.Terminal`、`SYNO.Core.QuickConnect`、`SYNO.Core.QuickConnect.Upnp`、`SYNO.Core.DDNS.Provider`、`SYNO.Core.DDNS.Record` | `Ethernet: 1...2`, `Terminal/QC: 1...3`, 其余 `1` | 按版本区间协商 | `read-verified` |
+| 硬件与电源设置 | `SYNO.Core.Hardware.BeepControl`、`SYNO.Core.Hardware.FanSpeed`、`SYNO.Core.Hardware.Hibernation`、`SYNO.Core.Hardware.Led.Brightness`、`SYNO.Core.Hardware.NeedReboot`、`SYNO.Core.Hardware.PowerRecovery`、`SYNO.Core.Hardware.PowerSchedule`、`SYNO.Core.Hardware.ZRAM`、`SYNO.Core.ExternalDevice.UPS` | 全部 `1` | `1` | `read-verified`（读） / `static`（写） |
+| 安全与区域时间 | `SYNO.Core.Security.AutoBlock`、`SYNO.Core.Security.DoS`、`SYNO.Core.Security.Firewall`、`SYNO.Core.Security.Firewall.Conf`、`SYNO.Core.Security.Firewall.Profile.Apply`、`SYNO.Core.Region.NTP` | `DoS: 1...2`, `NTP: 1...3`, 其余 `1` | `DoS: 2`, `NTP` 读/写 `3` / `listzone` `1` / `sync` `2`, 其余 `1` | `read-verified`（读） / `static`（写） |
 
-## 设置
+## 2. 只读接口规范（概览、监控、账号、套件、任务、更新、设置）
 
-| 设置 | API范围 | 唯一字段定义 |
-| --- | --- | --- |
-| 文件服务 | Core.FileServ / Web.DSM | [SMB/NFS/FTP/FTPS/SFTP/服务发现](../discovery/endpoints/dsm-network-and-security.md#dsm-file-service-settings) |
-| 远程终端 / 代理 | Core.Terminal / Network.Proxy | [终端](../discovery/endpoints/dsm-network-and-security.md#dsm-terminal-settings)、[代理](../discovery/endpoints/dsm-network-and-security.md#dsm-proxy-settings) |
-| 网卡 | Core.Network.Ethernet | [物理网卡](../discovery/endpoints/dsm-network-and-security.md#dsm-ethernet-settings)；地址改变不能向新来源转送旧会话 |
-| 硬件 / UPS | Core.Hardware / ExternalDevice.UPS v1 | [硬件](../discovery/endpoints/dsm-hardware-and-power.md#dsm-hardware-settings)；仅编辑设备支持项 |
-| 内存压缩 | Core.Hardware.ZRAM/NeedReboot v1 | [ZRAM](../discovery/endpoints/dsm-hardware-and-power.md#dsm-zram)；保存与重启标记分步，不自动重启 |
-| 电源计划 | Core.Hardware.PowerSchedule.load/save v1 | [电源计划](../discovery/endpoints/dsm-hardware-and-power.md#dsm-power-schedule)；完整双数组和原基线 |
-| QuickConnect/路由映射 | Core.QuickConnect/QuickConnect.Upnp | [远程访问](../discovery/endpoints/dsm-account-and-connection.md#dsm-remote-access-settings)；与登录前地址解析区分 |
-| 自动封锁/DoS/防火墙 | Core.Security | [安全](../discovery/endpoints/dsm-network-and-security.md#dsm-security-settings)；任务接受与应用完成分开 |
-| 时区/NTP/校时 | Region.NTP get/set v3、listzone v1、sync v2 | [区域时间](../discovery/endpoints/dsm-network-and-security.md#dsm-region-time-settings)；时间变化可能影响登录和计划 |
-| DDNS | DDNS.Provider/Record v1 | [DDNS](../discovery/endpoints/dsm-network-and-security.md#dsm-ddns-settings)；测试、保存、删除、刷新分别核对，秘密不回显 |
+| 领域操作 | API / Method / Version | 关键请求参数 | 返回值核心 JSON 结构与容错规则 |
+| --- | --- | --- | --- |
+| 系统概览 | `Core.System` / `info` / `3` | 无 | `{ model, serial, firmware_ver: string, firmware_date, ram_size: int, cpu_vendor, cpu_family, cpu_series, cpu_cores, cpu_clock_speed, sys_temp, temperature_warning, time, time_zone, time_zone_desc, up_time: string\|int, usb_dev, sata_dev, ... }` |
+| 实时性能 | `Core.System.Utilization` / `get` / `1` | `type: "current"`, `resource: ["cpu","memory","network","disk","space"]` | `{ cpu: {...}, memory: {...}, network: [...], disk: {...}, space: {...}, time: int }` |
+| 进程与服务进程组 | `Core.System.Process.list` v1、`ProcessGroup.list` v1 | 无 | `Process`: `{ process: [...] }`；`ProcessGroup`: `{ slices: [...] }`（只读，无杀进程接口） |
+| 活跃连接与日志 | `Core.CurrentConnection.list` v1；`SyslogClient.Log.list` v1；`LogCenter.History.list` v1 | `start/limit` 或 `offset/limit` 与过滤条件 | `CurrentConnection`: `{ items: [...], systime: int, total: int }`；`SyslogClient.Log`: `{ total, infoCount, warnCount, errorCount, items: [{ descr, level, logtype, orginalLogType, time, who }] }`（注意官方字段拼写 `orginalLogType`）；`LogCenter.History`: `{ items: [], total }`；日志正文不入诊断材料 |
+| 账号与群组 | `Core.User.list` v1、`Core.Group.list` v1 | `offset`, `limit`, `additional: ["email","description","expired"]` | `User`: `{ offset, total, users: [...] }`；`Group`: `{ offset, total, groups: [...] }` |
+| 计划任务列表/详情/结果 | `Core.TaskScheduler` / **`list` v3（v4 返回 `103`）**, `get` v4, `get_history_status_list` v1, `result_list` v1, `result_get_file` v1；`Core.EventScheduler` / `list` v1 | `start`/`limit`（首批上限 1000）, 任务 `id`, `real_owner`, `result_id` | `TaskScheduler.list` v3→`{ tasks: [{ id, name, owner, real_owner, type, action, enable, next_trigger_time, can_run, can_edit, can_delete }], total }`；`get` v4→`{ ..., extra: { script, notify_enable, notify_if_error, notify_mail }, schedule: { ..., version } }`；`get_history_status_list` v1 返回**顶层数组** `[{ exit_code, exit_type, start_time, stop_time, timestamp }]`；**`EventScheduler.list` v1 直接返回顶层数组** `[{ depend_on_task, description, enable, event, extra, last_exit_info: { exit_code, exit_type }, last_start_time, last_stop_time, ... }]`；`result_get_file` 仅用户显式选择后按需读取 |
+| 套件列表/商店/设置/图标 | `Core.Package.list` v2、`Package.Info.get` v1、`Package.Server.list` v2、`Package.Setting.get` v1、`Package.Setting.Volume.get` v1、`Package.Feed.list` v1、`Package.Installation.get_queue` **固定 v1**（v2 返回 `103`）、`Package.Thumb.get` v1 | `Package.list` 传 `additional: ["description","dsm_apps","status","url","startable"]`（不传未知字段如 `installed_size`）；`Server.list` 传 `blforcereload: false, bldsmupdate: false`；`get_queue` 传 `pkgs: [...]` | `Package.list`: `{ total, packages: [{ id, name, version, timestamp, additional: { description, dsm_apps, status, status_code, startable, url: [string] } }] }`（`url` 是数组）；`Package.Info.get` 返回套件中心全局元数据 `{ config: { auth_key, blBetaChannel, ds_build, ds_major, ds_minor, ds_timezone, ... }, prerelease, term }`（非单包详情）；`Feed.list`→`{ items: [{ feed, name }], total }`；`get_queue`→`{ queue, paused_pkgs, cause_pausing_pkgs, broken_pkgs, conflicted_pkgs, non_exist_pkgs, replaced_pkgs }`；`Setting.Volume.get` 未配置默认卷时返回 `4501` |
+| 检查 DSM 更新候选 | `Core.Upgrade.Server` / `check` / `3` | `user_reading: true`, `need_auto_smallupdate: true`, `need_promotion: false` | `{ available: bool, update?: { version: string, reboot, restart, type, version_details, ... } }` |
+| DSM 更新状态与进度 | `Core.Upgrade` / `basic_status` v1, `status` v1, `progress` v1；`Upgrade.Server.Download.progress` v2 | `status` 传 `feasibility_check: true`；`Download.progress` 传 `need_download_target: true` | `basic_status`: `{ status: "none"\|"downloading"\|"ready_upgrade"\|"upgrading", allow_upgrade: bool, target: string, patch_info?: { buildnumber: int, smallfixnumber: int, upgradetype: "smallupdate"\|"dsm", reboot: bool\|"now", restart_all: bool, restart_some: bool } }`；`progress`: `{ percent: number }` |
+| 跨版本前置检查与驱动检查 | `Core.Upgrade.PreCheck` / `start` / 固定 `2`；`Core.Upgrade.check_having_upgradeable_drives` / `1` | `PreCheck`: `lang: "chs"\|"enu"`, `type: "server"`；`drives`: `upgrade_to: { base: buildnumber, nano: smallfixnumber }` | `PreCheck`: `{ eulacheck: bool, eulacheck_content?: string, precheck: bool, precheck_info?: { can_continue: bool, leading_note: string, message: string(HTML) } }`；`drives`: `bool` |
+| 物理网卡 / 远程访问 / 安全 / NTP / DDNS / 硬件设置 | 各对应 API 的 `get` / `list` / `load` / `listzone` / `get_misc_config` / `get_static_data` | **`Core.QuickConnect`**: `get` 仅 v1/v2（v3 返回 `103`），**`get_misc_config` 固定 v3**（v1/v2 返回 `103`）；**`Core.Security.DoS.get` 固定 v2** 且必填 `configs: [{ adapter: "eth0" }]`；`Network.Ethernet.list` v2；`Region.NTP` `get` v3 / `listzone` v1 | **顶层数组特例**：`Network.Ethernet.list` v2 与 `Security.DoS.get` v2（`[{ adapter, dos_protect_enable }]`）直接返回顶层数组；`QuickConnect.get` v2→`{ enabled, server_id, server_alias, domain, ddns_domain, region, myds_account }`；`get_misc_config` v3→`{ relay_enabled }`；`QuickConnect.Upnp.get` v1→`{ enabled, force_enabled, whitelist }`；`Firewall.get`→`{ enable_firewall, profile_name }`、`Firewall.Conf.get`→`{ enable_port_check }`；`Region.NTP.listzone`→`{ zonedata: [{ display, offset, value }] }`；`Led.Brightness.get_static_data`→`{ min, max, default }`；`NeedReboot.get`→`{ need_reboot }`（详见[网络与安全端点](../discovery/endpoints/dsm-network-and-security.md)、[硬件与电源端点](../discovery/endpoints/dsm-hardware-and-power.md)） |
 
-读取完整原基线后形成差量；写前再次检查目标和权限，按实际字段回读。多 API 保存不是事务；不能把未知字段变成 false/0/空串写回，也不能回填旧界面值冒充成功。密码替换缺少接受回执时，现有保护标志不能证明新密码生效。
+## 3. 写操作接口规范（电源、更新、套件、账号、计划任务、系统设置）
 
-USB/eSATA读取、SMART与本地挂载边界见[存储](storage.md)。只有名称的 Printer BonjourSharing 保持零猜测请求。五端实现状态见[平台矩阵](../../progress/PLATFORM_MATRIX.md)，当前缺口及实际系统/网络/账号副作用验收见[已知限制](../../progress/KNOWN_LIMITATIONS.md)。
+| 业务领域 | API / Method / Version | 核心请求参数 | 关键安全门禁与结果核验 |
+| --- | --- | --- | --- |
+| 关机与重启 | `Core.System` / `shutdown`, `reboot` / `3` | 无额外破坏参数（写前必先调用 `Core.System.info` 预检） | 与系统更新严格互斥；单次发送，不自动重放，仅报告接受或未知；见[电源动作](../discovery/endpoints/dsm-hardware-and-power.md#dsm-system-power-actions) |
+| DSM 在线更新（下载 + 补丁/跨版本安装） | `Upgrade.Server.Download.start` v2；`Core.Upgrade.start` v1 | 下载：`target="update", need_auto_smallupdate=true`；安装：`force=true, type="server"` | **单机门禁**：存在 `SYNO.SHA.Upgrade` 时关闭；`status(feasibility_check=true)` 存在 `hard/soft`/未知警告时转 DSM；`upgradetype="dsm"` 强制 `PreCheck.start` v2（`can_continue != true` 硬阻断并清洗 HTML 展示原因，软警告/EULA 须用户明确确认）；提交前二次完整复检计划/警告/条款一致；断线/HTTP 5xx 保留未知禁重放；完成须验证 `basic_status=="none"` + 完整版本 + `up_time` 证明已重启。详见[在线更新端点](../discovery/endpoints/dsm-system-monitoring.md#dsm-system-update-install) |
+| 套件启停 / 卸载 / 安装 / 手动 SPK | `Package.Control` (`start/stop` v1)；`Package.Uninstallation.uninstall` v1；`Package.Installation` (`check/feasibility_check/install/status/cancel/upload` v1/v2)；`Package.Installation.Download` v1；`Package.Setting/Feed` (`set/delete` v1) | 绑定包 `id`、目标卷、许可与依赖计划；SPK 上传用 `multipart` | 列表可见不代表允许控制；预检、许可、依赖、提交、取消与回读分步执行；详见[套件中心](../discovery/endpoints/dsm-packages.md#dsm-package-installation) |
+| 断开活跃连接 | `Core.CurrentConnection` / `kick_connection` / `1` | 固定连接身份（`who/from/type`） | 断开指定目标并回读连接列表 |
+| 账号与群组增删改 | `Core.User` & `Core.Group` / `create`, `set`, `delete` / `1` | 差量属性、密码意图与成员变更 | 保护当前登录账号与保留系统账号，写后回读；见[账号目录](../discovery/endpoints/dsm-account-and-connection.md#dsm-account-directory) |
+| 计划任务管理与运行 | `Core.TaskScheduler` / `create` v4, `set` v4, `set_enable` v3, `run` v3, `delete` v3 | 绑定 `id`、`real_owner` 与原配置快照 | `run` 成功仅表示接受执行，不代表脚本成功；详见[任务计划](../discovery/endpoints/dsm-system-monitoring.md#dsm-task-scheduler) |
+| 文件服务 / 终端 / 代理 / 网卡 / 硬件 / 电源计划 / ZRAM / 安全 / NTP / DDNS 设置 | 各设置 API 的 `set` / `save` / `sync` / `create` / `delete` / `test` / `update_ip_address` / `start` / `stop`（全量写方法均已对照官方 `admin_center.js` 静态核验；`Core.DDNS.Record` 写方法为 `create`/`set`/`delete`/`test`/`update_ip_address`） | **严格基于新鲜原基线形成差量**；`PowerSchedule.save` 传完整双数组；`Firewall.Profile.Apply` 异步 `start→status→stop` | 多 API 保存非原子事务；不得把未知字段写回为 `false/0/""`；更改网卡地址后不得将旧会话转发至新来源；ZRAM 保存与重启标记分步且不自动重启；DDNS 秘密不回显 |
+
+详细字段与各子设置约束链接：[基础读取](../discovery/endpoints/dsm-system-monitoring.md#dsm-system-read)、[进程](../discovery/endpoints/dsm-system-monitoring.md#dsm-system-processes)、[连接](../discovery/endpoints/dsm-account-and-connection.md#dsm-current-connection)、[日志](../discovery/endpoints/dsm-system-monitoring.md#dsm-system-log)、[SMB/NFS/FTP/安全](../discovery/endpoints/dsm-network-and-security.md#dsm-file-service-settings)、[硬件/电源计划/ZRAM](../discovery/endpoints/dsm-hardware-and-power.md#dsm-hardware-settings)、[远程访问](../discovery/endpoints/dsm-account-and-connection.md#dsm-remote-access-settings)、[DDNS](../discovery/endpoints/dsm-network-and-security.md#dsm-ddns-settings)。

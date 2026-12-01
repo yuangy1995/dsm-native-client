@@ -1,92 +1,142 @@
-# 文件、传输、分享与远程连接
+# 文件、传输、分享、权限与远程连接（File Station）
 
-主实现：[DsmFileRepository](../../../apple/Packages/DsmNetwork/Sources/DsmFileRepository.swift) 及同目录 `+Advanced/+Permissions/+Settings/+ISO/+VFS/+ThemeImages`；领域入口：[FileRepository](../../../apple/Packages/DsmCore/Sources/FileStation.swift)。遵循[通用标准](common.md)，精确编码见[文件请求快照](requests.md#file-station)。
+分类：`SYNO.FileStation.Info / List / Thumb / Download / Upload / CheckPermission / CreateFolder / Rename / CopyMove / Delete / Search / DirSize / MD5 / Favorite / Compress / Extract / BackgroundTask / VirtualFolder` 及 `Sharing` 基础能力为官方公开 API；`Sharing` 高级分享、`Mount / Mount.List`、`VFS.*`、`Property / Property.ACLOwner`、`Core.ACL`、`Settings`、`UserGrp`、`Core.BandwidthControl`、`Core.Theme.*`、`Core.Directory.*` 为内部 API。
 
-## 浏览与读取
+主实现：[DsmFileRepository.swift](../../../apple/Packages/DsmNetwork/Sources/DsmFileRepository.swift) 及 `+Advanced/+ISO/+PendingChanges/+Permissions/+Settings/+ThemeImages/+VFS`；领域入口：[FileStation.swift](../../../apple/Packages/DsmCore/Sources/FileStation.swift)。先遵循[通用标准](common.md)，合成编码样例见[文件请求快照](requests.md#file-station)。
 
-| 用户结果 / 领域入口 | API / 方法 | 版本规则与输入 | 响应与映射 |
+## 1. 全量 API 能力清单（35 项，经真实 DSM 7.2.1 核验）
+
+| API 名称 | 实测版本区间 | macOS 选择/固定版本 | 路径 / 参数格式 | 分类 / 证据等级 |
+| --- | --- | --- | --- | --- |
+| `SYNO.FileStation.Info` | `1...2` | `1...2` | `entry.cgi` / `JSON` | 公开 / `read-verified` |
+| `SYNO.FileStation.List` | `1...2` | `1...2`（`getinfo` 固定 `2`） | `entry.cgi` / `JSON` | 公开 / `read-verified` |
+| `SYNO.FileStation.Thumb` | `1...3` | `1...3` | `entry.cgi` / `JSON` | 公开 / `read-verified` |
+| `SYNO.FileStation.Download` | `1...2` | `1...2` | `entry.cgi` / `JSON` | 公开 / `read-verified` |
+| `SYNO.FileStation.Upload` | `2...3` | `2...3` | `entry.cgi` / `multipart` | 公开 / `behavior-verified` |
+| `SYNO.FileStation.CheckPermission` | `1...3` | `1...3` | `entry.cgi` / `JSON` | 公开 / `static` |
+| `SYNO.FileStation.CreateFolder` | `1...2` | 固定 `2` | `entry.cgi` / `JSON` | 公开 / `behavior-verified` |
+| `SYNO.FileStation.Rename` | `1...2` | 固定 `2` | `entry.cgi` / `JSON` | 公开 / `behavior-verified` |
+| `SYNO.FileStation.CopyMove` | `1...3` | `1...3`（回收站恢复固定 `3`） | `entry.cgi` / `JSON` | 公开 / `behavior-verified` |
+| `SYNO.FileStation.Delete` | `1...2` | 固定 `2` | `entry.cgi` / `JSON` | 公开 / `behavior-verified` |
+| `SYNO.FileStation.Search` | `1...2` | 固定 `2` | `entry.cgi` / `JSON` | 公开+内部正文 / `read-verified` |
+| `SYNO.FileStation.DirSize` | `1...2` | 固定 `2` | `entry.cgi` / `JSON` | 公开 / `static` |
+| `SYNO.FileStation.MD5` | `1...2` | `1...2` | `entry.cgi` / `JSON` | 公开 / `static` |
+| `SYNO.FileStation.Favorite` | `1...2` | 固定 `2` | `entry.cgi` / `JSON` | 公开 / `read-verified` |
+| `SYNO.FileStation.Compress` | `1...3` | 固定 `3` | `entry.cgi` / `JSON` | 公开 / `static` |
+| `SYNO.FileStation.Extract` | `1...2` | 固定 `2` | `entry.cgi` / `JSON` | 公开 / `static` |
+| `SYNO.FileStation.BackgroundTask` | `1...3` | 固定 `3` | `entry.cgi` / `JSON` | 公开 / `read-verified` |
+| `SYNO.FileStation.VirtualFolder` | `1...2` | 固定 `2` | `entry.cgi` / `JSON` | 公开 / `read-verified` |
+| `SYNO.FileStation.Sharing` | `1...3` | 固定 `3` | `entry.cgi` / `JSON` | 公开+内部扩展 / `read-verified` |
+| `SYNO.FileStation.Mount`、`SYNO.FileStation.Mount.List` | `1...1` | 固定 `1` | `entry.cgi` / `JSON` | 内部 / `static`（写） / `read-verified`（读） |
+| `SYNO.FileStation.VFS.Protocol`、`SYNO.FileStation.VFS.Profile`、`SYNO.FileStation.VFS.Connection`、`SYNO.FileStation.VFS.User` | `1...1` | 固定 `1` | `entry.cgi` / `JSON` | 内部 / `read-verified`（读） / `static`（写） |
+| `SYNO.FileStation.Property`、`SYNO.FileStation.Property.ACLOwner` | `1...1` | 固定 `1` | `entry.cgi` / `JSON` | 内部 / `static`（写） / `read-verified`（读） |
+| `SYNO.Core.ACL` | `1...2` | 固定 `1` | `entry.cgi` / `JSON` | 内部 / `read-verified`（读） / `static`（写） |
+| `SYNO.FileStation.Settings`、`SYNO.FileStation.UserGrp` | `1...1` | 固定 `1` | `entry.cgi` / `JSON` | 内部 / `read-verified` |
+| `SYNO.Core.BandwidthControl` | `1...2` | 固定 `1` | `entry.cgi` / `JSON` | 内部 / `read-verified`（读） / `static`（写） |
+| `SYNO.Core.Directory.LDAP`、`SYNO.Core.Directory.Domain` | `1...2` / `1...3` | `1` / `1`（`get_domain_list`: `2`） | `entry.cgi` / `JSON` | 内部 / `read-verified` |
+| `SYNO.Core.Theme.FileSharingLogin`、`SYNO.Core.Theme.Image` | `1...1` | 固定 `1` | `entry.cgi` / `JSON` | 内部 / `read-verified`（读） / `static`（写） |
+
+## 2. 只读接口规范（浏览、详情、缩略图、搜索、任务）
+
+| 领域操作 | API / Method / Version | HTTP / 请求参数 | 返回值核心 JSON 结构与容错规则 |
 | --- | --- | --- | --- |
-| 共享列表 `listShares` | `SYNO.FileStation.List.list_share` | 支持区间 1…2；`offset/limit/sort_by/sort_direction/additional`，共享根只按名称排序，不套普通目录类型过滤 | `shares/offset/total` → `FilePage` |
-| 目录 `listFolder` | `SYNO.FileStation.List.list` | 支持区间 1…2；增加 `folder_path`，按 `FileListOptions` 编码排序和类型 | `files/offset/total` → `FilePage`；使用 NAS 页偏移及原始项目数 |
-| 文件详情 `getInfo` | `SYNO.FileStation.List.getinfo` | 操作选择其支持版本；路径数组和所需 `additional` | 文件身份、大小、时间、所有者及权限 → `FileItem`，未知权限不当可写 |
-| 缩略图 | `SYNO.FileStation.Thumb.get` | 绑定文件路径、尺寸与当前会话 | 二进制图片；JSON 错误不能作为图片 |
-| 写权限 | `SYNO.FileStation.CheckPermission.write` | 目标目录/名称及实际覆盖意图 | 权限检查不等于后续写入一定成功，提交前仍核对目标 |
-| 远程挂载目录 | `SYNO.FileStation.Info.get`、`VirtualFolder.list` | `VirtualFolder` 固定 v2；分别读取 SMB/NFS/ISO，保留不可用分区和截断信息 | `FileVirtualFolderPage`，失败分区不吞掉其他分区 |
-| 大小 / 校验 | `DirSize.start/status/stop`、`MD5.start/status` | 目录大小固定 v2；仅轮询/停止本次任务 | 专用任务结果，取消与完成分开 |
-| 收藏 | `Favorite.list/add/delete` | 当前账号会话，目标路径与名称 | 列表/写入后核对；不能以显示文案作为身份 |
+| 服务信息 `getServiceInfo` | `FileStation.Info` / `get` / `1...2` | `POST`，无业务参数 | `{ is_manager: bool, hostname: string, support_sharing: bool, support_vfs: bool, support_file_request: bool, support_virtual: { enable_iso_mount: bool, enable_remote_mount: bool }, system_codepage: string, uid: int }` |
+| 共享列表 `listShares` | `FileStation.List` / `list_share` / `1...2` | `POST`：`offset: int`, `limit: int`, `sort_by: "name"`, `sort_direction: "asc"\|"desc"`, `additional: ["real_path","size","owner","time","perm","mount_point_type","volume_status"]` | `{ offset: int, total: int, shares: [FilePayload] }`；共享根只按名称排序，不套目录类型过滤 |
+| 目录列表 `listFolder` | `FileStation.List` / `list` / `1...2` | `POST`：`folder_path: string`, `offset: int`, `limit: int`, `sort_by`, `sort_direction`, `filetype: "all"\|"file"\|"dir"`, `additional: ["real_path","size","owner","time","perm","type","mount_point_type"]` | `{ offset: int, total: int, files: [FilePayload] }`；分页以 NAS 返回 `offset + files.count` 推进 |
+| 详情 `getInfo` | `FileStation.List` / `getinfo` / `2` | `POST`：`path: string[]`, `additional: ["real_path","size","owner","time","perm","type","mount_point_type"]` | `{ files: [FilePayload] }`；缺失 `perm` 时保留未知，不当作可写 |
+| 缩略图 `getThumbnail` | `FileStation.Thumb` / `get` / `1...3` | `POST`：`path: string`, `size: "small"\|"medium"\|"large"`, `rotate: 0` | **二进制图片**；须检查非 JSON 错误体及可解码性。DSM 对部分 `.heic/.heif/.hif` 不生成缩略图时，客户端须做受限本机兜底解码 |
+| 写权限预检 `checkWritePermission` | `FileStation.CheckPermission` / `write` / `1...3` | `POST`：`path: string`, `filename: string`, `create_only: bool` | 空成功即表示允许；仅作前置提示，不替代最终写入结果检查 |
+| 远程挂载目录 `listVirtualFolders` | `FileStation.VirtualFolder` / `list` / `2` | `POST`：`type: "cifs"\|"nfs"\|"iso"`, `offset: int`, `limit: int`, `additional: ["real_path","owner","time","perm","volume_status"]` | `{ offset: int, total: int, folders: [FilePayload] }`；按类型分别请求，单类失败不吞掉其他类 |
+| 下载 / 流媒体 `download` | `FileStation.Download` / `download` / `1...2` | `GET`（凭据仅走 Header！）：`path: string[]`, `mode: "download"\|"open"`；流媒体附 `Range: bytes=start-end` | **二进制流**；支持 HTTP `206` 与 `Content-Range` 校验；多路径或目录由 NAS 实时打 ZIP 流，大小未知时从头下载 |
+| 搜索（4 步异步） | `FileStation.Search` / `start`→`list`→`stop`→`clean` / `2` | `start`: `folder_path: string[]`, `pattern: string`, `recursive: bool`, `filetype`, 可选 `extension/owner/group/size_from/size_to/mtime_from/mtime_to`, 正文搜索加 `search_content: true, search_type: "advance"`；`list`: `taskid, offset, limit, additional`；`stop`/`clean`: `taskid` | `start`→`{ taskid: string }`；`list`→`{ finished: bool, offset: int, total: int, files: [FilePayload], has_not_index_share?: bool }`；正文搜索缺 `has_not_index_share` 不能伪称无结果，见[正文搜索记录](../discovery/endpoints/file-station.md#file-station-content-search) |
+| 目录大小 `dirSize` | `FileStation.DirSize` / `start`→`status`→`stop` / `2` | `start`: `path: string[]`；`status`/`stop`: `taskid: string` | `start`→`{ taskid }`；`status`→`{ finished: bool, num_dir: int, num_file: int, total_size: int64 }` |
+| 文件校验 `fileMD5` | `FileStation.MD5` / `start`→`status`→`stop` / `1...2` | `start`: `file_path: string`；`status`/`stop`: `taskid: string` | `start`→`{ taskid }`；`status`→`{ finished: bool, md5?: string }` |
+| 收藏列表 `listFavorites` | `FileStation.Favorite` / `list` / `2` | `POST`：`offset: int`, `limit: int`（默认上限 5000） | `{ offset: int, total: int, favorites: [{ path: string, name: string, status: string }] }` |
+| 后台任务 `listBackgroundTasks` | `FileStation.BackgroundTask` / `list` / `3` | `POST`：`offset: int`, `limit: int`, `sort_by`, `sort_direction`, 可选 `api_filter` | `{ offset: int, total: int, tasks: [{ taskid: string, api: string, method: string, finished: bool, progress: float, ... }] }` |
+| 归档内容列表 `listArchive` | `FileStation.Extract` / `list` / `2` | `POST`：`file_path: string`, 可选 `password`, `codepage`, `sort_by`, `sort_direction`, `item_id` | `{ items: [{ item_id: int, name: string, path: string, is_dir: bool, size: int64, ... }] }` |
+| 分享链接列表 `listShares` | `FileStation.Sharing` / `list` / `3` | `POST`：`offset: int`, `limit: int` | `{ offset: int, total: int, links: [{ id: string, name: string, path: string, url: string, isFolder: bool, has_password: bool, date_expired: string, date_available: string, expire_times: int, enable_upload: bool, limit_size: int, link_owner: string, protect_type: string, protect_groups: [], ... }] }` |
 
-2026-10-04 移动收藏维护复用公开 Favorite v2；共享 Apple 新增兼容的 `removeFavoriteResult`，旧 `removeFavorite` 调用保持。新增/移除回读保留 5000 项上限及截断标记，截断缺失不作为写结果；没有新增 NAS 字段、版本或权限。iPhone/iPad 接入文件与目录收藏和原目标恢复；macOS 的新增收藏共享回读随之修正并执行回归，既有移除入口不改变。Windows/Android 请求不变，仅记录相同的完整列表判断要求。
+### `FilePayload` 通用字段结构与容错解码
 
-List 原始条目通常含 `name/path/isdir/additional`；领域时间、权限和文件类型由适配器解析。完整原始字段容器在 Repository 的 `FileListPayload/FilePayload` 中，不能将 `FileItem` JSON 直接当作 DSM 响应。
+```json
+{
+  "name": "IMG_6326.HEIC",
+  "path": "/photos/IMG_6326.HEIC",
+  "isdir": false,
+  "additional": {
+    "real_path": "/volume1/photos/IMG_6326.HEIC",
+    "size": 2457600,
+    "type": "heic",
+    "mount_point_type": "",
+    "owner": { "user": "alice", "group": "users", "uid": 1026, "gid": 100 },
+    "time": { "atime": 1700000000, "mtime": 1700000000, "ctime": 1700000000, "crtime": 1700000000 },
+    "perm": {
+      "posix": 755,
+      "is_acl_mode": true,
+      "acl": { "append": true, "del": true, "exec": true, "read": true, "write": true },
+      "adv_right": { "disable_download": false, "disable_list": false, "disable_modify": false }
+    }
+  }
+}
+```
 
-`additional.mount_point_type` 对普通本地项目可以是空字符串；Apple Adapter 将精确空串归一化为没有特殊挂载类型，非空值原样保留。该字段不替代 `perm` 权限判断，SMB/NFS 等特殊挂载的写入限制保持不变。
+- `size`、`posix`、时间戳字段可能以整数或数字字符串返回，须做宽松解码。
+- `mount_point_type` 精确空串 `""` 归一化为 `nil`（普通本地文件）；非空值（如 `cifs`/`nfs`/`iso`）原样保留。
+- 支持图片/视频缩略图扩展名：`jpg, jpeg, png, gif, heic, heif, hif, webp, tif, tiff, bmp, mp4, m4v, mov, avi, mkv, webm, mpeg, mpg`。
 
-## 搜索与后台任务
+## 3. 写操作接口规范（文件变更、传输、分享、归档）
 
-- 名称/高级搜索使用 `Search.start → list → stop/clean`；条件以 [FileSearchRequest](../../../apple/Packages/DsmCore/Sources/FileSearchRequest.swift) 为输入，保持原始任务 ID 和完整分页。
-- 正文搜索是内部扩展：v2 `search_content=true`、`search_type="advance"`，读取 `has_not_index_share` 并返回索引覆盖状态；缺少所需字段不能退回名称搜索后假称正文无结果。见[正文搜索记录](../discovery/endpoints/file-station.md#file-station-content-search)。
-- `BackgroundTask.list` 固定 v3；指定任务停止和清理使用对应任务身份，不能拿文件列表刷新或任务从列表消失推断业务成功。保留不能控制的任务类型及权限限制。
+| 业务操作 | API / Method / Version | 请求参数 | 返回值与安全/回读约束 |
+| --- | --- | --- | --- |
+| 创建目录 | `FileStation.CreateFolder` / `create` / `2` | `folder_path: string[]`, `name: string[]`, `force_parent: bool` | `{ folders: [FilePayload] }`；拒绝相对路径，回读确认目标目录存在 |
+| 重命名 | `FileStation.Rename` / `rename` / `2` | `path: string[]`, `name: string[]` | `{ files: [FilePayload] }`；回读确认新路径存在且旧路径消失 |
+| 复制 / 移动（及回收站恢复） | `FileStation.CopyMove` / `start`→`status`→`stop` / `3`（或 `1...3`） | `start`: `path: string[]`, `dest_folder_path: string`, `overwrite: bool`, `remove_src: bool`, `accurate_progress: true`；`status`/`stop`: `taskid: string` | `start`→`{ taskid }`；`status`→`{ finished: bool, progress: float, processed_size, total, ... }`；恢复回收站固定 v3 且 `remove_src=true, overwrite=false` |
+| 删除 / 移入回收站 | `FileStation.Delete` / `start`→`status`→`stop` / `2` | `start`: `path: string[]`, `recursive: bool`, `accurate_progress: true`；`status`/`stop`: `taskid: string` | 严禁裁剪路径首尾空格；必须回读确认原路径消失；移入回收站须同时确认回收站目标出现 |
+| 上传文件 | `FileStation.Upload` / `upload` / `2...3` | `POST multipart/form-data`（**`file` 必须在表单最后字段**！）：`api`, `version`, `method="upload"`, `path: destFolder`, `create_parents: bool`, `overwrite: "true"\|"false"\|"skip"`, 可选 `mtime/crtime/atime`, `file: binary`；凭据走 Header + 表单字段 | `{ blSkip?: bool, file?: string, pid?: int, progress?: float }`；无公开断点续传，未知结果禁止自动重传 |
+| 压缩归档 | `FileStation.Compress` / `start`→`status`→`stop` / `3` | `start`: `path: string[]`, `dest_file_path: string`, `level: "moderate"\|"store"\|"fastest"\|"best"`, `mode: "add"\|"replace"`, `format: "zip"\|"7z"`, 可选 `password` | `start`→`{ taskid }`；任务完成后回读目标归档存在 |
+| 解压归档 | `FileStation.Extract` / `start`→`status`→`stop` / `2` | `start`: `file_path: string`, `dest_folder_path: string`, `overwrite: bool`, `keep_dir: bool`, `create_subfolder: bool`, 可选 `password`, `codepage`, `item_id: int[]` | 空选择不视作全部解压；覆盖前核对读写权限并回读输出 |
+| 收藏增删 | `FileStation.Favorite` / `add` & `delete` / `2` | `add`: `path: string`, `name: string`；`delete`: `path: string` | 写入后回读完整收藏列表核对目标（保留 5000 项截断判定） |
+| 分享创建 / 编辑 / 删除 | `FileStation.Sharing` / `create` & `edit` & `delete` / `3` | `create`/`edit`: `path`/`id`, `password`（保留/替换/清除独立意图）, `date_expired`, `date_available`, `expire_times`, 扩展参数见[分享扩展记录](../discovery/endpoints/file-station.md#file-station-sharing-extended)；`delete`: `id: string` | `create`→`{ links: [...] }`；批量逐项保留部分成功结果，不重复创建 |
+| 停止/清理后台任务 | `FileStation.BackgroundTask` / `stop` & `clean` / `3` | `taskid: string` | 仅操作指定 `taskid`，不以列表消失推断业务成功 |
 
-## 文件变更与传输
+## 4. 权限、挂载、VFS 远程连接与 File Station 设置（内部 API）
 
-| 业务操作 | 请求族 | 必须保留的行为 |
+### 4.1 文件权限（ACL / POSIX / 所有者）
+
+| 操作 | API / Method / Version | 关键参数与返回结构 |
 | --- | --- | --- |
-| 创建目录、改名 | `CreateFolder.create`、`Rename.rename` | 已迁移结果流程固定 v2；输入父目录/名称或原路径/新名称，拒绝含糊目标，回读实际项目 |
-| 复制/移动 | `CopyMove.start/status/stop` | 目标和覆盖意图绑定；部分完成逐项返回；不能自动重发结果未知的操作 |
-| 删除 | `Delete.start/status` | 确认完整目标、权限与任务；最后按成功回读判断消失，权限拒绝不能当删除成功 |
-| 压缩 | `Compress.start` v3 | 固定压缩格式、目标名称与选中路径；任务成功后核对目标归档 |
-| 解压与归档内容 | `Extract` v2 | 归档列表、密码、编码、指定成员、保留结构、覆盖意图见 [FileArchiveRequest](../../../apple/Packages/DsmCore/Sources/FileArchiveRequest.swift)；空选择不变成全部解压 |
-| 上传 | `Upload` multipart | 流式进度、取消、目标权限、实际覆盖确认；没有公开字节偏移续传时从头重传并明确说明 |
-| 下载 / 媒体 | `Download.download` | 支持时验证 HTTP 206、Content-Range 和实际字节范围；未完成副本与最终文件分开，不覆盖无关本机文件 |
-| 文件夹上传 | 多次既有创建目录/上传 | 先形成固定上传计划，保留层级、空目录、每项结果与重试范围，不虚构批量原子 API |
-| 跨 NAS | 两端已有下载/上传 | 每端独立会话/权限/证书，固定源与目标；只有已确认目标满足条件才处理源，不把复制失败当移动成功 |
+| 读取权限与所有者 | `FileStation.Property.ACLOwner` / `get` / `1`、`Core.ACL` / `get` / `1` | **均必须传物理路径 `real_path`（如 `/volume1/...`，传虚拟路径返回 `403`/`408`）**！`ACLOwner.get` 传 `file: real_path` → `{ hasPrivilege: bool, name: string, type: string, value: string }`；`Core.ACL.get` 传 `file_path: real_path, type: "all", include_noname_rules: true` → `{ acl: [{ inherit: { all_descendants, child_files, child_folders, this_folder }, level, owner_id, owner_name, owner_type, permission: { append_data, change_perm, delete, delete_sub, exe_file, read_attr, read_data, read_ext_attr, read_perm, take_ownership, write_attr, write_data, write_ext_attr }, permission_type }], acl_editable: bool, change_permission: bool, is_acl: bool, is_inherited: bool }` |
+| 自我拒绝预检 | `FileStation.Property` / `check_self_denied` / `1`、`Core.ACL` / `check_self_denied` / `1` | `file_path`, `files`, `dir_paths`, `mode`, `rules`, `inherited`, `change_acl`, `acl_recur`, `posix_mode_recur`, `posix_owner_recur`；防止管理员把自己锁出目录 |
+| 保存权限 | `FileStation.Property` / `set`→`status`→`stop` / `1`、`Core.ACL` / `set`→`status`→`stop` / `1` | 异步任务 `task_id` 轮询至结束并回读核对（官方 `FileBrowser.js` 静态核验）；完整字段见[权限记录](../discovery/endpoints/file-station.md#file-station-file-permissions) |
 
-回收站恢复不是通用“撤销删除”：保持目标身份、原位置、冲突策略及已记录的能力范围。Office 外部编辑自动保存是 macOS 本机工作流，复用读取、写权限、上传和回读；它没有新增 DSM Office API，也没有多人协作锁。其他端实现时保留未修改零上传、冲突暂停、未知结果只查看和保留本机副本的语义。
+### 4.2 SMB/NFS 与 ISO 挂载
 
-2026-10-04 共享 Apple 回收站适配补充：`moveToRecycleResult` 与 `restoreFromRecycleResult` 向后兼容接受普通文件夹，目录大小不作为身份比较；仍核对类型、规范路径、源修改时间、权限、同名冲突及最终源/目标状态。前者调用 Delete v2，并不能保证 NAS 开启回收站；只有目标回收站项目存在且原位置消失才报告移入成功。普通删除使用 `deleteResult`，只在最终读取确认原目标消失时报告删除成功，界面必须说明可能永久删除；回收站内删除明确无法恢复。恢复使用 CopyMove v3、`remove_src=true`、`overwrite=false`，不自动重建缺失的原目录。
-
-共享删除还修复了路径裁剪风险：原实现会去掉路径两端空白，使 `/fixture/item.txt ` 与 `/fixture/item.txt` 混为同一删除目标。现实现只按原路径去重，提交、互斥及回读保持同一原始身份；非绝对路径不通过裁剪补正，而是直接拒绝。此修正适用于共享 Apple 的所有调用方，没有新请求参数。
-
-五端影响：iPhone/iPad 接入单项与最多 20 项的逐项删除/恢复及受保护的中断记录；macOS 继续原有操作语义，仅共享层增量需回归；Windows/Android 请求与实现不变，后续使用此语义时不得承诺所有删除都能恢复。本次没有新增 API、参数、权限或私有兼容版本，合成验证不代表真实 NAS 的回收站策略或嵌套内容已验证。
-
-文件夹/多项下载沿Download.download原路径数组和downloadArchive；未知输出大小从头下载，不请求续传，也不在NAS创建压缩文件。源身份/读取权、取消与本地交付分别核对，真实输出完整性仍需验收。
-
-## 压缩包内容与选择解压
-
-提交前完整读取归档目录树并核对所选快照、源读取权限和目标写入权限；保留原路径、逐项输出类型及可用尺寸。已有目录和覆盖文件必须观察原任务结束并回读匹配，连接中断或缺少任务编号不能以原文件存在认定成功。独立加密清单和原任务输出同时保存，不含密码；原账号只读恢复原编号，清单丢失/损坏不降级到旧存在性判断，同一未结束目标禁止重复提交。新压缩界面传递既有 ZIP/7z、四种压缩级别和密码，不裁掉用户文件名中的其他点号。五端请求契约不变，Apple 三端和 Windows 未改代码；Android 合成验证不提升真实 NAS 的证据等级。
-
-## 分享与文件收集
-
-`SYNO.FileStation.Sharing` 的公开基础与内部扩展分开对待。创建/编辑结果流程固定 v3；每个目标独立结果，链接 ID 不从文件名推导。密码“保留/替换/清除”是不同意图；公开范围变化、移除密码、允许持链接者上传须展示实际后果。
-
-高级收集、访问次数、具名用户/群组及返回字段见[分享扩展记录](../discovery/endpoints/file-station.md#file-station-sharing-extended)、[编辑领域模型](../../../apple/Packages/DsmCore/Sources/FileShareLinkEdit.swift)和请求快照。批量部分失败不覆盖已完成结果，不自动重发已创建链接。
-
-## 权限、ISO 与 File Station 设置
-
-| 功能 | 接口组 / 版本 | 原始结构与精确约束 |
+| 操作 | API / Method / Version | 关键参数与返回结构 |
 | --- | --- | --- |
-| ACL、POSIX、所有者 | `SYNO.Core.ACL`、`FileStation.Property/ACLOwner` v1，`List.getinfo` v2 | [权限记录](../discovery/endpoints/file-station.md#file-station-file-permissions)；真实路径由 NAS 返回，不猜卷路径；保留继承、递归、所有者及移除权限的独立确认 |
-| SMB/NFS 与 ISO 挂载 | `FileStation.Mount`、`Mount.List` v1 | [挂载记录](../discovery/endpoints/file-station.md#file-station-remote-mount)；绑定挂载点及来源，未知只读恢复，不自动停止或替换其他连接 |
-| 套件设置、远程账号、限速、分享页面 | `FileStation.Settings/VFS.User`、`Core.BandwidthControl`、`Core.Theme.*` v1 | [设置记录](../discovery/endpoints/file-station.md#file-station-package-settings)；管理员与文件服务授权分别检查，多接口保存不是原子事务 |
-| 目录账号来源 | `Core.Directory.LDAP` v1、`Core.Directory.Domain` v1/v2 | local/domain/ldap 与 user/group 绑定原快照，域请求值不使用显示名称 |
-| 分享页图片 | `Core.Theme.Image.list/get/upload` v1 | 图片上传仅加入历史；应用主题是独立保存。未知上传禁止重复发送同一图片 |
+| 查询挂载列表 | `FileStation.Mount.List` / `get` / `1` | `{ isoList: [], remoteList: [], mountConfig: { enable_iso_mount: bool, enable_remote_mount: bool } }`；同族写方法含 `reconnect`/`remount`/`unmount` |
+| 挂载远程/ISO | `FileStation.Mount` / `mount_remote`, `mount_iso`, `start` / `1` | 传入协议类型、远端路径/ISO 路径、目标挂载点及凭据（敏感）；详见[挂载记录](../discovery/endpoints/file-station.md#file-station-remote-mount) |
+| 卸载 | `FileStation.Mount` / `unmount` / `1` | `mount_point: string`；仅卸载确认的挂载点 |
 
-## FTP、SFTP、WebDAV 与云盘
+### 4.3 VFS 远程连接（FTP / SFTP / WebDAV / 云盘）
 
-这些是 NAS 管理的远程连接，接口均为内部 v1；不是本机直接实现 FTP/WebDAV。详见[稳定端点记录](../discovery/endpoints/file-station.md#file-station-vfs-connections)与 [FileVFSConnection](../../../apple/Packages/DsmCore/Sources/FileVFSConnection.swift)。
+| 操作 | API / Method / Version | 请求参数 | 返回值与约束 |
+| --- | --- | --- | --- |
+| 支持的协议 | `FileStation.VFS.Protocol` / `list` / `1` | 无 | `{ protocols: [{ protocol: string, name: string, default_port: int, api: string, has_server: bool, enable_curl: string }] }` |
+| 已保存配置列表/详情 | `FileStation.VFS.Profile` / `list` & `get` / `1` | `list` 无参数；`get` 传 `id: string` | `list`→`{ offset, total, profiles: [{ id, protocol, protocol_name, hostname, port, alias, account, codepage, uri, uri_path, connect_status: int, api: [string] }] }`；密码绝不回显 |
+| 创建/编辑/删除配置 | `FileStation.VFS.Profile` / `create` & `set` & `delete` / `1` | `protocol, hostname, port, alias, account, password, codepage, uri_path, max_connection`；编辑/删除带 `id` | 密码未变更时不传占位密码；仅已断开的记录可删除 |
+| 建立/编辑/断开连接 | `FileStation.VFS.Connection` / `create` & `set` & `delete` / `1` | `profile_id` 或完整配置 + `force: false`；断开传 `id` | 详见[VFS 连接记录](../discovery/endpoints/file-station.md#file-station-vfs-connections)；浏览远端目录直接复用 `FileStation.List.list` 传 NAS 返回的 `uri` |
 
-| API / 方法 | 业务参数 | 返回与语义 |
+### 4.4 File Station 套件设置、限速、目录账号与分享主题
+
+| 功能 | API / Method / Version | 读写说明与返回结构 |
 | --- | --- | --- |
-| `VFS.Protocol.list` | 无额外业务参数 | `protocols[]`：`protocol/name/default_port/has_server`；`has_server=false` 不代表不能创建 |
-| `VFS.Profile.list/get` | get 使用 `id` | `profiles[]` 或详情；`id` 为不透明身份，`connect_status` 映射 connected/disconnected/unknown；不解码密码供回显 |
-| `VFS.Connection.create`、`VFS.Profile.create` | `protocol/hostname/port/alias/account/password/codepage/uri_path/max_connection`；Connection 使用 `force=false` | 连接与保存分别请求、分别核对，第二步失败不能盲目重连 |
-| 已保存连接 `Connection.create` | `profile_id` | 权限和当前断开状态检查后执行；确认成功才刷新为已连接 |
-| 编辑 `Connection.set`、`Profile.set` | `id` 与实际配置；密码未替换时不发送占位密码 | 固定原连接身份/类型，逐步结果检查 |
-| 断开 / 移除 | `Connection.delete` / `Profile.delete`，`id` | 断开保留连接记录；仅已断开的记录可移除，均不删除远端文件 |
-| 浏览 | 公开 `FileStation.List.list` | 使用 NAS 返回的原始远程 URI，禁止转换为本机路径或跳出该连接根目录 |
+| 常规与分享权限设置 | `FileStation.Settings` / `get` & `set` / `1` | `get` 返回 `bandwidth_enable`, `sharing_allow`, `sharing_privilege`, `sharing_group_privilege`, `file_request_allow`, `transfer_log_enable`, `use_unix_default_perm` 等 22 项字段；`set` 按差量提交 |
+| 远程挂载账号列表 | `FileStation.VFS.User` / `get` & `set` / `1` | `get` 必填 `content`：`"user_enabled_type"` 返回 `{ user_enabled_type: string }`；`"user_settings"`/`"group_settings"` 另传 `type/usergroup/substr/offset/limit`，返回 `{ offset: int, total: int, usergrp_settings: [{ enabled: bool, is_modifiable: bool, name: string, uid: string }] }` |
+| 传输限速策略 | `Core.BandwidthControl` / **`list`** & `set` / `1` | **注意读方法为 `list`（非 `get`），且 `protocol` 必须首字母大写传 `"FileStation"`**（传小写或 `get` 返回 `5300`）；另传 `owner_type: "local_user"\|"local_group"`, `offset`, `limit` → `{ bandwidths: [{ name, owner_type, protocol, policy, schedule_plan, upload_limit_1, download_limit_1, upload_limit_2, download_limit_2, upload_result, download_result }], total: int }` |
+| 用户/群组与域/LDAP 检索 | `FileStation.UserGrp` / `list_all` / `1`、`Core.Directory.LDAP` / `get` / `1`、`Core.Directory.Domain` / **`get` & `test_dc` (v1)**, **`get_domain_list` (v2)** | `UserGrp.list_all`→`{ owners: [{ name: string, type: string }], total: int }`（键名为 `owners`）；`LDAP.get`→`{ base_dn, enable_cifs, enable_cifs_pam, enable_client, enable_client_certificate, enable_idmap, encryption, error, host, ... }`；**`Domain.get` / `test_dc` 必须用 v1**（v2 返回 `103`），`get` 返回 `{ enable_domain: bool }` |
+| 分享页面主题与图片 | `Core.Theme.FileSharingLogin` / `get` & `set` / `1`、`Core.Theme.Image` / `list`, `get`, `upload` / `1` | `FileSharingLogin.get`→`{ background_color, background_position, background_seq, enable_background_customize, enable_footer_html, enable_logo_customize, footer_msg, logo_position, ... }`；`Image.list` 传 `type: "background"`→`{ list: [...] }`；`Image.get` 传 `type, index, is_thumbnail`；`Image.upload` 使用 `multipart` 仅加入图库，应用主题独立调用 `FileSharingLogin.set`；详见[设置记录](../discovery/endpoints/file-station.md#file-station-package-settings) |
 
-完整 WebDAV 网址是表单输入便利功能：解析为主机、HTTPS 类型、端口和 `uri_path` 后仍发送上述字段；不是新增 API 参数。网址不能嵌入账号密码或任意查询字段，路径冲突由用户修正。
+## 5. 跨端不变量
 
-云盘类型取实际 `Protocol.list` 与已支持供应商的交集。macOS 使用系统浏览器及一次性本机回调接收授权，`account/access_token/refresh_token/client_id/expires_in` 仅在当次内存中；不发送 NAS 会话给授权网站，不把令牌写入待查看结果。登录启动、授权回调和 NAS 保存是三段不同证据。
-
-macOS 用户流程标准：普通连接按钮直接执行；保存等待有进度文字；成功关闭表单并刷新；主页展示远程连接，已连接条目有独立“浏览文件”按钮。失败、权限不足、结果未知保持不同状态；未知只查看原操作结果。
+- 文件夹上传、跨 NAS 传输与 Office 自动保存均为客户端编排（复用已有下载/上传/权限检查），不虚构后端原子 API。
+- 所有写操作均遵循[通用标准](common.md)的 `MutationResult` 状态机与回读验证规则。

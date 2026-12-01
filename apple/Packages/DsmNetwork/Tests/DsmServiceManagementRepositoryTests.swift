@@ -258,6 +258,8 @@ final class DsmServiceManagementRepositoryTests: XCTestCase {
         XCTAssertEqual(snapshot.emuleUploadBytesPerSecond, 3)
         let requests = await transport.recordedRequests()
         XCTAssertEqual(requestValue("api", in: requests[0]), DsmAPIName.downloadStationTask)
+        XCTAssertEqual(requestValue("version", in: requests[0]), "1")
+        XCTAssertEqual(requestValue("additional", in: requests[0]), "detail,transfer")
         XCTAssertFalse(
             requests.contains {
                 $0.url?.absoluteString.contains("REDACTED_SESSION") == true
@@ -286,6 +288,9 @@ final class DsmServiceManagementRepositoryTests: XCTestCase {
         XCTAssertEqual(snapshot.tasks.first?.status, "paused")
         XCTAssertEqual(snapshot.defaultDestination, "downloads")
         XCTAssertFalse(snapshot.hasBTSearch)
+        let requests = await transport.recordedRequests()
+        XCTAssertEqual(requestValue("api", in: requests[0]), DsmAPIName.downloadStation2Task)
+        XCTAssertEqual(requestValue("additional", in: requests[0]), #"["detail","transfer"]"#)
     }
 
     func testBT搜索目录固定公开V1并解析提供方和类别() async throws {
@@ -1348,6 +1353,17 @@ final class DsmServiceManagementRepositoryTests: XCTestCase {
         let snapshot = try await repository.loadContainerManager()
         XCTAssertEqual(snapshot.projects, [.init(id: "synthetic-project", name: "Synthetic project", status: "running", containerCount: 2)])
         XCTAssertFalse(snapshot.failedSections.contains(.projects))
+    }
+
+    func test项目列表返回null视为空列表且畸形对象仍报告失败() async throws {
+        let emptyNullTransport = ServiceRoutingTransport(responses: [
+            DsmAPIName.dockerContainer: response(containerListResponse(ids: [])),
+            DsmAPIName.dockerProject: response(#"{"success":true,"data":null}"#)
+        ])
+        let emptyNullRepo = try makeRepository(apiNames: [DsmAPIName.dockerContainer, DsmAPIName.dockerProject], transport: emptyNullTransport)
+        let emptyNullSnapshot = try await emptyNullRepo.loadContainerManager()
+        XCTAssertTrue(emptyNullSnapshot.projects.isEmpty)
+        XCTAssertFalse(emptyNullSnapshot.failedSections.contains(.projects))
     }
 
     func test项目畸形对象仍报告失败且原数组格式保留兼容() async throws {
@@ -2830,6 +2846,7 @@ final class DsmServiceManagementRepositoryTests: XCTestCase {
         let request = try XCTUnwrap(logRequests.first)
         XCTAssertEqual(logRequests.count, 1)
         XCTAssertEqual(requestValue("method", in: request), "list")
+        XCTAssertEqual(requestValue("action", in: request), "load")
         XCTAssertEqual(requestValue("offset", in: request), "0")
         XCTAssertEqual(requestValue("limit", in: request), "1000")
         XCTAssertEqual(requestValue("loglevel", in: request), "")

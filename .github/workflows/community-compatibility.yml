@@ -3,6 +3,8 @@ name: Community Compatibility
 on:
   workflow_dispatch:
   push:
+    branches:
+      - "**"
     paths:
       - ".github/ISSUE_TEMPLATE/compatibility_report.yml"
       - ".github/workflows/community-compatibility.yml"

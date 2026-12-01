@@ -1,52 +1,49 @@
 # Download Station
 
-主实现：[DsmServiceManagementRepository](../../../apple/Packages/DsmNetwork/Sources/DsmServiceManagementRepository.swift)；领域：[ServiceManagement](../../../apple/Packages/DsmCore/Sources/ServiceManagement.swift)。公开 `SYNO.DownloadStation.*` 优先，只有对应公开能力不可用时才采用已记录的内部 `SYNO.DownloadStation2.*`。
+分类：优先使用 7 个官方公开 `SYNO.DownloadStation.*` API（走 `DownloadStation/*.cgi`、`requestFormat = form`）；仅在对应公开能力不可用时回退 4 个内部 `SYNO.DownloadStation2.*` API（走 `entry.cgi`、`requestFormat = JSON`）。
 
+主实现：[DsmServiceManagementRepository.swift](../../../apple/Packages/DsmNetwork/Sources/DsmServiceManagementRepository.swift)；领域模型：[ServiceManagement.swift](../../../apple/Packages/DsmCore/Sources/ServiceManagement.swift)。先遵循[通用标准](common.md)，合成编码样例见[下载管理请求快照](requests.md#download-station)。
 
-## 操作标准
+## 1. 全量 11 个 Download Station API 能力清单（DSM 7.2.1 实测核验）
 
-| 用户结果 / 入口 | API / 方法 | 输入及版本 | 返回 / 核查 |
+| API 名称 | 实测版本 | macOS 选择/固定版本 | 实测路径 | 参数格式 | 分类 / 证据等级 |
+| --- | --- | --- | --- | --- | --- |
+| `SYNO.DownloadStation.Info` | `1...2` | 优先 `2`（仅 `1` 时禁用默认目录编辑） | `DownloadStation/info.cgi` | `form` | 公开 / `read-verified` |
+| `SYNO.DownloadStation.Statistic` | `1...1` | `1` | `DownloadStation/statistic.cgi` | `form` | 公开 / `read-verified` |
+| `SYNO.DownloadStation.Schedule` | `1...1` | `1` | `DownloadStation/schedule.cgi` | `form` | 公开 / `read-verified` |
+| `SYNO.DownloadStation.Task` | `1...3` | `list/getinfo/delete`: `1`、`edit`: 固定 `2`、`create(uri)`: 固定 `3` | `DownloadStation/task.cgi` | `form` | 公开 / `read-verified` |
+| `SYNO.DownloadStation.BTSearch` | `1...1` | `1` | `DownloadStation/btsearch.cgi` | `form` | 公开 / `read-verified` |
+| `SYNO.DownloadStation.RSS.Site` | `1...1` | `1` | `DownloadStation/RSSsite.cgi` | `form` | 公开 / `read-verified` |
+| `SYNO.DownloadStation.RSS.Feed` | `1...1` | `1` | `DownloadStation/RSSfeed.cgi` | `form` | 公开 / `official-doc` |
+| `SYNO.DownloadStation2.Task` | `1...2` | `1...2`（仅公开不可用时备用） | `entry.cgi` | `JSON` | 内部 / `read-verified`（读） / `static`（写） |
+| `SYNO.DownloadStation2.Task.Statistic` | `1...1` | `1`（备用） | `entry.cgi` | `JSON` | 内部 / `read-verified` |
+| `SYNO.DownloadStation2.Settings.Location` | `1...1` | `1`（备用） | `entry.cgi` | `JSON` | 内部 / `read-verified`（读） / `static`（写） |
+| `SYNO.DownloadStation2.RSS.Feed` | `1...1` | `1`（备用） | `entry.cgi` | `JSON` | 内部 / `static` |
+
+## 2. 只读接口规范
+
+| 领域操作 | API / Method / Version | 请求参数 | 返回值核心 JSON 结构与容错规则 |
 | --- | --- | --- | --- |
-| 任务摘要 `loadDownloadStation` | `Task.list`；`Statistic.getinfo` | 公开 Task 支持区间 1…3；当前快照读取首批 `offset=0,limit=1000,additional=[detail,transfer]` | 原始 `tasks` 等已支持容器 → `DownloadStationSnapshot`，来源、统计可用性与任务状态分开 |
-| 完整移动目录 `loadDownloadStationInventory` | 公开 `Task.list` v1 | 每页 500；`additional=detail,transfer`；同总量继续短页，无总量以短页结束 | 只有完整结束才标记 `isComplete`；重复身份、偏移/总量漂移、中途空页或畸形容器返回错误，旧界面数据保留 |
-| 单项详情 `loadDownloadTaskDetails` | 公开 `Task.getinfo` v1 | 单一稳定 `id`；`additional=detail,transfer,file,tracker,peer`，按官方要求逗号分隔 | 严格匹配唯一任务；文件名不当作 NAS 绝对路径；Tracker 只展示源站，统计缺值保持未知 |
-| 内部备用摘要 | `DownloadStation2.Task.list`、`Task.Statistic.get`、`Settings.Location.get` | 各自 v1/v2 能力，不能复制公开请求字段猜内部行为 | [备用接口记录](../discovery/endpoints/download-station2-fallback.md) |
-| 链接创建 `createDownloadTaskResult` | 公开 `Task.create` | 链接固定 v3（`uri` 自 v3）；`destination` 按 NAS 契约传递，不按目录降成 v1/v2 | 旧调用保留稳定任务回读；移动回调先保存摘要、再保存官方接受回执；未知不自动重发 |
-| 任务文件 `createDownloadTaskFileResult` | 公开 `Task.create` multipart | `.torrent/.nzb/.txt`；同样按 destination 选择 v1/v2，密码只在当次发送 | 同创建结果，不把成功上传请求当作所有下载已完成 |
-| 暂停、继续 | `Task.pause/resume` | 使用稳定任务 ID 和确认时快照；固定版本见[参数目录](requests.md#download-station) | 单项/批量结果逐项核对，部分成功保留；旧 `finish` 枚举当前不产生请求 |
-| 移动控制恢复 `loadDownloadTaskControlState` | 公开 `Task.list` v1 | 完整分页、单一合法任务编号 | 仅查询，匹配原身份及目标状态；本机终态保存后 `acknowledgeDownloadTaskControlResult` 清理进程内旧保护，不产生 NAS 请求 |
-| 保存位置编辑与恢复 | 公开 `Task.edit` v2、`Task.list` v1 | 单项 `id,destination`；完整目录重读原身份与原位置，能力需同时含读取 v1 与编辑 v2 | 返回必须有唯一同编号 `error`；成功还要回读目标位置，未知只查询，未开始项显式继续/取消 |
-| 删除任务／结束并移出未完成文件 | `Task.delete` | `id`、`force_complete`；共享旧参数名 `removeData` 仅为调用兼容 | `false` 移除任务，`true` 请求把未完成文件移入目标目录；不是删除下载数据，列表消失也不能证明文件已移动 |
-| 移动单项/多项移除与恢复 | `removeDownloadTask/reviewDownloadTaskRemoval` → 公开 Task.delete/list v1 | 原任务编号/名称/大小/位置摘要，明确的 `forceComplete`；逐项 `id,force_complete` | 写前保存、严格的唯一 id/error 回执、完整清单回读；仅确认任务移除，不推定文件状态 |
-| BT 搜索 | `BTSearch.getModule/getCategory/start/list/clean` | v1；模块、关键词、分类、排序、分页和任务 ID | 仅管理本次搜索任务，取消/结束清理自己的任务 |
-| 设置 | `Info.getinfo/getconfig/setserverconfig`、`Schedule.getconfig/setconfig` | 领域路径 `loadDownloadSettingsSnapshot/changeDownloadSettings/reviewDownloadSettings`；Info 优先 v2，能力仅含 v1 时不编辑默认目录；Schedule v1 | 当前管理权限、字段存在性、原值比较、分区差量及只读恢复；分别核对各设置分区 |
+| 服务信息 | `DownloadStation.Info` / `getinfo` / `1...2` | 无 | `{ is_manager: bool, version: int, version_string: string }` |
+| 全局设置 | `DownloadStation.Info` / `getconfig` / `1...2` | 无 | `{ bt_max_download: int, bt_max_upload: int, default_destination: string, emule_default_destination: string, emule_enabled: bool, emule_max_download: int, emule_max_upload: int, ftp_max_download: int, http_max_download: int, nzb_max_download: int, unzip_service_enabled: bool }` |
+| 速度统计 | `DownloadStation.Statistic` / `getinfo` / `1` | 无 | `{ speed_download: int, speed_upload: int, emule_speed_download: int, emule_speed_upload: int }`（字节/秒；允许数字字符串/空值容错） |
+| 计划开关 | `DownloadStation.Schedule` / `getconfig` / `1` | 无 | `{ enabled: bool, emule_enabled: bool }` |
+| 任务列表（公开） | `DownloadStation.Task` / `list` / `1` | `offset: int`, `limit: int`（快照 1000 / 完整目录每页 500）, `additional: "detail,transfer"`（逗号分隔字符串！） | `{ offset: int, total: int, tasks: [{ id: string, title: string, size: int64, status: string, type: string, username: string, additional: { detail: {...}, transfer: { size_downloaded, size_uploaded, speed_download, speed_upload } } }] }` |
+| 单项任务详情 | `DownloadStation.Task` / `getinfo` / `1` | `id: string`, `additional: "detail,transfer,file,tracker,peer"` | `{ tasks: [TaskPayload] }`（含 `file/tracker/peer`）；文件名不视作 NAS 绝对路径 |
+| 任务列表（内部备用） | `DownloadStation2.Task` / `list` / `2` | `offset: int`, `limit: int`, `type: []`, `type_inverse: true`（全类型筛选推荐写法，枚举未知类型会返回 `120`）, `additional: ["detail","transfer"]`（JSON 数组！） | `{ offset: int, total: int, task: [{ id: string, title: string, size: int64, status: int, type: string, username: string, additional: { detail, transfer } }] }` — **注意列表键为单数 `task`，且 `status` 为整数而非字符串**！详见[备用接口记录](../discovery/endpoints/download-station2-fallback.md) |
+| 速度统计与默认位置（内部备用） | `DownloadStation2.Task.Statistic` / `get` / `1`、`Settings.Location` / `get` / `1` | 无 | `Statistic.get`→`{ download_rate: int, upload_rate: int }`（**字段名与公开接口 `speed_download`/`speed_upload` 不同**）；`Settings.Location.get`→`{ default_destination, enable_torrent_nzb_watch, enable_delete_torrent_nzb_watch, torrent_nzb_watch_folder }` |
+| RSS 站点与条目 | `DownloadStation.RSS.Site` / `list` v1、`RSS.Feed` / `list` v1 | `Site`: `offset, limit`；`Feed`: **`id: int`（必填）**, `offset, limit` | `Site` 仅接受 `sites` 或 `site` 容器（`is_updating: bool`）；`Feed` 大小为十进制字节字符串 |
+| BT 搜索选项与结果 | `DownloadStation.BTSearch` / `getModule`, `getCategory`, `list` / `1` | `list`: `taskid, offset, limit, sort_by, sort_direction, filter_category, filter_title` | `getModule`→`{ modules: [{ id, title, enabled }] }`；无 BT 搜索分类/任务时 `getCategory` 实测返回 `403`；仅操作本次 `taskid`，结束后须调 `clean` |
 
-上述 1000 项是当前 macOS 摘要入口的读取范围，不代表 NAS 永远只有 1000 项或已经读取全量。若目标端需要完整任务目录，应按已记录分页契约实现独立切片，不能在文档中把当前限制改写为已解决。
+## 3. 写操作接口规范
 
-
-### 逐次创建选项
-
-链接、任务文件与 BT 搜索结果都进入明确提交表单，选择文件或搜索结果不立即创建；目录可选，恢复默认时省略 `destination`。File Station 选择结果仅移除路径首个 `/`，其余合法名称保持原值；目录可浏览不等于有创建权限。任务文件的 `unzip_password` 通过安全输入框提供，只在当次内存与受保护 multipart 正文使用，空字符串表示省略，前后或全部空格仍是密码原值。原校验先修剪后检查会吞掉密码边缘换行，现按原值拒绝换行/空字符，不能把非法值静默改成另一密码。
-
-## 编辑与 RSS 的官方证据边界
-
-来源为 [Synology Download Station Web API 指南](https://global.download.synology.com/download/Document/Software/DeveloperGuide/Package/DownloadStation/All/enu/Synology_Download_Station_Web_API.pdf)（2014-03-26）。第 26–27 页 Task.edit 的请求及响应字段要求 v2 及以后，示例 URL 中的 v1 不作为版本门禁依据。新的目的地编辑请求应固定 v2，能力不包含 v2 时不发送。Android现行代码已发送edit v2、链接create v3；旧v1/v2样例仅保留历史测试用途，不代表当前版本。
-
-第 32–35 页仅提供公开 RSS.Site.list/refresh 与 RSS.Feed.list。订阅查看、更新和条目创建下载分别处理；Site 标识为整数，Feed.list 必须指定站点 `id`，不能照抄漏传 id 的文档示例。字段表使用 `sites` 而示例使用 `site`，读取器只接受这两个有来源的容器；同时出现时拒绝猜测。Site 的 `is_updating` 必须是布尔，时间是非负整数；Feed 大小是十进制字节字符串，与 BT 搜索的数值大小不同。不能推定订阅创建/删除或自动下载规则方法。所有以上说明仍是公开文档、源码及合成证据，没有新增真实 NAS 行为结论。
-
-
-## 关键语义
-
-- `force_complete` 不是删除数据开关，也不是单独的完成做种方法。当前 macOS 提供删除任务和“结束并移出未完成文件”两种选择；客户端不得照旧参数名误译为删除文件。任务编辑、RSS 或额外控制能力需核对实际 Repository 与独立契约，不由本表笼统推定已实现。
-- 目标目录创建使用其真实支持版本；有 destination 的请求不得降成 v1 后静默忽略目录。
-- 原始任务状态、正在执行的控制请求和最终结果分别呈现；错误、正在进行、已结束不互相替代。
-- 上传任务文件、下载任务运行、实际内容完成是不同阶段。网络中断后先查询原创建/控制结果，禁止为了“重试”制造重复任务。
-
-精确字段、参数格式、会话位置和策略见[请求参数目录](requests.md#download-station)；相关测试在 [DsmNetwork/Tests](../../../apple/Packages/DsmNetwork/Tests/) 的 `DsmServiceManagementRepositoryTests` 和请求快照回归。界面主入口为 [ServiceManagementView](../../../apple/Apps/DsmMac/Sources/ServiceManagementView.swift)。
-
-其他端对齐领域结果与安全行为，任务通知、文件选择、下载位置权限及后台执行采用目标平台实现。公开/内部降级、权限不足、目的地版本不足、部分失败、未知回执和真实 NAS 任务完成均需分别验收。
-
-## 实现与验证范围
-
-
-原始目录和密码不写恢复记录；同一任务文件改变目录/密码不能重发未知创建。暂停/继续/移除结果用完整分页目录读取；内部备用摘要不能充当完整清单。已提交项只读恢复，剩余未提交项显式继续或取消。
+| 领域操作 | API / Method / Version | 请求参数 | 返回值与安全/回读约束 |
+| --- | --- | --- | --- |
+| 链接创建任务 | `DownloadStation.Task` / `create` / 固定 `3` | `uri: string`, 可选 `destination: string`（去掉首个 `/` 后的共享相对路径；默认目录时省略） | 不得降级 v1/v2 静默丢失 `destination`；未知回执禁止重发制造重复任务 |
+| 种子/文件创建任务 | `DownloadStation.Task` / `create` / `1...2`（multipart） | `.torrent/.nzb/.txt` 二进制 `file`、可选 `destination`、可选 `unzip_password`（仅当次内存发送，原值保留空格、拒绝换行/空字符） | 上传成功不等于下载完成；目录与密码不写入持久化恢复记录 |
+| 暂停 / 继续任务 | `DownloadStation.Task` / `pause` & `resume` / `1` | `id: string`（逗号分隔） | 返回 `[{ id: string, error: int }]`；逐项校验回执并回读状态 |
+| 编辑保存位置 | `DownloadStation.Task` / `edit` / 固定 `2` | `id: string`, `destination: string` | 要求同时具备 `list` v1 与 `edit` v2；返回须含唯一同 ID `error == 0`，随后回读目标位置确认 |
+| 删除任务 / 移出未完成文件 | `DownloadStation.Task` / `delete` / `1` | `id: string`, `force_complete: bool` | **`force_complete` 不是删除下载数据**：`false` 移除任务，`true` 请求把未完成文件移入目标目录。须逐项核对 `error` 并回读完整列表确认任务消失 |
+| 刷新 RSS 站点 | `DownloadStation.RSS.Site` / `refresh` / `1` | `id: int` | 仅触发站点刷新 |
+| BT 搜索启停 | `DownloadStation.BTSearch` / `start`, `clean` / `1` | `start`: `keyword`, `module`；`clean`: `taskid` | `start`→`{ taskid }`；离开或取消时清理本次 `taskid` |
+| 保存下载与计划设置 | `DownloadStation.Info` / `setserverconfig` / `2`（或 `1`）、`Schedule` / `setconfig` / `1` | 差量传递 `bt_max_download`, `bt_max_upload`, `http_max_download`, `default_destination`（仅 v2）, `emule_enabled`, `unzip_service_enabled`；计划传 `enabled`, `emule_enabled` | 需管理员权限，写前核对原值，写后分区回读验证 |
