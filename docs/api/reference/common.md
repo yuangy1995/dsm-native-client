@@ -11,7 +11,7 @@
 | 当前 Apple 请求编码 | [DsmRequest.swift](../../../apple/Packages/DsmNetwork/Sources/DsmRequest.swift) |
 | HTTP/DSM 响应信封 | [DsmAPIClient.swift](../../../apple/Packages/DsmNetwork/Sources/DsmAPIClient.swift) |
 | 能力名称和已支持区间 | [DsmCapabilityDiscovery.swift](../../../apple/Packages/DsmNetwork/Sources/DsmCapabilityDiscovery.swift) |
-| 错误分类 | [DsmErrorMapper.swift](../../../apple/Packages/DsmNetwork/Sources/DsmErrorMapper.swift)、[错误契约目录](../../../contracts/error-codes/) |
+| 错误分类 | [DsmErrorMapper.swift](../../../apple/Packages/DsmNetwork/Sources/DsmErrorMapper.swift)、[DsmErrorMapping.kt](../../../android/app/src/main/java/io/github/qwertyuiop1995/dsmnativeclient/network/DsmErrorMapping.kt)、[DsmApiClient.Transport.cs](../../../windows/src/LanStash.Infrastructure/Transport/DsmApiClient.Transport.cs) |
 | 写入结果 | [MutationResult.swift](../../../apple/Packages/DsmCore/Sources/MutationResult.swift)、[Schema](../../../contracts/schemas/mutation-result.schema.json) |
 | 原始字段的精确样例 | [请求参数目录](requests.md)和其中的 JSON 链接 |
 | 私有接口真实证据 | [发现记录](../discovery/README.md)和[兼容索引](../../../contracts/private-api/compatibility.json) |

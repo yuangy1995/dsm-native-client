@@ -238,6 +238,7 @@ final class MobileChatPresentationTests: XCTestCase {
         let model = try sourceFile("Sources/Features/Chat/MobileChatModel.swift")
         let deletion = try sourceFile("Sources/Features/Chat/MobileChatDeletionModel.swift")
         let store = try sourceFile("Sources/Features/Chat/MobileChatDeletionStore.swift")
+        let envelopeStore = try sourceFile("Sources/Features/Activity/MobileProtectedEnvelopeStore.swift")
         let repository = try sourceFile("Sources/Features/Chat/MobileReadOnlyChatRepository.swift")
 
         XCTAssertTrue(source.contains("struct MobileChatMessageRow: View"))
@@ -266,7 +267,8 @@ final class MobileChatPresentationTests: XCTestCase {
         XCTAssertTrue(model.contains("deletion.createBatch([message])"))
         XCTAssertTrue(deletion.contains("recoverMessageDeletion"))
         XCTAssertTrue(store.contains("message-deletions-v1.json"))
-        XCTAssertTrue(store.contains(".completeFileProtection"))
+        XCTAssertTrue(store.contains("MobileProtectedEnvelopeStore.save("))
+        XCTAssertTrue(envelopeStore.contains(".completeFileProtection"))
         XCTAssertTrue(repository.contains(".deleteOwnMessage"))
         XCTAssertFalse(source.contains("forwardMessage("))
         XCTAssertFalse(source.contains("closeConversation("))

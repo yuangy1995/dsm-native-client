@@ -10,6 +10,41 @@ internal static class PhotoPreviewVideoSignature
 {
     private readonly record struct Box(string Type, long Start, long Data, long End);
     private const int MaximumTableBytes = 64 * 1024 * 1024;
+
+    /// <summary>直接从 MP4/MOV 视频轨 tkhd 变换矩阵读取旋转角度，避免依赖 Windows 属性索引缓存。</summary>
+    internal static int TryReadVideoRotationDegrees(string path)
+    {
+        try
+        {
+            using var file = File.OpenRead(path);
+            var roots = Boxes(file, 0, file.Length);
+            var movie = roots.FirstOrDefault(b => b.Type == "moov");
+            if (movie.Type != "moov") return 0;
+            foreach (var track in Boxes(file, movie.Data, movie.End).Where(b => b.Type == "trak"))
+            {
+                var parts = Boxes(file, track.Data, track.End);
+                var mdia = parts.FirstOrDefault(b => b.Type == "mdia");
+                if (mdia.Type != "mdia") continue;
+                var hdlr = Boxes(file, mdia.Data, mdia.End).FirstOrDefault(b => b.Type == "hdlr");
+                if (hdlr.Type != "hdlr" || Four(Data(file, hdlr), 8) != "vide") continue;
+                var tkhd = parts.FirstOrDefault(b => b.Type == "tkhd");
+                if (tkhd.Type != "tkhd") continue;
+                var header = Data(file, tkhd);
+                var matrixOffset = Version(header) == 1 ? 52 : 40;
+                var a = unchecked((int)U32(header, matrixOffset));
+                var b = unchecked((int)U32(header, matrixOffset + 4));
+                if (a == 0 && b > 0) return 90;
+                if (a == 0 && b < 0) return 270;
+                if (a < 0 && b == 0) return 180;
+                return 0;
+            }
+            return 0;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
     internal static SynologyPhotoVideoSignature Read(string path, CancellationToken token)
     {
         using var file = File.OpenRead(path); var roots = Boxes(file, 0, file.Length);

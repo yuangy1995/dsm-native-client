@@ -2,7 +2,6 @@ using LanStash.App.Localization;
 using LanStash.App.Features.Files;
 using LanStash.App.Features.Files.Downloads;
 using LanStash.App.Features.Files.Mutations;
-using LanStash.App.Features.Photos.Import;
 using LanStash.Domain;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
@@ -11,6 +10,20 @@ using Windows.Storage;
 using WinRT.Interop;
 
 namespace LanStash.App.Features.Transfers;
+
+internal sealed record PhotoMediaUploadStart(Guid ActivityId);
+
+internal sealed record PhotoMediaUploadFinished(
+    Guid ActivityId,
+    string ProfileId,
+    string FolderPath,
+    MutationResult Result);
+
+internal sealed record PhotoMediaUploadInterrupted(
+    Guid ActivityId,
+    string ProfileId,
+    string FolderPath,
+    bool IsCancelled);
 
 internal interface IWindowsTransferSavePicker
 {
