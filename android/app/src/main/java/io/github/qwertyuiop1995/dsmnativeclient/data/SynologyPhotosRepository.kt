@@ -7,6 +7,7 @@ import io.github.qwertyuiop1995.dsmnativeclient.network.SynologyPhotoPreviewEven
 import io.github.qwertyuiop1995.dsmnativeclient.network.SynologyPhotoConvertedPreview
 import io.github.qwertyuiop1995.dsmnativeclient.photos.SynologyPhotosPreviewConverter
 import io.github.qwertyuiop1995.dsmnativeclient.network.photoApiPath
+import io.github.qwertyuiop1995.dsmnativeclient.network.supportsJsonVersion
 import io.github.qwertyuiop1995.dsmnativeclient.data.SynologyPhotosCodec.array
 import io.github.qwertyuiop1995.dsmnativeclient.data.SynologyPhotosCodec.boolean
 import io.github.qwertyuiop1995.dsmnativeclient.data.SynologyPhotosCodec.encode
@@ -700,7 +701,7 @@ class SynologyPhotosRepository internal constructor(
     private fun capability(suffix: String, version: Int, space: SynologyPhotoSpace? = null): ApiCapability {
         val name = "${if (space == SynologyPhotoSpace.SHARED) "SYNO.FotoTeam" else "SYNO.Foto"}.$suffix"
         val value = capabilities[name] ?: throw SynologyPhotoFailure(SynologyPhotoFailureKind.UNAVAILABLE)
-        if (value.name != name || version !in value.minVersion..value.maxVersion || !value.requestFormat.equals("JSON", true)) {
+        if (value.name != name || !value.supportsJsonVersion(version)) {
             throw SynologyPhotoFailure(SynologyPhotoFailureKind.UNAVAILABLE)
         }
         try { photoApiPath(value.path) } catch (_: IllegalArgumentException) { throw SynologyPhotoFailure(SynologyPhotoFailureKind.UNAVAILABLE) }

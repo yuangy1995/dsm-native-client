@@ -29,15 +29,12 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
-import okio.BufferedSink
 
 /**
  * DSM WebAPI 的统一传输层。请求正文、SID、令牌和用户数据不会写入日志。
@@ -141,23 +138,29 @@ class DsmApiClient(
         otp: String? = null,
         deviceName: String = "LanStash Android",
         deviceId: String? = null,
+        capability: ApiCapability? = null,
     ): DsmSession {
+        val resolvedVersion = capability?.version(7)?.coerceIn(3, 7) ?: 7
+        val resolvedPath = capability?.resolvedApiPath() ?: "/webapi/auth.cgi"
+        val normalizedOtp = otp?.trim()?.takeIf { it.isNotEmpty() }
         val parameters = buildMap {
             put("api", "SYNO.API.Auth")
-            put("version", "7")
+            put("version", resolvedVersion.toString())
             put("method", "login")
             put("account", profile.username)
             put("passwd", password)
             put("session", "FileStation")
             put("format", "sid")
-            put("enable_syno_token", "yes")
-            put("enable_device_token", "yes")
-            put("device_name", deviceName)
-            otp?.takeIf { it.isNotBlank() }?.let { put("otp_code", it) }
-            deviceId?.takeIf { it.isNotBlank() }?.let { put("device_id", it) }
+            if (resolvedVersion >= 6) {
+                put("enable_syno_token", "yes")
+                put("enable_device_token", "yes")
+                put("device_name", deviceName)
+                deviceId?.takeIf { it.isNotBlank() }?.let { put("device_id", it) }
+            }
+            normalizedOtp?.let { put("otp_code", it) }
         }
-        val result = request(profile, "/webapi/auth.cgi", parameters)
-        val data = requireSuccess(result, authenticationRequest = true)
+        val result = request(profile, resolvedPath, parameters)
+        val data = requireSuccess(result, authenticationRequest = true, otpSubmitted = normalizedOtp != null)
         val sid = data.string("sid")
             ?: throw DsmFailure(
                 null,
@@ -174,14 +177,16 @@ class DsmApiClient(
         )
     }
 
-    suspend fun logout(profile: NasProfile, session: DsmSession) {
+    suspend fun logout(profile: NasProfile, session: DsmSession, capability: ApiCapability? = null) {
+        val resolvedVersion = capability?.version(7)?.coerceIn(3, 7) ?: 7
+        val resolvedPath = capability?.resolvedApiPath() ?: "/webapi/auth.cgi"
         runCatching {
             request(
                 profile,
-                "/webapi/auth.cgi",
+                resolvedPath,
                 mapOf(
                     "api" to "SYNO.API.Auth",
-                    "version" to "7",
+                    "version" to resolvedVersion.toString(),
                     "method" to "logout",
                     "session" to "FileStation",
                 ),
@@ -443,15 +448,14 @@ class DsmApiClient(
             kind = DsmErrorKind.FEATURE_UNSUPPORTED,
         )
         val safeFilename = filename.replace(Regex("[\\r\\n\"]"), "_")
-        fun value(text: String) = if (capability.requestFormat.equals("JSON", true)) kotlinx.serialization.json.JsonPrimitive(text).toString() else text
         val multipart = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("api", capability.name)
             .addFormDataPart("version", version.toString())
             .addFormDataPart("method", "create")
-            .addFormDataPart("channel_id", value(conversationId))
-            .addFormDataPart("type", value("file"))
-            .addFormDataPart("message", value(message))
+            .addFormDataPart("channel_id", capability.encodeParameter(conversationId))
+            .addFormDataPart("type", capability.encodeParameter("file"))
+            .addFormDataPart("message", capability.encodeParameter(message))
             .addFormDataPart("is_thread", "false")
             .addFormDataPart("_sid", session.sid)
             .apply {
@@ -923,7 +927,11 @@ class DsmApiClient(
         }
     }
 
-    private fun requireSuccess(envelope: JsonObject, authenticationRequest: Boolean = false): JsonObject {
+    private fun requireSuccess(
+        envelope: JsonObject,
+        authenticationRequest: Boolean = false,
+        otpSubmitted: Boolean = false,
+    ): JsonObject {
         if (envelope["success"]?.jsonPrimitive?.booleanOrNull == true) {
             return when (val data = envelope["data"]) {
                 is JsonObject -> data
@@ -932,11 +940,14 @@ class DsmApiClient(
             }
         }
         val code = (envelope["error"] as? JsonObject)?.int("code")
-        throw mapFailure(code, authenticationRequest)
+        throw mapFailure(code, authenticationRequest, otpSubmitted)
     }
 
-    private fun mapFailure(code: Int?, authenticationRequest: Boolean = false): DsmFailure =
-        reportAccessFailure(dsmApiFailure(code, authenticationRequest))
+    private fun mapFailure(
+        code: Int?,
+        authenticationRequest: Boolean = false,
+        otpSubmitted: Boolean = false,
+    ): DsmFailure = reportAccessFailure(dsmApiFailure(code, authenticationRequest, otpSubmitted))
 
     private fun reportAccessFailure(failure: DsmFailure): DsmFailure = failure.also {
         if (it.kind == DsmErrorKind.PERMISSION_DENIED || it.kind == DsmErrorKind.SESSION_EXPIRED) onAccessFailure()
@@ -947,16 +958,18 @@ class DsmApiClient(
         enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 if (continuation.isCancelled) return
+                val review = e.findCertificateReview()
                 continuation.resumeWithException(
                     DsmFailure(
                         null,
                         "Could not connect to the NAS",
                         "Check the network connection and NAS address.",
-                        kind = when (e) {
-                            is LocalNetworkPermissionException -> DsmErrorKind.LOCAL_NETWORK_PERMISSION_REQUIRED
-                            is javax.net.ssl.SSLException -> DsmErrorKind.TLS_UNTRUSTED
+                        kind = when {
+                            e is LocalNetworkPermissionException -> DsmErrorKind.LOCAL_NETWORK_PERMISSION_REQUIRED
+                            review != null || e is javax.net.ssl.SSLException -> DsmErrorKind.TLS_UNTRUSTED
                             else -> DsmErrorKind.CONNECTION_FAILED
                         },
+                        certificateReview = review,
                     )
                 )
             }

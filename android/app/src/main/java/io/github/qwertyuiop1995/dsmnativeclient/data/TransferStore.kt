@@ -1,8 +1,7 @@
 package io.github.qwertyuiop1995.dsmnativeclient.data
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.domain.FileServerMutationExpectedOutput
 import io.github.qwertyuiop1995.dsmnativeclient.domain.TransferState
 import kotlinx.serialization.builtins.ListSerializer
@@ -30,10 +29,7 @@ class TransferStore internal constructor(
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) {
     constructor(context: Context, json: Json = Json { ignoreUnknownKeys = true }) : this(
-        EncryptedSharedPreferences.create(context, PREFERENCES_NAME,
-            MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM), json)
+        AppEncryptedPreferences.get(context, PREFERENCES_NAME), json)
 
     internal fun snapshot(): PersistedTransferSnapshot = synchronized(TRANSFER_STORE_LOCK) {
         PersistedTransferSnapshot(all(), allUploads(), allServers(), allVirtualMachineImageImports())

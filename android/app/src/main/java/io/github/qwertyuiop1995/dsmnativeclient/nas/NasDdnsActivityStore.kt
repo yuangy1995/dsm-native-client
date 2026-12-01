@@ -1,9 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.nas
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.DdnsMutationOperation
 import io.github.qwertyuiop1995.dsmnativeclient.data.nas.*
 import io.github.qwertyuiop1995.dsmnativeclient.domain.*
@@ -23,9 +22,7 @@ import kotlinx.serialization.json.Json
 }
 /** 仅保存原账号与不可逆摘要；瞬时动作未知可以关闭，但原结果不被删除或改写为成功。 */
 internal class NasDdnsActivityStore(private val preferences: SharedPreferences) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_ddns_activity",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV, EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM))
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_ddns_activity"))
     private val json = Json { encodeDefaults = true }; private var failed = false
     fun records(owner: WorkspaceOwner) = synchronized(lock) { all().filter { it.owner.hasSameIdentity(owner) }.sortedByDescending { it.createdAt } }
     fun begin(record: NasDdnsRecordActivity) = synchronized(lock) {

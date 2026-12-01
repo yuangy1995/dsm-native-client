@@ -394,12 +394,6 @@ final class ServiceManagementModel {
         try await repository.loadContainerImageTags(repository: repositoryName)
     }
 
-    func pullImage(repositoryName: String, tag: String) async -> Bool {
-        await perform(module: .containers, success: L10n.string("ui.df147517215114fa")) {
-            try await self.repository.pullContainerImage(repository: repositoryName, tag: tag)
-        }
-    }
-
     func clearMessage() {
         message = nil
         messageIsError = false

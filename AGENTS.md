@@ -64,7 +64,7 @@
 - 遵循[发现流程](docs/api/discovery/README.md)。开始前记录 DSM 版本、build、Update、相关套件版本、日期、连接与权限类别和证据来源，不得只保留在对话中。
 - 使用浏览器已登录会话时，只观察官方页面产生的必要请求；不得导出或提交原始 HAR，不得记录 Cookie、SID、SynoToken、DID、主机、账号、真实路径、消息或日志正文。
 - 发现阶段默认只读，不得为探测而触发创建、修改、删除、启动、停止、安装、卸载、重启、关机、网络或权限变更。写接口只在用户明确授权的专用测试环境中验证。
-- 每个内部接口或紧密关联端点组建立稳定记录，并同步 `contracts/private-api/compatibility.json`。记录 API 名称、路径、方法、版本、参数与响应结构、权限、副作用、能力探测、失败语义、降级策略、证据等级和覆盖环境（模板见[端点模板](docs/api/discovery/endpoints/TEMPLATE.md)）。
+- 每个内部接口或紧密关联端点组建立稳定记录，并同步 `contracts/private-api/compatibility.json`。记录 API 名称、路径、方法、版本、参数与响应结构、权限、副作用、能力探测、失败语义、降级策略、证据等级和覆盖环境（格式见[端点维护边界](docs/api/discovery/README.md#endpoint-template)）。
 - 不同 NAS 使用 `lab-a`、`lab-b` 等不含设备信息的匿名别名，不得使用设备名、型号、序列号或地址作为标识；同机升级保留旧基线为 `historical`，并以 `supersedes` 串联。
 - 证据严格区分 `static`、`observed`、`read-verified`、`behavior-verified`、`failed`（定义见[发现流程](docs/api/discovery/README.md#证据等级)）。静态线索、观察到的请求或其他版本结果，不得表述为当前版本已验证。
 - 内部操作按实际 API 能力、参数语义、当前账号与对象权限、必要确认、重复提交保护和结果复查开放；不得按 DSM、build、套件或客户端类型的精确版本白名单禁用，也不得仅为版本匹配附加系统管理读取权限。未实测版本保持未确认状态。

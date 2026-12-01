@@ -9,13 +9,47 @@ internal sealed class DesktopCloudDriveStore(string? path = null)
         int Version,
         IReadOnlyList<DesktopDriveMapping> Mappings,
         IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, string>> ItemPaths,
-        IReadOnlyDictionary<Guid, DesktopDriveMappingRuntime>? Runtimes);
+        IReadOnlyDictionary<Guid, DesktopDriveMappingRuntime>? Runtimes,
+        bool RegistrationEnabled = false);
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly string _path = path ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "LanStash",
         "desktop-drives-v1.json");
+
+    internal async Task<bool> LoadRegistrationEnabledAsync()
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return (await LoadSnapshotUnlockedAsync().ConfigureAwait(false)).RegistrationEnabled;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    internal async Task SaveRegistrationEnabledAsync(bool enabled)
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var snapshot = await LoadSnapshotUnlockedAsync().ConfigureAwait(false);
+            if (snapshot.RegistrationEnabled == enabled)
+            {
+                return;
+            }
+            await SaveSnapshotUnlockedAsync(
+                snapshot with { Version = 3, RegistrationEnabled = enabled })
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
 
     internal async Task<IReadOnlyList<DesktopDriveMapping>> LoadAsync()
     {
@@ -45,7 +79,7 @@ internal sealed class DesktopCloudDriveStore(string? path = null)
                 .Where(item => mappingIds.Contains(item.Key))
                 .ToDictionary(item => item.Key, item => item.Value);
             await SaveSnapshotUnlockedAsync(
-                new Snapshot(3, mappings, itemPaths, runtimes)).ConfigureAwait(false);
+                snapshot with { Version = 3, Mappings = mappings, ItemPaths = itemPaths, Runtimes = runtimes }).ConfigureAwait(false);
         }
         finally
         {
@@ -295,21 +329,8 @@ internal sealed class DesktopCloudDriveStore(string? path = null)
 
     private async Task SaveSnapshotUnlockedAsync(Snapshot snapshot)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        var temporaryPath = $"{_path}.{Guid.NewGuid():N}.tmp";
-        try
-        {
-            await File.WriteAllTextAsync(
-                temporaryPath,
-                JsonSerializer.Serialize(snapshot)).ConfigureAwait(false);
-            File.Move(temporaryPath, _path, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temporaryPath))
-            {
-                File.Delete(temporaryPath);
-            }
-        }
+        await AtomicTextFile.WriteAllTextAsync(
+            _path,
+            JsonSerializer.Serialize(snapshot)).ConfigureAwait(false);
     }
 }

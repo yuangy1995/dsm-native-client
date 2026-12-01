@@ -58,7 +58,6 @@ final class MobileChatForwardStore {
         var hasPlanned: Bool { items.contains { $0.phase == .planned } || destinations.contains { $0.phase == .planned } }
         var targetIDs: [String] { Array(Set(destinations.filter { $0.phase == .complete }.compactMap(\.conversationID))).sorted() }
     }
-    private struct Envelope: Codable { let version: Int; let entries: [Entry] }
     private let root: URL
     private(set) var entries: [Entry] = []
     private(set) var failed = false
@@ -69,7 +68,7 @@ final class MobileChatForwardStore {
         do {
             let url = self.root.appendingPathComponent("forwarding-v1.json")
             if FileManager.default.fileExists(atPath: url.path) {
-                let value = try JSONDecoder().decode(Envelope.self, from: Data(contentsOf: url))
+                let value = try JSONDecoder().decode(MobileProtectedEnvelopeStore.Envelope<Entry>.self, from: Data(contentsOf: url))
                 guard value.version == 1 else { throw MobileTransferRecoveryStore.StoreError.invalidRecord }
                 try validate(value.entries); entries = value.entries
             }
@@ -155,9 +154,7 @@ final class MobileChatForwardStore {
         guard !failed else { throw MobileTransferRecoveryStore.StoreError.invalidRecord }
         try validate(value)
         do {
-            try MobileTransferRecoveryStore.prepareDirectory(root)
-            try JSONEncoder().encode(Envelope(version: 1, entries: value)).write(
-                to: root.appendingPathComponent("forwarding-v1.json"), options: [.atomic, .completeFileProtection])
+            try MobileProtectedEnvelopeStore.save(value, to: root, fileName: "forwarding-v1.json", version: 1)
             entries = value
         } catch { failed = true; throw error }
     }

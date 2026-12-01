@@ -2,17 +2,31 @@ name: Windows Build
 
 on:
   workflow_dispatch:
+    inputs:
+      run_ui_smoke:
+        description: "运行合成原生 UI 冒烟（zh-CN）并上传报告"
+        required: false
+        default: false
+        type: boolean
   push:
     paths:
       - "windows/**"
+      - "contracts/request-fixtures/**"
+      - "contracts/fixtures-redacted/**"
       - ".github/workflows/windows-build.yml"
   pull_request:
     paths:
       - "windows/**"
+      - "contracts/request-fixtures/**"
+      - "contracts/fixtures-redacted/**"
       - ".github/workflows/windows-build.yml"
 
 permissions:
   contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test-and-build:
@@ -38,13 +52,44 @@ jobs:
           --configuration Release
           --no-restore
           --logger "console;verbosity=normal"
+          --logger "trx;LogFileName=windows-tests.trx"
+          --results-directory TestResults
           --blame-hang
           --blame-hang-timeout 2m
 
-      - name: 构建 WinUI x64
+      - name: 构建并生成 Windows 便携测试包（x64 与 ARM64）
         working-directory: windows
-        run: dotnet build src/LanStash.App/LanStash.App.csproj --configuration Release --runtime win-x64 --no-restore
+        shell: pwsh
+        env:
+          LANSTASH_NON_INTERACTIVE: "1"
+          LANSTASH_BUILD_TYPE: "Release"
+          LANSTASH_TARGET_PLATFORM: "both"
+          LANSTASH_RUN_TESTS: "0"
+          LANSTASH_SELF_CONTAINED: "1"
+          LANSTASH_LAUNCH_AFTER: "0"
+        run: ./package.ps1
 
-      - name: 构建 WinUI ARM64
+      - name: 运行合成原生 UI 冒烟（可选）
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_smoke }}
         working-directory: windows
-        run: dotnet build src/LanStash.App/LanStash.App.csproj --configuration Release --runtime win-arm64 --no-restore
+        shell: pwsh
+        run: ./tests/UiSmoke/run.ps1 -Language zh-CN
+
+      - name: 上传 Windows 便携测试包
+        uses: actions/upload-artifact@v7
+        with:
+          name: LanStash-Windows
+          path: |
+            windows/dist/*/*.zip
+            windows/dist/*/*.zip.sha256
+          if-no-files-found: error
+
+      - name: 上传 Windows 测试与冒烟报告
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: LanStash-Windows-reports
+          path: |
+            windows/TestResults/**
+            windows/dist/ui-review-*/**
+          if-no-files-found: warn

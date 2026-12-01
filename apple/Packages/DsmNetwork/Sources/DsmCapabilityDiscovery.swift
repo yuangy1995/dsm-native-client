@@ -464,7 +464,7 @@ public struct DsmCapabilityDiscovery: Sendable {
     }
 
     private static let supportedRanges: [String: ClosedRange<Int>] = [
-        DsmAPIName.authentication: 3...6,
+        DsmAPIName.authentication: 3...7,
         DsmAPIName.desktopInitData: 1...1,
         DsmAPIName.fileStationInfo: 1...2,
         DsmAPIName.fileStationList: 1...2,

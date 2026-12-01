@@ -63,7 +63,7 @@ internal class NasRegionSettingsModel(private val scope: CoroutineScope, private
                 repo.requireCurrentOwner(); store().begin(record)
                 val result = repo.nasRegion.save(plan) { store().checkpoint(owner, record.id, it) }
                 val saved = store().records(owner).single { it.id == record.id }
-                val latest = if (result.submitted) runCatching { repo.nasRegion.load() }.getOrNull() else value.current
+                val latest = if (result.submitted) io.github.qwertyuiop1995.dsmnativeclient.suspendRunCatching { repo.nasRegion.load() }.getOrNull() else value.current
                 publish(repo) { it.copy(busy = false, saving = false, current = latest, record = saved, result = result,
                     original = it.original.takeUnless { result.submitted }, draft = it.draft.takeUnless { result.submitted }) }
             }

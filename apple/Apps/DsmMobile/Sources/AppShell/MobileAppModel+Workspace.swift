@@ -235,19 +235,4 @@ extension MobileAppModel {
             && selectedModule == module
             && isModuleVisible(module)
     }
-
-    func perform(_ success: String, operation: @escaping @MainActor () async throws -> Void) {
-        guard !actionInProgress else { return }
-        actionInProgress = true
-        message = nil
-        Task {
-            do {
-                try await operation()
-                message = success
-            } catch {
-                message = userMessage(error)
-            }
-            actionInProgress = false
-        }
-    }
 }

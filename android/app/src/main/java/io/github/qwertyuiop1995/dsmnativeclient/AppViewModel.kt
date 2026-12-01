@@ -44,54 +44,30 @@ import io.github.qwertyuiop1995.dsmnativeclient.data.PersistedServerTransfer
 import io.github.qwertyuiop1995.dsmnativeclient.data.PersistedUpload
 import io.github.qwertyuiop1995.dsmnativeclient.data.PersistedVirtualMachineImageImport
 import io.github.qwertyuiop1995.dsmnativeclient.data.PersistedVirtualMachineImageImportStage
-import io.github.qwertyuiop1995.dsmnativeclient.data.PersistedVirtualMachineImageType
 import io.github.qwertyuiop1995.dsmnativeclient.data.PhotoRepository
 import io.github.qwertyuiop1995.dsmnativeclient.data.TransferStore
 import io.github.qwertyuiop1995.dsmnativeclient.data.hasIncompleteDownloadDestination
 import io.github.qwertyuiop1995.dsmnativeclient.data.canRemoveFromHistory
 import io.github.qwertyuiop1995.dsmnativeclient.data.canRemoveFinishedUpload
-import io.github.qwertyuiop1995.dsmnativeclient.data.toMutationResult
-import io.github.qwertyuiop1995.dsmnativeclient.data.toFileBackgroundTaskPage
 import io.github.qwertyuiop1995.dsmnativeclient.data.toFileServerMutationTarget
 import io.github.qwertyuiop1995.dsmnativeclient.data.canRemoveFinishedServer
-import io.github.qwertyuiop1995.dsmnativeclient.data.toFileServerMutationVerification
 import io.github.qwertyuiop1995.dsmnativeclient.data.toPersistedFileBackgroundTaskSnapshot
 import io.github.qwertyuiop1995.dsmnativeclient.data.toPersistedMutationResult
 import io.github.qwertyuiop1995.dsmnativeclient.data.toPersistedServerExpectedOutput
 import io.github.qwertyuiop1995.dsmnativeclient.data.toPersistedServerTransfer
 import io.github.qwertyuiop1995.dsmnativeclient.data.UploadSource
-import io.github.qwertyuiop1995.dsmnativeclient.domain.ArchiveCompressionLevel
-import io.github.qwertyuiop1995.dsmnativeclient.domain.ArchiveFormat
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ChatConversation
-import io.github.qwertyuiop1995.dsmnativeclient.domain.ChatMessage
-import io.github.qwertyuiop1995.dsmnativeclient.domain.ChatDeliveryState
-import io.github.qwertyuiop1995.dsmnativeclient.domain.ChatUser
-import io.github.qwertyuiop1995.dsmnativeclient.domain.ChatReminder
-import io.github.qwertyuiop1995.dsmnativeclient.domain.ChatScheduledMessage
-import io.github.qwertyuiop1995.dsmnativeclient.domain.ConversationKind
-import io.github.qwertyuiop1995.dsmnativeclient.domain.ContainerOverview
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ContainerRegistryImage
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DownloadTask
-import io.github.qwertyuiop1995.dsmnativeclient.domain.DownloadTaskMutationAction
-import io.github.qwertyuiop1995.dsmnativeclient.domain.DownloadTaskMutationBaseline
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DownloadSettings
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DownloadRssSite
-import io.github.qwertyuiop1995.dsmnativeclient.domain.DownloadRssFeed
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DownloadBtSearchOptions
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DownloadDiscoveryTab
-import io.github.qwertyuiop1995.dsmnativeclient.domain.DownloadBtSearchResult
-import io.github.qwertyuiop1995.dsmnativeclient.domain.VirtualMachineCreation
-import io.github.qwertyuiop1995.dsmnativeclient.domain.VirtualMachineImageImport
 import io.github.qwertyuiop1995.dsmnativeclient.domain.safeTemporaryFileSuffix
-import io.github.qwertyuiop1995.dsmnativeclient.domain.VirtualMachineImageImportVerification
-import io.github.qwertyuiop1995.dsmnativeclient.domain.VirtualMachineTask
 import io.github.qwertyuiop1995.dsmnativeclient.domain.isEligibleForVirtualMachineImageImport
-import io.github.qwertyuiop1995.dsmnativeclient.domain.VirtualMachineSettings
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmFailure
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmErrorKind
 import io.github.qwertyuiop1995.dsmnativeclient.domain.FileItem
-import io.github.qwertyuiop1995.dsmnativeclient.domain.FileBackgroundTaskPage
-import io.github.qwertyuiop1995.dsmnativeclient.domain.FileBackgroundTaskSummary
 import io.github.qwertyuiop1995.dsmnativeclient.domain.FileShareLink
 import io.github.qwertyuiop1995.dsmnativeclient.domain.FileBrowserState
 import io.github.qwertyuiop1995.dsmnativeclient.domain.FileSortOption
@@ -102,7 +78,6 @@ import io.github.qwertyuiop1995.dsmnativeclient.domain.FilePreviewContent
 import io.github.qwertyuiop1995.dsmnativeclient.domain.FilePreviewKind
 import io.github.qwertyuiop1995.dsmnativeclient.domain.FilePreviewSequence
 import io.github.qwertyuiop1995.dsmnativeclient.domain.FileServerMutationExpectedOutput
-import io.github.qwertyuiop1995.dsmnativeclient.domain.FileServerMutationLifecycle
 import io.github.qwertyuiop1995.dsmnativeclient.domain.FileServerMutationOperation
 import io.github.qwertyuiop1995.dsmnativeclient.domain.FileServerMutationTarget
 import io.github.qwertyuiop1995.dsmnativeclient.domain.FileServerMutationVerification
@@ -110,59 +85,36 @@ import io.github.qwertyuiop1995.dsmnativeclient.domain.MediaDetails
 import io.github.qwertyuiop1995.dsmnativeclient.domain.previewKind
 import io.github.qwertyuiop1995.dsmnativeclient.domain.Module
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ModuleAvailability
-import io.github.qwertyuiop1995.dsmnativeclient.domain.MutationErrorCategory
 import io.github.qwertyuiop1995.dsmnativeclient.domain.MutationResult
 import io.github.qwertyuiop1995.dsmnativeclient.domain.MutationResultCounts
 import io.github.qwertyuiop1995.dsmnativeclient.domain.MutationResultStatus
 import io.github.qwertyuiop1995.dsmnativeclient.domain.NasProfile
-import io.github.qwertyuiop1995.dsmnativeclient.domain.NasRemoteAccessSettings
 import io.github.qwertyuiop1995.dsmnativeclient.domain.PackageInfo
-import io.github.qwertyuiop1995.dsmnativeclient.domain.NasSystemUpdateInfo
-import io.github.qwertyuiop1995.dsmnativeclient.domain.NasDiskTestStatus
-import io.github.qwertyuiop1995.dsmnativeclient.domain.NasDiskTestType
-import io.github.qwertyuiop1995.dsmnativeclient.domain.NasStorageDisk
 import io.github.qwertyuiop1995.dsmnativeclient.domain.OpaqueWorkspaceTarget
-import io.github.qwertyuiop1995.dsmnativeclient.domain.PerformanceSample
 import io.github.qwertyuiop1995.dsmnativeclient.domain.StorageAnalysisProgress
-import io.github.qwertyuiop1995.dsmnativeclient.domain.StorageAnalysisSnapshot
 import io.github.qwertyuiop1995.dsmnativeclient.domain.PhotoBrowserState
 import io.github.qwertyuiop1995.dsmnativeclient.domain.PhotoBrowseMode
 import io.github.qwertyuiop1995.dsmnativeclient.domain.PhotoItem
 import io.github.qwertyuiop1995.dsmnativeclient.domain.PhotoItemKind
-import io.github.qwertyuiop1995.dsmnativeclient.domain.PhotoMediaFilter
-import io.github.qwertyuiop1995.dsmnativeclient.domain.PhotoPage
-import io.github.qwertyuiop1995.dsmnativeclient.domain.PhotoSpace
 import io.github.qwertyuiop1995.dsmnativeclient.domain.PhotoSpaceAccess
-import io.github.qwertyuiop1995.dsmnativeclient.domain.PhotoTimelineProgress
 import io.github.qwertyuiop1995.dsmnativeclient.domain.PhotoViewerState
-import io.github.qwertyuiop1995.dsmnativeclient.domain.SHARED_PHOTO_SPACE
-import io.github.qwertyuiop1995.dsmnativeclient.domain.ResourceState
-import io.github.qwertyuiop1995.dsmnativeclient.domain.RecycleLocation
 import io.github.qwertyuiop1995.dsmnativeclient.domain.TransferTask
 import io.github.qwertyuiop1995.dsmnativeclient.domain.TransferDirection
 import io.github.qwertyuiop1995.dsmnativeclient.domain.TransferState
-import io.github.qwertyuiop1995.dsmnativeclient.domain.UploadMutationLifecycle
 import io.github.qwertyuiop1995.dsmnativeclient.domain.VirtualMachineOverview
 import io.github.qwertyuiop1995.dsmnativeclient.domain.VirtualMachineGuestDetails
 import io.github.qwertyuiop1995.dsmnativeclient.domain.WorkspaceRoute
-import io.github.qwertyuiop1995.dsmnativeclient.domain.WorkspaceRouteStack
-import io.github.qwertyuiop1995.dsmnativeclient.domain.deriveWorkspaceRouteStack
 import io.github.qwertyuiop1995.dsmnativeclient.network.DsmApiClient
 import io.github.qwertyuiop1995.dsmnativeclient.network.DsmConnectionResolver
 import io.github.qwertyuiop1995.dsmnativeclient.localization.localize
 import io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceRecordKind
 import io.github.qwertyuiop1995.dsmnativeclient.storage.SecureProfileStore
-import io.github.qwertyuiop1995.dsmnativeclient.storage.PersistedWorkspaceUiState
 import java.util.UUID
 import java.io.File
 import java.io.FileOutputStream
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.text.SimpleDateFormat
 import java.security.MessageDigest
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
@@ -170,7 +122,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -641,6 +592,11 @@ class AppViewModel internal constructor(
         loginFeature.connect(profileId, name, address, portText, username, password, otp, rememberPassword, autoLoginEnabled)
     internal fun cancelLogin(): Boolean = loginFeature.cancelLogin()
     internal fun clearLoginAutofill() = loginFeature.clearAutofill()
+    internal fun dismissCertificateReview() = loginFeature.dismissCertificateReview()
+    internal fun trustPendingCertificate() = loginFeature.trustPendingCertificate { review ->
+        io.github.qwertyuiop1995.dsmnativeclient.network.DsmCertificateTrustStore(getApplication<Application>())
+            .trust(review.host, review.sha256Fingerprint)
+    }
 
     internal fun recentDirectories(): List<String> =
         _workspace.value?.profile?.id?.let(store::recentDirectories).orEmpty()

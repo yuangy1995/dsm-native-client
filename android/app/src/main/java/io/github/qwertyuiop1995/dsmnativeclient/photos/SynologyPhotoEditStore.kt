@@ -1,9 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.photos
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.data.photoEditsConflict
 import io.github.qwertyuiop1995.dsmnativeclient.data.validatePhotoEditCheckpoint
 import io.github.qwertyuiop1995.dsmnativeclient.domain.*
@@ -28,10 +27,7 @@ internal data class SynologyPhotoEditRecord(
 
 /** 独立版本 1 加密记录；不改登录、上传与备份格式，提交边界必须同步保存。 */
 internal class SynologyPhotoEditStore(private val preferences: SharedPreferences) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_photos_edits",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM))
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_photos_edits"))
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     fun records(owner: WorkspaceOwner, userId: Long): List<SynologyPhotoEditRecord> = synchronized(lock) {

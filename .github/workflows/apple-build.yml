@@ -2,45 +2,212 @@ name: Apple Build
 
 on:
   workflow_dispatch:
+    inputs:
+      scope:
+        description: "执行范围（all / macos / mobile）"
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - "all"
+          - "macos"
+          - "mobile"
   push:
     # 标签由正式发布流程验收，避免重复启动整轮移动测试并占用发布执行资源。
     branches:
       - "**"
     paths:
       - "apple/**"
+      - "contracts/request-fixtures/**"
+      - "contracts/fixtures-redacted/**"
       - "tools/release/**"
+      - ".github/actions/setup-apple-toolchain/**"
       - ".github/workflows/apple-build.yml"
   pull_request:
     paths:
       - "apple/**"
+      - "contracts/request-fixtures/**"
+      - "contracts/fixtures-redacted/**"
       - "tools/release/**"
+      - ".github/actions/setup-apple-toolchain/**"
       - ".github/workflows/apple-build.yml"
 
 permissions:
   contents: read
-
-env:
-  XCODE_VERSION: "26.6"
-  XCODE_BUILD_VERSION: "17F113"
-  XCODE_DEVELOPER_DIR: "/Applications/Xcode_26.6.app/Contents/Developer"
-  XCODEGEN_VERSION: "2.46.0"
-  XCODEGEN_SHA256: "4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806"
 
 concurrency:
   group: apple-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  apple-target:
+  scope:
+    name: Detect Apple Scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      run_macos: ${{ steps.detect.outputs.run_macos }}
+      run_mobile: ${{ steps.detect.outputs.run_mobile }}
+    steps:
+      - name: 检出仓库
+        # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+
+      - name: 根据改动路径判定执行范围
+        id: detect
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_SCOPE: ${{ inputs.scope || 'all' }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            case "$DISPATCH_SCOPE" in
+              macos)
+                echo "run_macos=true" >> "$GITHUB_OUTPUT"
+                echo "run_mobile=false" >> "$GITHUB_OUTPUT"
+                ;;
+              mobile)
+                echo "run_macos=false" >> "$GITHUB_OUTPUT"
+                echo "run_mobile=true" >> "$GITHUB_OUTPUT"
+                ;;
+              *)
+                echo "run_macos=true" >> "$GITHUB_OUTPUT"
+                echo "run_mobile=true" >> "$GITHUB_OUTPUT"
+                ;;
+            esac
+            exit 0
+          fi
+
+          base_sha=""
+          if [[ "$EVENT_NAME" == "pull_request" && -n "$PR_BASE_SHA" ]]; then
+            base_sha="$PR_BASE_SHA"
+          elif [[ "$EVENT_NAME" == "push" && -n "$PUSH_BEFORE_SHA" && "$PUSH_BEFORE_SHA" != "0000000000000000000000000000000000000000" ]]; then
+            base_sha="$PUSH_BEFORE_SHA"
+          fi
+
+          if [[ -z "$base_sha" ]] || ! git cat-file -e "${base_sha}^{commit}" 2>/dev/null; then
+            echo "无法确定基线提交，保守运行全部 Apple 门禁。"
+            echo "run_macos=true" >> "$GITHUB_OUTPUT"
+            echo "run_mobile=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          changed_files="$(git diff --name-only "$base_sha" "$HEAD_SHA")"
+          run_macos=false
+          run_mobile=false
+          while IFS= read -r path; do
+            [[ -z "$path" ]] && continue
+            case "$path" in
+              apple/Apps/DsmMac/*|tools/release/*)
+                run_macos=true
+                ;;
+              apple/Apps/DsmMobile/*)
+                run_mobile=true
+                ;;
+              apple/*|contracts/request-fixtures/*|contracts/fixtures-redacted/*|.github/actions/setup-apple-toolchain/*|.github/workflows/apple-build.yml)
+                run_macos=true
+                run_mobile=true
+                ;;
+            esac
+          done <<< "$changed_files"
+
+          if [[ "$run_macos" == "false" && "$run_mobile" == "false" ]]; then
+            run_macos=true
+            run_mobile=true
+          fi
+          echo "run_macos=$run_macos" >> "$GITHUB_OUTPUT"
+          echo "run_mobile=$run_mobile" >> "$GITHUB_OUTPUT"
+          echo "Apple scope: run_macos=$run_macos, run_mobile=$run_mobile"
+
+  apple-macos:
+    name: shared-macos
+    needs: scope
+    if: needs.scope.outputs.run_macos == 'true'
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - name: 检出仓库
+        # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: 配置锁定 Apple 工具链与 XcodeGen
+        uses: ./.github/actions/setup-apple-toolchain
+
+      - name: 运行共享包测试
+        run: swift test --package-path apple
+
+      - name: 运行 macOS 发布与升级签名回归
+        run: python3 -m unittest discover -s tools/release -p 'test_*.py'
+
+      - name: 校验正式发布门禁脚本入口
+        shell: bash
+        run: |
+          bash -n tools/release/verify_macos_distribution.sh
+          bash -n tools/release/verify_macos_unsigned_ci_artifact.sh
+          bash -n tools/release/verify_macos_updater.sh
+          bash -n tools/release/publish_macos_release.sh
+          if tools/release/verify_macos_distribution.sh; then
+            echo "正式发布门禁不应在缺少候选产物时通过。" >&2
+            exit 1
+          else
+            formal_gate_exit=$?
+            test "$formal_gate_exit" -eq 2
+          fi
+
+      - name: 生成 macOS 工程并校验生成物
+        working-directory: apple/Apps/DsmMac
+        shell: bash
+        run: |
+          xcodegen generate
+          git diff --exit-code -- DsmMac.xcodeproj/project.pbxproj
+
+      - name: 打包 macOS 应用
+        working-directory: apple/Apps/DsmMac
+        env:
+          LANSTASH_NON_INTERACTIVE: 1
+          LANSTASH_BUILD_TYPE: Release
+          LANSTASH_TARGET_ARCH: native
+          LANSTASH_RUN_AFTER_PACKAGE: 0
+        run: ./package.sh
+
+      - name: 校验临时签名 macOS 产物
+        shell: bash
+        run: |
+          shopt -s nullglob
+          dmg_paths=(apple/Apps/DsmMac/dist/local-test/LanStash-*.dmg)
+          shopt -u nullglob
+          test "${#dmg_paths[@]}" -eq 1
+          tools/release/verify_macos_unsigned_ci_artifact.sh \
+            "apple/Apps/DsmMac/dist/local-test/LanStash Test.app" \
+            "${dmg_paths[0]}" \
+            "$GITHUB_SHA"
+
+      - name: 上传打包产物
+        # v7.0.0
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: LanStash-macOS
+          path: |
+            apple/Apps/DsmMac/dist/local-test/*.app
+            apple/Apps/DsmMac/dist/local-test/*.dmg
+          if-no-files-found: error
+
+  apple-mobile:
     name: ${{ matrix.target }}
+    needs: scope
+    if: needs.scope.outputs.run_mobile == 'true'
     runs-on: macos-26
     # 模块组包含独立启动的 Files 系统用例，完整回归须留出系统初始化时间。
-    timeout-minutes: ${{ matrix.target == 'shared-macos' && 120 || matrix.suite == 'modules' && 360 || 300 }}
+    timeout-minutes: ${{ matrix.suite == 'modules' && 360 || 300 }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - target: shared-macos
           - target: iPhone-workspace
             family: iPhone
             suite: workspace
@@ -70,74 +237,16 @@ jobs:
         # v7.0.0
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-      - name: 选择锁定的 Xcode 工具链
-        shell: bash
-        run: |
-          test -d "$XCODE_DEVELOPER_DIR"
-          echo "DEVELOPER_DIR=$XCODE_DEVELOPER_DIR" >> "$GITHUB_ENV"
-          export DEVELOPER_DIR="$XCODE_DEVELOPER_DIR"
-          installed_version="$(xcodebuild -version | awk 'NR == 1 { print $2 }')"
-          test "$installed_version" = "$XCODE_VERSION"
-          installed_build="$(xcodebuild -version | awk 'NR == 2 { print $3 }')"
-          test "$installed_build" = "$XCODE_BUILD_VERSION"
-          xcodebuild -version
-          swift --version
-
-      - name: 运行共享包测试
-        if: matrix.target == 'shared-macos'
-        run: swift test --package-path apple
-
-      - name: 运行 macOS 发布与升级签名回归
-        if: matrix.target == 'shared-macos'
-        run: python3 -m unittest discover -s tools/release -p 'test_*.py'
-
-      - name: 安装并校验锁定的 XcodeGen
-        shell: bash
-        run: |
-          xcodegen_archive="$RUNNER_TEMP/xcodegen-$XCODEGEN_VERSION.zip"
-          xcodegen_root="$RUNNER_TEMP/xcodegen-$XCODEGEN_VERSION"
-          curl -fsSL --retry 3 \
-            --output "$xcodegen_archive" \
-            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
-          printf '%s  %s\n' "$XCODEGEN_SHA256" "$xcodegen_archive" | shasum -a 256 -c -
-          unzip -q "$xcodegen_archive" -d "$xcodegen_root"
-          "$xcodegen_root/xcodegen/bin/xcodegen" --version
-          test "$("$xcodegen_root/xcodegen/bin/xcodegen" --version | awk '{ print $2 }')" = "$XCODEGEN_VERSION"
-          echo "$xcodegen_root/xcodegen/bin" >> "$GITHUB_PATH"
-
-      - name: 校验正式发布门禁脚本入口
-        if: matrix.target == 'shared-macos'
-        shell: bash
-        run: |
-          bash -n tools/release/verify_macos_distribution.sh
-          bash -n tools/release/verify_macos_unsigned_ci_artifact.sh
-          bash -n tools/release/verify_macos_updater.sh
-          bash -n tools/release/publish_macos_release.sh
-          if tools/release/verify_macos_distribution.sh; then
-            echo "正式发布门禁不应在缺少候选产物时通过。" >&2
-            exit 1
-          else
-            formal_gate_exit=$?
-            test "$formal_gate_exit" -eq 2
-          fi
+      - name: 配置锁定 Apple 工具链与 XcodeGen
+        uses: ./.github/actions/setup-apple-toolchain
 
       - name: 生成 iPhone 与 iPad 工程
-        if: matrix.target != 'shared-macos'
         working-directory: apple/Apps/DsmMobile
         run: |
           xcodegen generate
           git diff --exit-code -- DsmMobile.xcodeproj/project.pbxproj
 
-      - name: 生成 macOS 工程并校验生成物
-        if: matrix.target == 'shared-macos'
-        working-directory: apple/Apps/DsmMac
-        shell: bash
-        run: |
-          xcodegen generate
-          git diff --exit-code -- DsmMac.xcodeproj/project.pbxproj
-
       - name: 选择并启动当前 Xcode 的移动模拟器
-        if: matrix.target != 'shared-macos'
         shell: bash
         env:
           MOBILE_FAMILY: ${{ matrix.family }}
@@ -168,7 +277,6 @@ jobs:
           PYTHON
 
       - name: 构建移动应用与全部测试
-        if: matrix.target != 'shared-macos'
         working-directory: apple/Apps/DsmMobile
         shell: bash
         run: |
@@ -182,7 +290,6 @@ jobs:
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-
 
       - name: 分组运行全部移动单元与界面回归
-        if: matrix.target != 'shared-macos'
         working-directory: apple/Apps/DsmMobile
         shell: bash
         env:
@@ -313,7 +420,7 @@ jobs:
           exit "$suite_result"
 
       - name: 上传移动端测试结果
-        if: always() && matrix.target != 'shared-macos'
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: LanStash-Apple-mobile-tests-${{ matrix.target }}
@@ -322,48 +429,20 @@ jobs:
             ${{ runner.temp }}/DsmMobile-*-diagnostics
           if-no-files-found: warn
 
-      - name: 打包 macOS 应用
-        if: matrix.target == 'shared-macos'
-        working-directory: apple/Apps/DsmMac
-        env:
-          LANSTASH_NON_INTERACTIVE: 1
-          LANSTASH_BUILD_TYPE: Release
-          LANSTASH_TARGET_ARCH: native
-          LANSTASH_RUN_AFTER_PACKAGE: 0
-        run: ./package.sh
-
-      - name: 校验临时签名 macOS 产物
-        if: matrix.target == 'shared-macos'
-        shell: bash
-        run: |
-          shopt -s nullglob
-          dmg_paths=(apple/Apps/DsmMac/dist/local-test/LanStash-*.dmg)
-          shopt -u nullglob
-          test "${#dmg_paths[@]}" -eq 1
-          tools/release/verify_macos_unsigned_ci_artifact.sh \
-            "apple/Apps/DsmMac/dist/local-test/LanStash Test.app" \
-            "${dmg_paths[0]}" \
-            "$GITHUB_SHA"
-
-      - name: 上传打包产物
-        if: matrix.target == 'shared-macos'
-        # v7.0.0
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: LanStash-macOS
-          path: |
-            apple/Apps/DsmMac/dist/local-test/*.app
-            apple/Apps/DsmMac/dist/local-test/*.dmg
-          if-no-files-found: error
-
   test-and-build:
     if: always()
-    needs: apple-target
+    needs: [scope, apple-macos, apple-mobile]
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 10
     steps:
       - name: 汇总全部 Apple 门禁
         env:
-          APPLE_RESULT: ${{ needs.apple-target.result }}
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          MACOS_RESULT: ${{ needs.apple-macos.result }}
+          MOBILE_RESULT: ${{ needs.apple-mobile.result }}
         run: |
-          test "$APPLE_RESULT" = success
+          set -euo pipefail
+          test "$SCOPE_RESULT" = "success"
+          [[ "$MACOS_RESULT" == "success" || "$MACOS_RESULT" == "skipped" ]]
+          [[ "$MOBILE_RESULT" == "success" || "$MOBILE_RESULT" == "skipped" ]]
+          [[ "$MACOS_RESULT" == "success" || "$MOBILE_RESULT" == "success" ]]

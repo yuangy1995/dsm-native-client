@@ -1,9 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.data.files
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.domain.*
 import io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceOwner
 import io.github.qwertyuiop1995.dsmnativeclient.storage.workspaceStorageFailure
@@ -64,10 +63,7 @@ internal data class FilePermissionPending(
 
 /** 同步写前日志与独立版本键；损坏或写盘失败一律关闭新修改，不清空未知记录。 */
 internal class FilePermissionRecoveryStore(private val preferences: SharedPreferences) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_permission_recovery",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM))
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_permission_recovery"))
     private val json = Json { ignoreUnknownKeys = true }
     fun pending(owner: WorkspaceOwner): List<FilePermissionPending> = synchronized(lock) {
         val raw = preferences.getString(key(owner), null) ?: return@synchronized emptyList()

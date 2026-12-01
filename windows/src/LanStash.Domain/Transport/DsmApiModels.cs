@@ -111,10 +111,25 @@ public interface IDsmApiClient
         DsmConnectionSource source,
         CancellationToken cancellationToken = default) =>
         LoginAsync(profile, password, otp, cancellationToken);
+    Task<DsmSession> LoginAsync(
+        NasProfile profile,
+        string password,
+        string? otp,
+        DsmConnectionSource source,
+        ApiCapability? authCapability,
+        string? deviceId = null,
+        CancellationToken cancellationToken = default) =>
+        LoginAsync(profile, password, otp, source, cancellationToken);
     Task LogoutAsync(
         NasProfile profile,
         DsmSession session,
         CancellationToken cancellationToken = default);
+    Task LogoutAsync(
+        NasProfile profile,
+        DsmSession session,
+        ApiCapability? authCapability,
+        CancellationToken cancellationToken = default) =>
+        LogoutAsync(profile, session, cancellationToken);
     Task<System.Text.Json.Nodes.JsonObject> CallAsync(
         NasProfile profile,
         DsmSession session,

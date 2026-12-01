@@ -130,20 +130,28 @@ public sealed partial class DsmApiClient
                 };
             }
             var code = envelope["error"]?["code"]?.GetValue<int>();
-            throw MapFailure(code);
+            var isAuthenticationApi = parameters.TryGetValue("api", out var apiName) &&
+                string.Equals(apiName, "SYNO.API.Auth", StringComparison.OrdinalIgnoreCase);
+            var otpSubmitted = parameters.TryGetValue("otp_code", out var otpCode) &&
+                !string.IsNullOrWhiteSpace(otpCode);
+            throw MapFailure(code, isAuthenticationApi, otpSubmitted);
         }
     }
 
-    private static DsmException MapFailure(int? code) => code switch
+    private static DsmException MapFailure(
+        int? code,
+        bool isAuthenticationApi = false,
+        bool otpSubmitted = false) => code switch
     {
-        102 => new(UserText.Key("WinShared11a208e43c34b77c"), UserText.Key("WinShared371d84f48836296f"), code),
-        103 => new(UserText.Key("WinShared189ee06b7da78f3f"), UserText.Key("WinSharedb5641013fbf13d8b"), code),
+        102 or 103 => new(UserText.Key("WinShared11a208e43c34b77c"), UserText.Key("WinShared371d84f48836296f"), code),
         104 => new(UserText.Key("WinShared189ee06b7da78f3f"), UserText.Key("WinSharedb5641013fbf13d8b"), code),
         105 => new(UserText.Key("WinShared12188668a1d4cff1"), UserText.Key("WinShared4a1330714c58b25d"), code),
-        106 or 107 or 119 => new(UserText.Key("WinSharedd727aa9e0a8cff65"), UserText.Key("WinSharedc144a2dc9ace5c1f"), code, true),
-        406 => new(UserText.Key("WinShared3cd43f3a371513e2"), UserText.Key("WinShared46e3e4901826eb40"), code, true),
-        407 => new(UserText.Key("WinSharedef0eed96e1f28ed8"), UserText.Key("WinShared2ad42c7573d49cbc"), code, true),
-        400 or 401 or 402 or 403 or 404 =>
+        106 or 107 or 119 or 150 => new(UserText.Key("WinSharedd727aa9e0a8cff65"), UserText.Key("WinSharedc144a2dc9ace5c1f"), code, true),
+        109 or 110 or 111 or 117 or 118 => new(UserText.Key("WinShared0addf7c060c570ce"), UserText.Key("WinSharedefc81ced18eb3bb0"), code),
+        403 or 406 when isAuthenticationApi => new(UserText.Key("WinShared3cd43f3a371513e2"), UserText.Key("WinShared46e3e4901826eb40"), code, true),
+        404 when isAuthenticationApi && otpSubmitted => new(UserText.Key("WinSharedef0eed96e1f28ed8"), UserText.Key("WinShared2ad42c7573d49cbc"), code, true),
+        407 when isAuthenticationApi => new(UserText.Key("WinShared12188668a1d4cff1"), UserText.Key("WinShared4a1330714c58b25d"), code, true),
+        400 or 401 or 402 or 404 when isAuthenticationApi =>
             new(UserText.Key("WinShared78eee40d2f30576e"), UserText.Key("WinShared2f7ffa8e29481728"), code, true),
         _ => new(UserText.Key("WinShared0addf7c060c570ce"), UserText.Key("WinShared5448ceb91a80e260"), code),
     };

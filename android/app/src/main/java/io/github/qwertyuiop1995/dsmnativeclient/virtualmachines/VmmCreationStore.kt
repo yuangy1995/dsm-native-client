@@ -1,9 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.virtualmachines
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.data.virtualmachines.*
 import io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceOwner
 import java.util.UUID
@@ -21,9 +20,7 @@ import kotlinx.serialization.json.Json
 
 /** 保存继续尚未发送步骤所需的最小配置，不保存凭据、原始响应或创建前 VM 身份明文。 */
 internal class VmmCreationStore(private val preferences: SharedPreferences) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_vmm_creation",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV, EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM))
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_vmm_creation"))
     private val json = Json { encodeDefaults = true }; private var failed = false
     fun records(owner: WorkspaceOwner) = synchronized(lock) { all().filter { it.owner.hasSameIdentity(owner) }.sortedByDescending { it.createdAt } }
     fun begin(record: VmmCreationActivity) = synchronized(lock) {

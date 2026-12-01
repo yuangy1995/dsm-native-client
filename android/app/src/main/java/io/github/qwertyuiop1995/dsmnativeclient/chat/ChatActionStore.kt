@@ -1,9 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.chat
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.domain.*
 import io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceOwner
 import kotlinx.serialization.Serializable
@@ -18,10 +17,7 @@ internal data class ChatActionRecord(val version: Int = 1, val owner: WorkspaceO
 
 /** 独立加密恢复，不改既有登录/消息缓存；跨实例锁防止同一账号重复开始原目标。 */
 internal class ChatActionStore(private val preferences: SharedPreferences) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_chat_actions",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM))
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_chat_actions"))
     private val json = Json { encodeDefaults = true }
 
     fun records(owner: WorkspaceOwner): List<ChatActionRecord> = synchronized(lock) {

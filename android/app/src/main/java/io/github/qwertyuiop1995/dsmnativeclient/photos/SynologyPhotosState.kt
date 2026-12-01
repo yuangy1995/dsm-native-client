@@ -99,6 +99,7 @@ internal object SynologyPhotoWindows {
     }
 
     fun groups(items: List<SynologyPhoto>, recent: Boolean, zone: ZoneId, grouping: SynologyPhotoDisplaySettings.Grouping? = null): List<SynologyPhotoDayGroup> = items.groupBy {
-        Instant.ofEpochMilli(((if (recent) it.indexedAt else it.takenAt) * 1_000).toLong()).atZone(zone).toLocalDate().let { if (grouping == SynologyPhotoDisplaySettings.Grouping.MONTH) it.withDayOfMonth(1) else it }
+        val epochMillis = if (recent) it.indexedAt.toLong() else (it.takenAt * 1_000).toLong()
+        Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate().let { if (grouping == SynologyPhotoDisplaySettings.Grouping.MONTH) it.withDayOfMonth(1) else it }
     }.toSortedMap(compareByDescending { it }).map { SynologyPhotoDayGroup(it.key, it.value) }
 }

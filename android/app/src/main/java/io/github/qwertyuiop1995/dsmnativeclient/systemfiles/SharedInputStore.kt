@@ -1,9 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.systemfiles
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.data.TransferStore
 import io.github.qwertyuiop1995.dsmnativeclient.storage.workspaceStorageFailure
 import kotlinx.coroutines.Dispatchers
@@ -27,10 +26,7 @@ import java.util.UUID
 
 /** 索引加密，内容保存在不参与备份的私有目录；完整复制成功才发布草稿。 */
 internal class SharedInputStore(private val preferences: SharedPreferences, private val root: File, private val packageName: String) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_shared_input",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM), File(context.noBackupFilesDir, "shared-input"), context.packageName)
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_shared_input"), File(context.noBackupFilesDir, "shared-input"), context.packageName)
     private val json = Json { encodeDefaults = true }
     fun uri(id: String): String { require(uuid(id)); return "content://$packageName.shared-input/$id" }
     fun id(uri: String): String? = runCatching { URI(uri) }.getOrNull()?.takeIf {

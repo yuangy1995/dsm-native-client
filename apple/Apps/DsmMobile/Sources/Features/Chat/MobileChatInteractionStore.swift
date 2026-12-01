@@ -17,7 +17,6 @@ final class MobileChatInteractionStore {
         let senderID: String
         let textDigest: String
     }
-    private struct Envelope: Codable { let version: Int; let entries: [Entry] }
     private let root: URL
     private(set) var entries: [Entry] = []
     private(set) var failed = false
@@ -27,7 +26,7 @@ final class MobileChatInteractionStore {
         do {
             let url = self.root.appendingPathComponent("interactions-v1.json")
             if FileManager.default.fileExists(atPath: url.path) {
-                let record = try JSONDecoder().decode(Envelope.self, from: Data(contentsOf: url))
+                let record = try JSONDecoder().decode(MobileProtectedEnvelopeStore.Envelope<Entry>.self, from: Data(contentsOf: url))
                 guard record.version == 1, Set(record.entries.map(\.id)).count == record.entries.count,
                       record.entries.allSatisfy({ !$0.context.isEmpty && !$0.conversationID.isEmpty
                           && !$0.messageID.isEmpty && !$0.senderID.isEmpty && $0.textDigest.count == 64 }) else {
@@ -39,7 +38,7 @@ final class MobileChatInteractionStore {
     }
 
     static func digest(_ text: String) -> String {
-        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+        MobileProtectedEnvelopeStore.sha256Hex(text)
     }
 
     func reserve(_ entry: Entry) -> Bool {
@@ -57,9 +56,7 @@ final class MobileChatInteractionStore {
 
     private func persist(_ value: [Entry]) -> Bool {
         do {
-            try MobileTransferRecoveryStore.prepareDirectory(root)
-            try JSONEncoder().encode(Envelope(version: 1, entries: value)).write(
-                to: root.appendingPathComponent("interactions-v1.json"), options: [.atomic, .completeFileProtection])
+            try MobileProtectedEnvelopeStore.save(value, to: root, fileName: "interactions-v1.json", version: 1)
             entries = value
             return true
         } catch { failed = true; return false }

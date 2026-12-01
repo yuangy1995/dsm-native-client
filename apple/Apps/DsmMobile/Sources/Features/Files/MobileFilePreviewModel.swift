@@ -1,5 +1,6 @@
 import DsmCore
 import DsmFileFeature
+import DsmLocalization
 import DsmNetwork
 import Foundation
 import Observation
@@ -12,6 +13,28 @@ protocol MobileFilePreviewServing: Sendable {
         fileExtension: String?,
         expectedContentLength: Int64?
     ) async throws -> MediaStreamSource
+    func upload(
+        localURL: URL,
+        to folderPath: String,
+        overwrite: Bool,
+        progress: @escaping FileTransferProgress
+    ) async throws
+    func readPrefix(remotePath: String, maximumLength: Int) async throws -> Data
+}
+
+extension MobileFilePreviewServing {
+    func upload(
+        localURL: URL,
+        to folderPath: String,
+        overwrite: Bool,
+        progress: @escaping FileTransferProgress
+    ) async throws {
+        throw AppError(category: .apiUnavailable, isRetryable: false, safeUserMessage: L10n.string("mobile.files.preview.text.save-failed"))
+    }
+
+    func readPrefix(remotePath: String, maximumLength: Int) async throws -> Data {
+        throw AppError(category: .apiUnavailable, isRetryable: false, safeUserMessage: L10n.string("mobile.files.preview.text.save-failed"))
+    }
 }
 
 extension DsmFileRepository: MobileFilePreviewServing {}
@@ -106,6 +129,111 @@ final class MobileFilePreviewModel {
         let profileID = state.profileID
         stopCurrentOperation()
         state = MobileFilePreviewState(profileID: profileID)
+    }
+
+    func beginTextEditing() {
+        guard state.canEditText else { return }
+        state.isEditingText = true
+        state.textEditFeedback = nil
+        state.textEditFeedbackIsError = false
+    }
+
+    func cancelTextEditing() {
+        guard !state.isSavingText else { return }
+        state.editableText = state.originalEditableText
+        state.isEditingText = false
+        state.textEditFeedback = nil
+        state.textEditFeedbackIsError = false
+    }
+
+    func updateEditableText(_ text: String) {
+        guard state.isEditingText, !state.isSavingText else { return }
+        state.editableText = text
+    }
+
+    @discardableResult
+    func saveTextEdits(service: any MobileFilePreviewServing) async -> Bool {
+        guard state.canEditText,
+              let item = state.details ?? state.selectedItem,
+              service.profileID == state.profileID,
+              item.profileID == state.profileID else { return false }
+        guard state.hasUnsavedTextEdits else {
+            state.isEditingText = false
+            state.textEditFeedback = nil
+            state.textEditFeedbackIsError = false
+            return true
+        }
+        let draftText = state.editableText
+        let data = Data(draftText.utf8)
+        guard Int64(data.count) <= Self.maximumTextBytes else {
+            state.textEditFeedbackIsError = true
+            state.textEditFeedback = L10n.string("mobile.files.preview.text.too-large-save")
+            return false
+        }
+
+        let requestGeneration = generation
+        state.isSavingText = true
+        state.textEditFeedback = nil
+        state.textEditFeedbackIsError = false
+        let directory = rootURL.appendingPathComponent("TextEdit-\(UUID().uuidString)", isDirectory: true)
+        let localURL = directory.appendingPathComponent(item.name, isDirectory: false)
+        defer {
+            cleanup(directory)
+            if isCurrent(item: item, generation: requestGeneration) {
+                state.isSavingText = false
+            }
+        }
+        do {
+            try MobileTransferRecoveryStore.prepareDirectory(rootURL)
+            try MobileTransferRecoveryStore.prepareDirectory(directory)
+            try data.write(to: localURL, options: [.atomic, .completeFileProtection])
+            let parent = (item.path as NSString).deletingLastPathComponent
+            try await service.upload(localURL: localURL, to: parent, overwrite: true) { _, _ in }
+
+            // 与 macOS 对齐：覆盖上传后回读大小与字节内容，确认写入一致再报告保存成功。
+            var savedItem: FileItem?
+            for attempt in 0..<3 {
+                savedItem = try await service.getInfo(paths: [item.path]).first {
+                    $0.profileID == item.profileID && $0.path == item.path
+                }
+                if savedItem?.sizeBytes == Int64(data.count) { break }
+                if attempt < 2 { try await Task.sleep(for: .milliseconds(150)) }
+            }
+            let verified: Bool
+            if data.isEmpty {
+                verified = savedItem?.sizeBytes == 0
+            } else {
+                let remoteData = try await service.readPrefix(
+                    remotePath: item.path,
+                    maximumLength: data.count + 1
+                )
+                verified = savedItem?.sizeBytes == Int64(data.count) && remoteData == data
+            }
+            guard isCurrent(item: item, generation: requestGeneration) else { return false }
+            guard verified else {
+                state.textEditFeedbackIsError = true
+                state.textEditFeedback = L10n.string("mobile.files.preview.text.save-unverified")
+                return false
+            }
+            if let savedItem {
+                state.details = savedItem
+            }
+            state.originalEditableText = draftText
+            state.editableText = draftText
+            state.content = draftText.isEmpty ? .emptyText : .text(draftText)
+            state.isEditingText = false
+            state.textEditFeedbackIsError = false
+            state.textEditFeedback = L10n.string("mobile.files.preview.text.saved")
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            guard isCurrent(item: item, generation: requestGeneration) else { return false }
+            state.textEditFeedbackIsError = true
+            state.textEditFeedback = (error as? AppError)?.safeUserMessage
+                ?? L10n.string("mobile.files.preview.text.save-failed")
+            return false
+        }
     }
 
     private func runOpen(
@@ -337,6 +465,11 @@ final class MobileFilePreviewModel {
         }
         guard size > 0 else {
             state.content = .emptyText
+            state.editableText = ""
+            state.originalEditableText = ""
+            state.isEditingText = false
+            state.textEditFeedback = nil
+            state.textEditFeedbackIsError = false
             state.phase = .ready
             return
         }
@@ -366,6 +499,11 @@ final class MobileFilePreviewModel {
             }
             state.progress = nil
             state.content = text.isEmpty ? .emptyText : .text(text)
+            state.editableText = text
+            state.originalEditableText = text
+            state.isEditingText = false
+            state.textEditFeedback = nil
+            state.textEditFeedbackIsError = false
             state.phase = .ready
             state.previewFailure = nil
         } catch is CancellationError {

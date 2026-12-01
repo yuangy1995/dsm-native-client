@@ -51,6 +51,7 @@ final class MobileDownloadsModel {
     var searchText = ""
     var taskFilter: MobileDownloadFilter = .all
     var taskSort: MobileDownloadSort = .name
+    #if DEBUG
     @ObservationIgnored var downloadDetailsOverride: (@Sendable (String) async throws -> DownloadStationTaskDetails)?
     @ObservationIgnored var downloadStationLoadOverride: (@Sendable () async throws -> DownloadStationSnapshot)?
     @ObservationIgnored var downloadStationControlOverride:
@@ -59,6 +60,7 @@ final class MobileDownloadsModel {
         (@Sendable (DownloadTaskCreateRequest) async throws -> DownloadTaskCreateOutcome)?
     @ObservationIgnored var downloadStationCreateFileOverride:
         (@Sendable (DownloadTaskFileCreateRequest) async throws -> DownloadTaskCreateOutcome)?
+    #endif
     @ObservationIgnored var downloadControlTask: Task<Void, Never>?
     @ObservationIgnored var downloadControlGeneration: UInt64 = 0
     @ObservationIgnored var downloadCreateTask: Task<Void, Never>?
@@ -88,7 +90,9 @@ final class MobileDownloadsModel {
     var controlBatchID: UUID?
     var controlCancelRequestedID: UUID?
     var controlErrorKey: String?
+    #if DEBUG
     @ObservationIgnored var downloadControlReadOverride: (@Sendable (String) async throws -> DownloadStationTask?)?
+    #endif
 
     init(transferCoordinator: MobileTransferCoordinator, controlRoot: URL? = nil) {
         self.transferCoordinator = transferCoordinator
@@ -145,9 +149,14 @@ final class MobileDownloadsModel {
         message = nil
         do {
             let snapshot: DownloadStationSnapshot
+            #if DEBUG
             if let downloadStationLoadOverride { snapshot = try await downloadStationLoadOverride() }
             else if let serviceRepository { snapshot = try await serviceRepository.loadDownloadStationInventory() }
             else { throw AppError(category: .apiUnavailable, isRetryable: false, safeUserMessage: L10n.string("ui.38245f0b3e213b62")) }
+            #else
+            if let serviceRepository { snapshot = try await serviceRepository.loadDownloadStationInventory() }
+            else { throw AppError(category: .apiUnavailable, isRetryable: false, safeUserMessage: L10n.string("ui.38245f0b3e213b62")) }
+            #endif
             try Task.checkCancellation()
             guard generation == loadGeneration, identity == activeProfile.map(MobileWorkspaceIdentity.init) else { return }
             guard mutationGenerations == [downloadControlGeneration, downloadCreateGeneration, downloadDeleteGeneration, downloadEditGeneration] else {
@@ -208,10 +217,16 @@ final class MobileDownloadsModel {
         let mutationGenerations = [downloadControlGeneration, downloadCreateGeneration, downloadDeleteGeneration, downloadEditGeneration]
         guard identity != nil else { throw CancellationError() }
         let details: DownloadStationTaskDetails
+        #if DEBUG
         if let downloadDetailsOverride { details = try await downloadDetailsOverride(id) }
         else if let repository { details = try await repository.loadDownloadTaskDetails(id: id) }
         else { throw AppError(category: .apiUnavailable, isRetryable: false,
                              safeUserMessage: L10n.string("mobile.downloads.details.failed")) }
+        #else
+        if let repository { details = try await repository.loadDownloadTaskDetails(id: id) }
+        else { throw AppError(category: .apiUnavailable, isRetryable: false,
+                             safeUserMessage: L10n.string("mobile.downloads.details.failed")) }
+        #endif
         try Task.checkCancellation()
         guard identity == activeProfile.map(MobileWorkspaceIdentity.init),
               repository.map(ObjectIdentifier.init) == serviceRepository.map(ObjectIdentifier.init),
@@ -239,12 +254,15 @@ final class MobileDownloadsModel {
     }
 
     var canCreateDownloadTask: Bool {
-        !createRecovery.failed && !isCreatingDownloadTask &&
+        #if DEBUG
+        let hasCreateOverride = downloadStationCreateOverride != nil || downloadStationCreateFileOverride != nil
+        #else
+        let hasCreateOverride = false
+        #endif
+        return !createRecovery.failed && !isCreatingDownloadTask &&
         activeProfile != nil &&
         (
-            serviceRepository != nil ||
-            downloadStationCreateOverride != nil ||
-            downloadStationCreateFileOverride != nil
+            serviceRepository != nil || hasCreateOverride
         )
     }
 
@@ -349,7 +367,12 @@ final class MobileDownloadsModel {
         downloadCreateGeneration &+= 1
         let generation = downloadCreateGeneration, id = UUID(), store = createRecovery
         let repository = serviceRepository
+        #if DEBUG
         let linkOverride = downloadStationCreateOverride, fileOverride = downloadStationCreateFileOverride
+        #else
+        let linkOverride: (@Sendable (DownloadTaskCreateRequest) async throws -> DownloadTaskCreateOutcome)? = nil
+        let fileOverride: (@Sendable (DownloadTaskFileCreateRequest) async throws -> DownloadTaskCreateOutcome)? = nil
+        #endif
         let name = source.displayName, kind = source.kind
         createErrorKey = nil; downloadCreateFeedback = .init(uri: name, kind: .inProgress)
         let willSubmit: @Sendable (DownloadTaskCreationIdentity) async throws -> Void = { [weak self] identity in

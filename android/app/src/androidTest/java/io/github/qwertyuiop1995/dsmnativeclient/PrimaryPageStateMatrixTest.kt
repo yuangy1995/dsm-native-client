@@ -57,7 +57,6 @@ import io.github.qwertyuiop1995.dsmnativeclient.ui.ChatScreen
 import io.github.qwertyuiop1995.dsmnativeclient.ui.FileBrowserScreen
 import io.github.qwertyuiop1995.dsmnativeclient.ui.FileCopyMoveDialog
 import io.github.qwertyuiop1995.dsmnativeclient.ui.FilePreviewDialog
-import io.github.qwertyuiop1995.dsmnativeclient.ui.PhotoMoveDialog
 import io.github.qwertyuiop1995.dsmnativeclient.ui.PhotosScreen
 import io.github.qwertyuiop1995.dsmnativeclient.ui.nas.NasSettingsScreen
 import io.github.qwertyuiop1995.dsmnativeclient.ui.nas.NasStorageScreen
@@ -210,28 +209,6 @@ class PrimaryPageStateMatrixTest {
     fun PhotosScreen大字小屏错误恢复操作可见() {
         val model = model()
         setAdaptiveContent { PhotosScreen(baseState(photos = failure()), model) }
-        assertFailure()
-    }
-
-    @Test
-    fun PhotoMoveDialog覆盖加载空错误和内容() {
-        val model = model()
-        var state by mutableStateOf(photoMoveState(Loadable.Loading))
-        rule.setContent { LanStashTheme { PhotoMoveDialog(state, model) } }
-
-        assertLoading()
-        update { state = photoMoveState(Loadable.Ready(photoPage())) }
-        rule.onNodeWithText(text(R.string.no_subfolders)).assertIsDisplayed()
-        update { state = photoMoveState(failure()) }
-        assertFailure()
-        update { state = photoMoveState(Loadable.Ready(photoPage(listOf(photoFolder())))) }
-        rule.onNodeWithText(FOLDER_NAME).assertIsDisplayed()
-    }
-
-    @Test
-    fun PhotoMoveDialog两倍字体错误恢复操作可见() {
-        val model = model()
-        setTwoXContent { PhotoMoveDialog(photoMoveState(failure()), model) }
         assertFailure()
     }
 

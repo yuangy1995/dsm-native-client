@@ -22,7 +22,6 @@ final class MobileScheduledTaskStore {
         var failure: Failure?
         var isUnfinished: Bool { phase == .prepared || phase == .submitted }
     }
-    private struct Envelope: Codable { let version: Int; let entries: [Entry] }
     private let root: URL
     private(set) var entries: [Entry] = []
     private(set) var failed = false
@@ -44,7 +43,7 @@ final class MobileScheduledTaskStore {
             let file = root.appendingPathComponent("scheduled-tasks-v1.json")
             let values: [Entry]
             if FileManager.default.fileExists(atPath: file.path) {
-                let envelope = try JSONDecoder().decode(Envelope.self, from: Data(contentsOf: file))
+                let envelope = try JSONDecoder().decode(MobileProtectedEnvelopeStore.Envelope<Entry>.self, from: Data(contentsOf: file))
                 guard envelope.version == 1 else { throw MobileTransferRecoveryStore.StoreError.invalidRecord }
                 try validate(envelope.entries); values = envelope.entries
             } else { values = [] }
@@ -125,8 +124,7 @@ final class MobileScheduledTaskStore {
         guard !failed else { throw MobileTransferRecoveryStore.StoreError.invalidRecord }
         try validate(values)
         do {
-            try MobileTransferRecoveryStore.prepareDirectory(root)
-            try JSONEncoder().encode(Envelope(version: 1, entries: values)).write(to: root.appendingPathComponent("scheduled-tasks-v1.json"), options: [.atomic, .completeFileProtection])
+            try MobileProtectedEnvelopeStore.save(values, to: root, fileName: "scheduled-tasks-v1.json", version: 1)
             entries = values
         } catch { failed = true; throw error }
     }
@@ -149,5 +147,5 @@ final class MobileScheduledTaskStore {
             if value.isUnfinished, !pending.insert(value.context + value.target).inserted { throw MobileTransferRecoveryStore.StoreError.invalidRecord }
         }
     }
-    private static func isDigest(_ value: String) -> Bool { value.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } }
+    private static func isDigest(_ value: String) -> Bool { MobileProtectedEnvelopeStore.isSHA256Hex(value) }
 }

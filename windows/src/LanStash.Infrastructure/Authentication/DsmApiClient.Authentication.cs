@@ -22,28 +22,54 @@ public sealed partial class DsmApiClient
         string password,
         string? otp,
         DsmConnectionSource source,
+        CancellationToken cancellationToken = default) =>
+        await LoginAsync(
+            profile,
+            password,
+            otp,
+            source,
+            authCapability: null,
+            deviceId: null,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+
+    public async Task<DsmSession> LoginAsync(
+        NasProfile profile,
+        string password,
+        string? otp,
+        DsmConnectionSource source,
+        ApiCapability? authCapability,
+        string? deviceId = null,
         CancellationToken cancellationToken = default)
     {
+        var version = ResolveAuthVersion(authCapability);
+        var path = authCapability is null ? "/webapi/auth.cgi" : ResolveApiPath(authCapability);
         var parameters = new Dictionary<string, string>
         {
             ["api"] = "SYNO.API.Auth",
-            ["version"] = "7",
+            ["version"] = version.ToString(),
             ["method"] = "login",
             ["account"] = profile.Username,
             ["passwd"] = password,
             ["session"] = "FileStation",
             ["format"] = "sid",
-            ["enable_syno_token"] = "yes",
-            ["enable_device_token"] = "yes",
-            ["device_name"] = "LanStash Windows",
         };
+        if (version >= 6)
+        {
+            parameters["enable_syno_token"] = "yes";
+            parameters["enable_device_token"] = "yes";
+            parameters["device_name"] = "LanStash Windows";
+            if (!string.IsNullOrWhiteSpace(deviceId))
+            {
+                parameters["device_id"] = deviceId.Trim();
+            }
+        }
         if (!string.IsNullOrWhiteSpace(otp))
         {
             parameters["otp_code"] = otp.Trim();
         }
         var data = await PostAsync(
             profile,
-            "/webapi/auth.cgi",
+            path,
             parameters,
             session: null,
             source: source,
@@ -60,23 +86,32 @@ public sealed partial class DsmApiClient
             profile.Id,
             sid,
             data["synotoken"]?.GetValue<string>(),
-            data["did"]?.GetValue<string>());
+            data["did"]?.GetValue<string>() ?? deviceId);
     }
+
+    public Task LogoutAsync(
+        NasProfile profile,
+        DsmSession session,
+        CancellationToken cancellationToken = default) =>
+        LogoutAsync(profile, session, authCapability: null, cancellationToken);
 
     public async Task LogoutAsync(
         NasProfile profile,
         DsmSession session,
+        ApiCapability? authCapability,
         CancellationToken cancellationToken = default)
     {
+        var version = ResolveAuthVersion(authCapability);
+        var path = authCapability is null ? "/webapi/auth.cgi" : ResolveApiPath(authCapability);
         try
         {
             await PostAsync(
                 profile,
-                "/webapi/auth.cgi",
+                path,
                 new Dictionary<string, string>
                 {
                     ["api"] = "SYNO.API.Auth",
-                    ["version"] = "7",
+                    ["version"] = version.ToString(),
                     ["method"] = "logout",
                     ["session"] = "FileStation",
                 },
@@ -87,5 +122,15 @@ public sealed partial class DsmApiClient
         {
             // 本机仍应清除会话，远端退出失败不阻塞用户。
         }
+    }
+
+    private static int ResolveAuthVersion(ApiCapability? authCapability)
+    {
+        if (authCapability is null)
+        {
+            return 7;
+        }
+        var candidate = Math.Min(authCapability.MaxVersion, 7);
+        return Math.Clamp(candidate, Math.Max(authCapability.MinVersion, 3), 7);
     }
 }

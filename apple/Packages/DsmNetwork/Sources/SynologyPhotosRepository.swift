@@ -4,6 +4,11 @@ import Foundation
 import CryptoKit
 import ImageIO
 
+/// Synology Photos 的 `indexed_time` 为整数 Unix 毫秒时间戳，保留毫秒精度转换为 `Date`。
+private func synologyPhotosIndexedDate(from milliseconds: TimeInterval) -> Date {
+    Date(timeIntervalSince1970: milliseconds / 1_000.0)
+}
+
 /// Synology Photos 内部接口，读取与管理证据分别见 photos-library-read.md、photos-management.md。
 /// 不实现 File Station 降级，不读取旧照片缓存；写入独立检查权限、身份与结果。
 public actor SynologyPhotosRepository: SynologyPhotosServing {
@@ -259,7 +264,7 @@ public actor SynologyPhotosRepository: SynologyPhotosServing {
                 id: SynologyPhotoID(profileID: profileID, space: source, unitID: item.id),
                 filename: item.filename, sizeBytes: item.filesize,
                 takenAt: Date(timeIntervalSince1970: item.time),
-                indexedAt: Date(timeIntervalSince1970: item.indexed_time),
+                indexedAt: synologyPhotosIndexedDate(from: item.indexed_time),
                 folderID: item.folder_id, mediaType: item.type,
                 thumbnail: item.additional?.thumbnail.map {
                     SynologyPhotoThumbnail(unitID: $0.unit_id, revision: $0.cache_key)
@@ -581,7 +586,7 @@ public actor SynologyPhotosRepository: SynologyPhotosServing {
         guard payload.list.count == 1, let item = payload.list.first, item.id == photo.id.unitID, item.filesize >= 0 else { throw Self.failure(.invalidResponse) }
         if let context = photo.albumContext, item.owner_user_id != context.ownerUserID { throw Self.failure(.invalidResponse) }
         var result = SynologyPhoto(id: photo.id, filename: item.filename, sizeBytes: item.filesize,
-            takenAt: Date(timeIntervalSince1970: item.time), indexedAt: Date(timeIntervalSince1970: item.indexed_time),
+            takenAt: Date(timeIntervalSince1970: item.time), indexedAt: synologyPhotosIndexedDate(from: item.indexed_time),
             folderID: item.folder_id, mediaType: item.type,
             thumbnail: item.additional?.thumbnail.map { SynologyPhotoThumbnail(unitID: $0.unit_id, revision: $0.cache_key) },
             width: item.additional?.resolution?.width, height: item.additional?.resolution?.height, orientation: item.additional?.orientation,
@@ -1233,7 +1238,7 @@ public actor SynologyPhotosRepository: SynologyPhotosServing {
         let photos = try group.photoIDs.map { id in
             guard let item = payload.list.first(where: { $0.id == id }) else { throw Self.failure(.invalidResponse) }
             var member = SynologyPhoto(id: .init(profileID: profileID, space: group.space, unitID: id), filename: item.filename,
-                sizeBytes: item.filesize, takenAt: Date(timeIntervalSince1970: item.time), indexedAt: Date(timeIntervalSince1970: item.indexed_time),
+                sizeBytes: item.filesize, takenAt: Date(timeIntervalSince1970: item.time), indexedAt: synologyPhotosIndexedDate(from: item.indexed_time),
                 folderID: item.folder_id, mediaType: item.type, thumbnail: item.additional?.thumbnail.map { .init(unitID: $0.unit_id, revision: $0.cache_key) },
                 width: item.additional?.resolution?.width, height: item.additional?.resolution?.height, orientation: item.additional?.orientation)
             member.duration = item.additional?.video_meta?.duration; member.similarGroup = group
@@ -1435,12 +1440,12 @@ private struct DeletionItemList: Decodable, Sendable {
         func matches(_ photo: SynologyPhoto) -> Bool {
             id == photo.id.unitID && filename == photo.filename && filesize == photo.sizeBytes
                 && Date(timeIntervalSince1970: time) == photo.takenAt
-                && Date(timeIntervalSince1970: indexed_time) == photo.indexedAt
+                && synologyPhotosIndexedDate(from: indexed_time) == photo.indexedAt
                 && folder_id == photo.folderID && type == photo.mediaType
         }
         func photo(for target: SynologyPhotosAlbumCheckpoint.PhotoEdit.Target) -> SynologyPhoto {
             .init(id: .init(profileID: target.profileID, space: target.space, unitID: id), filename: filename,
-                  sizeBytes: filesize, takenAt: Date(timeIntervalSince1970: time), indexedAt: Date(timeIntervalSince1970: indexed_time),
+                  sizeBytes: filesize, takenAt: Date(timeIntervalSince1970: time), indexedAt: synologyPhotosIndexedDate(from: indexed_time),
                   folderID: folder_id, mediaType: type, albumContext: target.queryPhoto.albumContext)
         }
     }
@@ -2726,7 +2731,7 @@ extension SynologyPhotosRepository {
         return try detail.photos.map { original in
             guard let item = payload.list.first(where: { $0.id == original.id.unitID }) else { throw Self.failure(.conflict) }
             var photo = SynologyPhoto(id: original.id, filename: item.filename, sizeBytes: item.filesize,
-                takenAt: Date(timeIntervalSince1970: item.time), indexedAt: Date(timeIntervalSince1970: item.indexed_time),
+                takenAt: Date(timeIntervalSince1970: item.time), indexedAt: synologyPhotosIndexedDate(from: item.indexed_time),
                 folderID: item.folder_id, mediaType: item.type,
                 thumbnail: item.additional?.thumbnail.map { .init(unitID: $0.unit_id, revision: $0.cache_key) },
                 width: item.additional?.resolution?.width, height: item.additional?.resolution?.height, orientation: item.additional?.orientation)
@@ -2734,7 +2739,7 @@ extension SynologyPhotosRepository {
                 guard let target = restored.targets.first(where: { $0.id == photo.id }), try target.matchesIdentity(photo) else { throw Self.failure(.conflict) }
             } else {
                 guard item.filename == original.filename, item.filesize == original.sizeBytes, item.folder_id == original.folderID,
-                      Date(timeIntervalSince1970: item.indexed_time) == original.indexedAt, item.type == original.mediaType else { throw Self.failure(.conflict) }
+                      synologyPhotosIndexedDate(from: item.indexed_time) == original.indexedAt, item.type == original.mediaType else { throw Self.failure(.conflict) }
                 photo = original
             }
             photo.similarGroup = try item.similar.flatMap { value in
@@ -4712,7 +4717,7 @@ extension SynologyPhotosRepository {
                 let ignored = record.uploadAction == "ignore"
                 if ignored ? item.filename == source.lastPathComponent : (item.filesize == size && item.additional?.provider_user_id == currentUserID) {
                     let photo = SynologyPhoto(id: .init(profileID: profileID, space: owner == 0 ? .shared : .personal, unitID: id),
-                        filename: item.filename, sizeBytes: item.filesize, takenAt: Date(timeIntervalSince1970: item.time), indexedAt: Date(timeIntervalSince1970: item.indexed_time),
+                        filename: item.filename, sizeBytes: item.filesize, takenAt: Date(timeIntervalSince1970: item.time), indexedAt: synologyPhotosIndexedDate(from: item.indexed_time),
                         folderID: item.folder_id, mediaType: item.type, thumbnail: item.additional?.thumbnail.map { .init(unitID: $0.unit_id, revision: $0.cache_key) },
                         width: item.additional?.resolution?.width, height: item.additional?.resolution?.height, orientation: item.additional?.orientation,
                         albumContext: .init(albumID: albumID, ownerUserID: owner, providerUserID: item.additional?.provider_user_id))
@@ -5682,7 +5687,7 @@ extension SynologyPhotosRepository {
         guard payload.list.count == 1, let item = payload.list.first,
               item.id == photo.id.unitID, item.filename == photo.filename, item.filesize == photo.sizeBytes,
               item.folder_id == photo.folderID, item.type == photo.mediaType,
-              item.indexed_time == photo.indexedAt.timeIntervalSince1970 else { throw Self.failure(.conflict) }
+              synologyPhotosIndexedDate(from: item.indexed_time) == photo.indexedAt else { throw Self.failure(.conflict) }
         guard let owner = item.owner_user_id,
               photo.id.space == .shared ? owner == 0 : (owner > 0 && owner == currentUserID) else { throw Self.failure(.permissionDenied) }
         if photo.id.space == .shared && !managesSharedSpace {
@@ -5956,7 +5961,7 @@ extension SynologyPhotosRepository {
             guard payload.list.count == 1, let item = payload.list.first, item.id == entry.unit_id,
                   item.filename == entry.filename, item.type == entry.type, item.filesize >= 0, item.folder_id > 0 else { throw Self.failure(.conflict) }
             let photo = SynologyPhoto(id: .init(profileID: profileID, space: space, unitID: item.id), filename: item.filename, sizeBytes: item.filesize,
-                takenAt: Date(timeIntervalSince1970: item.time), indexedAt: Date(timeIntervalSince1970: item.indexed_time), folderID: item.folder_id, mediaType: item.type,
+                takenAt: Date(timeIntervalSince1970: item.time), indexedAt: synologyPhotosIndexedDate(from: item.indexed_time), folderID: item.folder_id, mediaType: item.type,
                 thumbnail: item.additional?.thumbnail.map { .init(unitID: $0.unit_id, revision: $0.cache_key) },
                 width: item.additional?.resolution?.width, height: item.additional?.resolution?.height, orientation: item.additional?.orientation)
             try requirePhoto(photo)

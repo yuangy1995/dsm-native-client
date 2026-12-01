@@ -17,13 +17,11 @@ import io.github.qwertyuiop1995.dsmnativeclient.ui.navigation.*
 import io.github.qwertyuiop1995.dsmnativeclient.ui.transfers.ClientTaskStatus
 import io.github.qwertyuiop1995.dsmnativeclient.ui.transfers.matches
 import androidx.compose.material3.FilterChip
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.runtime.LaunchedEffect
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Arrangement
@@ -82,20 +80,14 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.qwertyuiop1995.dsmnativeclient.AppViewModel
-import io.github.qwertyuiop1995.dsmnativeclient.DownloadControlOperation
-import io.github.qwertyuiop1995.dsmnativeclient.DownloadCreationSourceKind
 import io.github.qwertyuiop1995.dsmnativeclient.Loadable
 import io.github.qwertyuiop1995.dsmnativeclient.R
 import io.github.qwertyuiop1995.dsmnativeclient.WorkspaceState
 import io.github.qwertyuiop1995.dsmnativeclient.canStartDownloadCreation
-import io.github.qwertyuiop1995.dsmnativeclient.downloadCreationRequiresRefreshBeforeDismiss
-import io.github.qwertyuiop1995.dsmnativeclient.downloadControlRequiresRefreshBeforeDismiss
-import io.github.qwertyuiop1995.dsmnativeclient.downloadDestinationEditRequiresRefreshBeforeDismiss
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DownloadTask
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DownloadStationActivity
 import io.github.qwertyuiop1995.dsmnativeclient.domain.Module
@@ -105,7 +97,6 @@ import io.github.qwertyuiop1995.dsmnativeclient.ui.DownloadSettingsDialog
 import io.github.qwertyuiop1995.dsmnativeclient.ui.EmptyState
 import io.github.qwertyuiop1995.dsmnativeclient.ui.LoadableContent
 import io.github.qwertyuiop1995.dsmnativeclient.ui.StatusIcon
-import io.github.qwertyuiop1995.dsmnativeclient.ui.displayName
 import io.github.qwertyuiop1995.dsmnativeclient.ui.formatBytes
 
 @Composable

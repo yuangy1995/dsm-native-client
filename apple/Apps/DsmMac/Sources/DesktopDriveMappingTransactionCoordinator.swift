@@ -445,15 +445,6 @@ struct DesktopDriveMappingTransactionCoordinator {
         try await removeSharedSessionTransaction(profileID: profileID)
     }
 
-    private func removeSessionBeforeRemovingLastMapping(
-        _ mapping: DesktopDriveMapping
-    ) async throws {
-        guard try await mappingRemovalLeavesProfileUnused(mapping) else {
-            return
-        }
-        try await removeSharedSessionTransaction(profileID: mapping.profileID)
-    }
-
     private func beginSharedSessionRemovalIfLastMapping(
         _ mapping: DesktopDriveMapping
     ) async throws -> Bool {

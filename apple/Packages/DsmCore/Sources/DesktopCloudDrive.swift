@@ -96,17 +96,6 @@ public enum DesktopDriveMappingState: String, Codable, CaseIterable, Sendable {
     }
 }
 
-public enum DesktopDriveItemAvailabilityState: String, Codable, CaseIterable, Sendable {
-    case onlineOnly
-    case downloading
-    case temporarilyAvailable
-    case pinnedPending
-    case availableOffline
-    case releasing
-    case unavailable
-    case failed
-}
-
 public enum DesktopDriveCacheEntryKind: String, Codable, Sendable {
     case temporary
     case keptOffline

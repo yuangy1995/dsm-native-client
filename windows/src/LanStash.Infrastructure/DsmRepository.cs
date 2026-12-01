@@ -12,17 +12,81 @@ public sealed partial class DsmRepository(
     IProtectedTaskStore? crossNasStore = null, IProtectedTaskStore? photoUploadStore = null,
     IProtectedTaskStore? photoManagementStore = null, IProtectedTaskStore? officeEditingStore = null,
     IProtectedTaskStore? downloadActionsStore = null, IProtectedTaskStore? nasManagementStore = null,
-    bool virtualMachineInternalWritesEnabled = false) : IDsmRepository, ISynologyPhotosProvider, IFileMutationRepository, IFileCopyMoveRepository, IFileRecycleRepository, IFileArchiveCompressionRepository, IFileArchiveExtractionRepository, IFilePreviewRepository, IFileShareLinkRepository, IFileLocationsRepository, IFileBackgroundTaskRepository, IDirectorySizeRepository, IPhotoRepository, IChatRepository, IDownloadStationRepository, IVirtualMachineManagerRepository, IContainerManagerRepository, INasDetailsRepository, INasSettingsRepository, IFileSearchRepository, IFilePermissionRepository, IFileVfsCloudRepository, IFileVfsBrowserRepository, IFileStationThemeRepository, IOfficeEditingRepository
+    bool virtualMachineInternalWritesEnabled = false,
+    bool photosWriteSafetyEnabled = false) : IDsmRepository, ISynologyPhotosProvider, IFileMutationRepository, IFileCopyMoveRepository, IFileRecycleRepository, IFileArchiveCompressionRepository, IFileArchiveExtractionRepository, IFilePreviewRepository, IFileShareLinkRepository, IFileLocationsRepository, IFileBackgroundTaskRepository, IDirectorySizeRepository, IChatRepository, IDownloadStationRepository, IVirtualMachineManagerRepository, IContainerManagerRepository, INasDetailsRepository, INasSettingsRepository, IFileSearchRepository, IFilePermissionRepository, IFileVfsCloudRepository, IFileVfsBrowserRepository, IFileStationThemeRepository, IOfficeEditingRepository
 {
     private readonly NasProfile _profile = profile;
     private readonly DsmSession _session = session;
     private readonly IDsmApiClient _api = api;
     private readonly IReadOnlyDictionary<string, ApiCapability> _capabilities = capabilities;
-    // 仅保护本轮新增的内部写入口，真实 NAS 验收后由组合根明确开放。
     private readonly bool _virtualMachineInternalWritesEnabled = virtualMachineInternalWritesEnabled;
 
     private readonly Lazy<ISynologyPhotosRepository> _synologyPhotos = new(() =>
-        new SynologyPhotosRepository(profile, session, api, capabilities, deletionEnabled: true, uploadStore: photoUploadStore, managementStore: photoManagementStore));
+        new SynologyPhotosRepository(
+            profile,
+            session,
+            api,
+            capabilities,
+            deletionEnabled: true,
+            uploadStore: photoUploadStore,
+            managementStore: photoManagementStore,
+            fileSafety: photosWriteSafetyEnabled
+                ? new(ExtendedDeletion: true, CrossSpaceMove: true, Overwrite: true)
+                : null,
+            albumSafety: photosWriteSafetyEnabled
+                ? new(Delete: true, Unfreeze: true, Rebuild: true)
+                : null,
+            sharingSafety: photosWriteSafetyEnabled
+                ? new(Publish: true, TemporaryCleanup: true, Requests: true, FolderPermissions: true)
+                : null,
+            recognitionSafety: photosWriteSafetyEnabled
+                ? new(MergePeople: true, CorrectFaces: true, RemoveConceptPhotos: true, SimilarGroups: true)
+                : null,
+            settingsSafety: photosWriteSafetyEnabled
+                ? new(SharedLibraryChanges: true, PublicDirectorySharing: true, GlobalSharingChanges: true, SharedMembers: true)
+                : null));
+
+    /// <summary>生产组合根统一入口：按 DSM 实际能力与账号权限开放全部具备确认与回读保护的写操作，对齐 macOS。</summary>
+    public static DsmRepository CreateProduction(
+        NasProfile profile,
+        DsmSession session,
+        IDsmApiClient api,
+        IReadOnlyDictionary<string, ApiCapability> capabilities,
+        IProtectedTaskStore? crossNasStore = null,
+        IProtectedTaskStore? photoUploadStore = null,
+        IProtectedTaskStore? photoManagementStore = null,
+        IProtectedTaskStore? officeEditingStore = null,
+        IProtectedTaskStore? downloadActionsStore = null,
+        IProtectedTaskStore? nasManagementStore = null,
+        NasProfile? configuredProfile = null,
+        bool consoleUsesSystemTrust = false) =>
+        new(
+            profile,
+            session,
+            api,
+            capabilities,
+            crossNasStore,
+            photoUploadStore,
+            photoManagementStore,
+            officeEditingStore,
+            downloadActionsStore,
+            nasManagementStore,
+            virtualMachineInternalWritesEnabled: true,
+            photosWriteSafetyEnabled: true)
+        {
+            ConfiguredChatProfile = configuredProfile,
+            ConfiguredDownloadProfile = configuredProfile,
+            ConfiguredNasManagementProfile = configuredProfile,
+            ConsoleUsesSystemTrust = consoleUsesSystemTrust,
+            CrossNasSourceDeletionEnabled = true,
+            OfficeAutomaticUploadEnabled = true,
+            CanFinishIncomplete = true,
+            AllowsPowerScheduleChanges = true,
+            AllowsPackageInstallation = true,
+            AllowsPackageAutomaticUpdates = true,
+            AllowsPackageSourceTrust = true,
+            AllowsPackageRemoval = true,
+        };
 
     public ISynologyPhotosRepository SynologyPhotos => _synologyPhotos.Value;
 
@@ -331,13 +395,6 @@ public sealed partial class DsmRepository
                 UserText.Key("WinShared11a208e43c34b77c"),
                 UserText.Key("WinShared371d84f48836296f"),
                 102);
-
-    private string Preferred(params string[] names) =>
-        names.FirstOrDefault(Supports)
-        ?? throw new DsmException(
-            UserText.Key("WinShared11a208e43c34b77c"),
-            UserText.Key("WinShared371d84f48836296f"),
-            102);
 
     private string? PreferredOptional(params string[] names) => names.FirstOrDefault(Supports);
 }

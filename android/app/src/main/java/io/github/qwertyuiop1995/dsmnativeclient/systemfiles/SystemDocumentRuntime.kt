@@ -106,9 +106,17 @@ internal class SystemDocumentRuntime(
             val operation = currentCoroutineContext()
             val local = office?.records(location.owner)?.singleOrNull { it.baseline.path == ref.path && localEdits(it) }
             if (local != null) OfficeDocumentTransfer(checkNotNull(office)).export(local.id, location.owner) { copy.outputStream() }
-            else copy.outputStream().use { output -> repo.download(before, output) { _, _ ->
-                    operation.ensureActive(); connection(location); repo.requireCurrentOwner()
-                }; output.fd.sync() }
+            else copy.outputStream().use { output ->
+                var lastCheckNanos = System.nanoTime()
+                repo.download(before, output) { _, _ ->
+                    operation.ensureActive()
+                    val now = System.nanoTime()
+                    if (now - lastCheckNanos >= 250_000_000L) {
+                        lastCheckNanos = now
+                        connection(location); repo.requireCurrentOwner()
+                    }
+                }; output.fd.sync()
+            }
             currentCoroutineContext().ensureActive(); connection(location); repo.requireCurrentOwner()
             repo.refreshAccess(true)
             if (!repo.filePermissionAccess.granted) throw unavailable()
@@ -153,10 +161,11 @@ internal class SystemDocumentRuntime(
     companion object {
         fun create(context: Context, store: SystemDocumentStore = SystemDocumentStore(context)): SystemDocumentRuntime {
             val profiles = SecureProfileStore(context)
+            val sharedClient = LocalNetworkAccess(context).httpClient()
             return SystemDocumentRuntime(store, profiles, { location ->
                 val saved = profiles.savedConnectionForRecord(WorkspaceRecordKind.DOCUMENT_PROVIDER, location.id)
                 val lease = profiles.lease(saved.owner)
-                val api = DsmApiClient(LocalNetworkAccess(context).httpClient()).authorized({
+                val api = DsmApiClient(sharedClient).authorized({
                     lease.requireCurrent()
                     if (!location.enabled || store.location(location.id) != location) throw workspaceChangedFailure()
                 })

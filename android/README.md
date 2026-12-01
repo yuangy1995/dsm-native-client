@@ -1,5 +1,5 @@
 <!-- doc-role: platform-readme -->
-<!-- last-reviewed: 2026-10-16 -->
+<!-- last-reviewed: 2026-12-01 -->
 
 # Android 原生客户端
 
@@ -26,15 +26,10 @@ Windows 使用 `gradlew.bat`。完整 JVM、Release/R8、仪器包与 lint 优�
 仓库根目录的质量检查：
 
 ```sh
-python3 tools/codex/generate_android_quality_baseline.py --check
-python3 tools/codex/check_android_write_test_matrix.py
-python3 tools/codex/check_android_page_state_matrix.py
-python3 tools/codex/check_android_touch_targets.py
-python3 tools/codex/check_android_motion_audit.py
-python3 tools/codex/check_android_structure_debt.py
 python3 tools/localization/check_localization.py
+python3 tools/codex/check_documentation.py --strict-release
 ```
 
-[机器基线](../tools/codex/android_quality_baseline.json)维护实际写入口、页面状态和结构限制；运行生成器可在 `build/reports/android-quality.md` 查看报告，不维护第二份手写质量表。各模块源码位于 `app/src/main/java/io/github/qwertyuiop1995/dsmnativeclient` 的 domain、network、storage、data、ui 及功能目录；`DsmRepository` 与 `AppViewModel` 保留既有组合职责。
+各模块源码位于 `app/src/main/java/io/github/qwertyuiop1995/dsmnativeclient` 的 domain、network、storage、data、ui 及功能目录；`DsmRepository` 与 `AppViewModel` 保留既有组合职责。
 
 API 参数与恢复语义见[API 目录](../docs/api/README.md)，证据范围见[验证原则](../docs/quality/VERIFICATION_LEVELS_ZH.md)。系统权限、长期后台、真实 NAS、第三方编辑器和物理 TalkBack 需要单独验收，聚焦测试数量不代表完整覆盖。

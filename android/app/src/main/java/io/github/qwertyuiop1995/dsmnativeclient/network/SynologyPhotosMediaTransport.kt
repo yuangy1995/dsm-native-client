@@ -67,7 +67,7 @@ class SynologyPhotosMediaTransport internal constructor(
     internal suspend fun uploadAutomaticPreview(capability: ApiCapability, unitId: Long,
         thumbnail: SynologyPhotoConvertedPreview?, video: File?): Boolean = withContext(Dispatchers.IO) {
         require(capability.name in setOf("SYNO.Foto.Upload.ConvertedFile", "SYNO.FotoTeam.Upload.ConvertedFile") &&
-            3 in capability.minVersion..capability.maxVersion && capability.requestFormat.equals("JSON", true) && unitId > 0)
+            capability.supportsJsonVersion(3) && unitId > 0)
         require(thumbnail != null || video != null)
         require(video == null || video.isFile && video.length() > 0)
         val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
@@ -85,7 +85,7 @@ class SynologyPhotosMediaTransport internal constructor(
 
     internal suspend fun uploadFace(capability: ApiCapability, faceId: Long, jpeg: ByteArray): Boolean = withContext(Dispatchers.IO) {
         require(capability.name in setOf("SYNO.Foto.Upload.Face", "SYNO.FotoTeam.Upload.Face") &&
-            1 in capability.minVersion..capability.maxVersion && capability.requestFormat.equals("JSON", true) && faceId > 0)
+            capability.supportsJsonVersion(1) && faceId > 0)
         require(jpeg.size >= 3 && jpeg[0] == 0xff.toByte() && jpeg[1] == 0xd8.toByte() && jpeg[2] == 0xff.toByte())
         val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("api", capability.name).addFormDataPart("version", "1")
@@ -332,7 +332,7 @@ class SynologyPhotosMediaTransport internal constructor(
 
     private fun apiRequest(capability: ApiCapability, method: String, parameters: Map<String, String>, post: Boolean = false): Request {
         require(capability.name in setOf("SYNO.Foto.Download", "SYNO.Foto.Streaming", "SYNO.FotoTeam.Download", "SYNO.FotoTeam.Streaming", "SYNO.Foto.Browse.Album"))
-        require(capability.minVersion <= 2 && capability.maxVersion >= 2 && capability.requestFormat.equals("JSON", true))
+        require(capability.supportsJsonVersion(2))
         require(((capability.name.endsWith(".Download") || capability.name == "SYNO.Foto.Browse.Album" && post) && method == "download") ||
             (capability.name.endsWith(".Streaming") && method == "streaming"))
         require(parameters.keys.none { it.lowercase() in setOf("api", "version", "method", "_sid", "sid", "synotoken", "cookie", "did") })

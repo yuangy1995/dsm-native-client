@@ -30,6 +30,7 @@ internal class ChatBatchModel(private val scope: CoroutineScope, private val act
         val source = source() ?: return
         if (state.value.items.isNotEmpty()) return
         val token = revision
+        job?.cancel()
         job = scope.launch {
             try {
                 val records = withContext(dispatcher) { drafts().batches(source.owner) }
@@ -48,6 +49,7 @@ internal class ChatBatchModel(private val scope: CoroutineScope, private val act
         val token = revision
         mutable.update { it.copy(items = it.items + ChatBatchItem(record, busy = true), focusedId = record.id) }
         actions.focus(null)
+        job?.cancel()
         job = scope.launch {
             try {
                 withContext(dispatcher) {
@@ -64,7 +66,10 @@ internal class ChatBatchModel(private val scope: CoroutineScope, private val act
                     if (item.failure != null || item.checkpoint == null) failure = failure ?: item.failure ?: busyFailure()
                 }
                 update(record.id) { it.copy(busy = false, confirmation = true, failure = failure) }
-            } catch (error: Exception) { if (current(source, token)) update(record.id) { it.copy(busy = false, failure = error.asDsmFailure()) } }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (current(source, token)) update(record.id) { it.copy(busy = false, failure = error.asDsmFailure()) }
+            }
         }
         return true
     }
@@ -75,6 +80,7 @@ internal class ChatBatchModel(private val scope: CoroutineScope, private val act
         if (items.any { it == null || it.busy || it.checkpoint?.phase == ChatActionPhase.SUBMITTED }) return false
         val token = revision
         update(id) { it.copy(busy = true, confirmation = false, failure = null) }
+        job?.cancel()
         job = scope.launch {
             try {
                 for (actionId in batch.record.actionIds) {
@@ -86,7 +92,10 @@ internal class ChatBatchModel(private val scope: CoroutineScope, private val act
                     if (after.checkpoint?.phase != ChatActionPhase.COMPLETED) break
                 }
                 if (current(source, token)) update(id) { it.copy(busy = false) }
-            } catch (error: Exception) { if (current(source, token)) update(id) { it.copy(busy = false, failure = error.asDsmFailure()) } }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (current(source, token)) update(id) { it.copy(busy = false, failure = error.asDsmFailure()) }
+            }
         }
         return true
     }

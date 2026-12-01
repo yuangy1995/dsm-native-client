@@ -7517,3 +7517,13 @@
 
 "photos.selection.add" = "加入选择";
 "photos.selection.remove" = "取消选择此项";
+
+"mobile.files.preview.text.edit" = "编辑";
+"mobile.files.preview.text.save" = "保存";
+"mobile.files.preview.text.cancel" = "取消";
+"mobile.files.preview.text.saving" = "正在保存更改…";
+"mobile.files.preview.text.saved" = "文本已保存。";
+"mobile.files.preview.text.too-large-save" = "文本内容超出可编辑大小上限，请精简后再保存。";
+"mobile.files.preview.text.save-unverified" = "更改可能已发送到 NAS，但尚未确认写入一致。请刷新文件后再检查内容。";
+"mobile.files.preview.text.save-failed" = "未能保存文本，请检查网络连接和写入权限后重试。";
+"mobile.files.preview.text.editor-label" = "文本编辑区域";

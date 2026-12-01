@@ -9,7 +9,6 @@ import io.github.qwertyuiop1995.dsmnativeclient.data.SynologyPhotosCodec.list
 import io.github.qwertyuiop1995.dsmnativeclient.data.SynologyPhotosCodec.obj
 import io.github.qwertyuiop1995.dsmnativeclient.data.SynologyPhotosCodec.optionalBoolean
 import io.github.qwertyuiop1995.dsmnativeclient.data.SynologyPhotosCodec.positive
-import io.github.qwertyuiop1995.dsmnativeclient.data.SynologyPhotosCodec.text
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.*

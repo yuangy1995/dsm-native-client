@@ -85,7 +85,7 @@
 - 请求 Fixture 使用空业务参数，不记录 NAS 地址、账号、Cookie、SID、SynoToken 或
   真实响应。
 - 未确认结果不自动重试；用户明确核对设备状态后才能再次操作。
-- 本批次不实现强制断电、Wake-on-LAN、电源日程、UPS 联动或系统更新安装。
+- 当前不实现强制断电或 Wake-on-LAN；电源计划、UPS 硬件设置和 DSM 在线补丁分别使用独立端点定义。
 
 ### 未验证事项
 
@@ -482,7 +482,3 @@ Android 的正常提交与模糊提交确认最多执行 6 次只读回读，每
   未验证。不同 DSM build、HDD/SSD 类型和 USB/eSATA 扩展设备的字段与错误码差异尚未验证。
 - Windows 已有读取、启停核心与原生调用链合成证据，真实检测和辅助功能仍待验收；iPhone、iPad 需回归共享
   Apple 读取改动；Android A7 当前实现见下，专用硬盘、真实 DSM 与设备交互仍待验收。
-
-## 证据与实现范围
-
-接口证据按[环境记录](../environments/INDEX.md)中的日期、版本、权限和场景读取；静态线索与合成测试不能提升真实行为等级。各端实现及当前缺口只维护于[平台矩阵](../../../progress/PLATFORM_MATRIX.md)和[已知限制](../../../progress/KNOWN_LIMITATIONS.md)。通用认证、危险写与结果规则见[通用标准](../../reference/common.md)。

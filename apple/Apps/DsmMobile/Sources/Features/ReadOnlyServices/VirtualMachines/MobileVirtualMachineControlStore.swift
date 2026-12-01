@@ -41,7 +41,6 @@ final class MobileVirtualMachineControlStore {
         var isProtected: Bool { items.contains { $0.phase == .prepared || $0.phase == .submitted } }
         var completedCount: Int { items.filter { $0.phase == .succeeded }.count }
     }
-    private struct Envelope: Codable { let version: Int; let entries: [Entry] }
     private let root: URL
     private(set) var entries: [Entry] = []
     private(set) var failed = false
@@ -51,7 +50,7 @@ final class MobileVirtualMachineControlStore {
         reload()
     }
     nonisolated static func digest(_ value: String) -> String {
-        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+        MobileProtectedEnvelopeStore.sha256Hex(value)
     }
     func entry(_ id: UUID) -> Entry? { entries.first { $0.id == id } }
     func isExecuting(_ id: UUID) -> Bool { executing.contains(id) }
@@ -82,7 +81,7 @@ final class MobileVirtualMachineControlStore {
                 throw MobileTransferRecoveryStore.StoreError.invalidRecord
             }
             if FileManager.default.fileExists(atPath: url.path) {
-                let envelope = try JSONDecoder().decode(Envelope.self, from: Data(contentsOf: url))
+                let envelope = try JSONDecoder().decode(MobileProtectedEnvelopeStore.Envelope<Entry>.self, from: Data(contentsOf: url))
                 guard envelope.version == 1 else { throw MobileTransferRecoveryStore.StoreError.invalidRecord }
                 try validate(envelope.entries); values = envelope.entries
             } else if entries.contains(where: \.isProtected) {
@@ -210,14 +209,12 @@ final class MobileVirtualMachineControlStore {
         guard !failed else { throw MobileTransferRecoveryStore.StoreError.invalidRecord }
         try validate(values)
         do {
-            try MobileTransferRecoveryStore.prepareDirectory(root)
-            try JSONEncoder().encode(Envelope(version: 1, entries: values)).write(
-                to: root.appendingPathComponent("virtual-machine-controls-v1.json"), options: [.atomic, .completeFileProtection])
+            try MobileProtectedEnvelopeStore.save(values, to: root, fileName: "virtual-machine-controls-v1.json", version: 1)
             entries = values
         } catch { failed = true; throw error }
     }
     private func validate(_ values: [Entry]) throws {
-        func isDigest(_ value: String) -> Bool { value.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } }
+        func isDigest(_ value: String) -> Bool { MobileProtectedEnvelopeStore.isSHA256Hex(value) }
         var ids: Set<UUID> = [], protectedIDs: Set<String> = [], protectedNames: Set<String> = []
         for entry in values {
             guard ids.insert(entry.id).inserted, isDigest(entry.context), entry.createdAt.timeIntervalSince1970.isFinite,

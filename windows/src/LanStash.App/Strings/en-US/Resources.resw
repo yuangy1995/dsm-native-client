@@ -7520,10 +7520,10 @@ Power on after creation and setup.</value></data>
   <data name="VmConsoleNavigationBlocked" xml:space="preserve"><value>The page tried to leave this console. The connection was closed. Close this window and reopen the console.</value></data>
   <data name="SettingsCloudDrive.Content" xml:space="preserve"><value>Manage cloud drives</value></data>
   <data name="CloudDriveBackToSettings" xml:space="preserve"><value>Back to settings</value></data>
-  <data name="CloudDriveEnableSessionTest" xml:space="preserve"><value>Enable read-only testing</value></data>
-  <data name="CloudDriveSessionTestNotice" xml:space="preserve"><value>Cloud drive integration needs testing on this device. Enable it explicitly before adding a drive.</value></data>
-  <data name="CloudDriveSessionTestEnabled" xml:space="preserve"><value>Cloud drive testing is enabled for this app session. New drives start read-only; editing requires separate confirmation.</value></data>
-  <data name="CloudDriveSessionTestConfirm" xml:space="preserve"><value>Enable cloud drive testing for this app session? Existing drives may reconnect using their saved editing settings. New drives start read-only. Opening files may download local copies. Test with a disposable folder first. This confirmation does not add a drive. Confirm again after restarting the app.</value></data>
+  <data name="CloudDriveEnableSessionTest" xml:space="preserve"><value>Enable Cloud Drive</value></data>
+  <data name="CloudDriveSessionTestNotice" xml:space="preserve"><value>Enable Cloud Drive before adding a desktop drive. Your choice is saved, and new drives start read-only.</value></data>
+  <data name="CloudDriveSessionTestEnabled" xml:space="preserve"><value>Cloud Drive is enabled. New drives start read-only; editing and deletion can be enabled per drive.</value></data>
+  <data name="CloudDriveSessionTestConfirm" xml:space="preserve"><value>Enabling Cloud Drive lets you add NAS folders to File Explorer and reconnect existing drives with their saved permissions. New drives start read-only, and opening files caches local copies on this device.</value></data>
   <data name="VmNetworkOpen.Content" xml:space="preserve"><value>Manage networks</value></data>
   <data name="VmNetworkTitle" xml:space="preserve"><value>Virtual networks</value></data>
   <data name="VmNetworkApply" xml:space="preserve"><value>Save changes</value></data>

@@ -711,16 +711,6 @@ struct WorkspaceView: View {
         }
     }
 
-    private func presentPhotoDownload(_ items: [PhotoLibraryItem]) {
-        let files = items.map(\.fileItem)
-        guard let first = files.first else { return }
-        if files.count == 1 {
-            presentDownloadPanel(first)
-        } else {
-            presentBatchDownloadPanel(files)
-        }
-    }
-
 }
 
 @MainActor
@@ -866,20 +856,6 @@ private struct TruncationAwareText: View {
         }
     }
 }
-
-private struct TruncationAwareLabel: View {
-    let title: String
-    let systemImage: String
-
-    var body: some View {
-        Label {
-            TruncationAwareText(title: title)
-        } icon: {
-            Image(systemName: systemImage)
-        }
-    }
-}
-
 
 private extension PhotoWorkspacePage {
     var title: String {

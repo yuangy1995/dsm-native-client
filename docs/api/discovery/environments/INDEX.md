@@ -294,7 +294,6 @@
 | Chat | 官方 Post.list v5 同页包含 normal/file/system/vote；file 的 file_props 是对象，normal 样本未含该字段。原 Windows 将已属于消息树的节点重挂 JsonArray 会抛异常；修复后应用三个会话消息页读取成功 | read-verified；解析错误另有正式合成回归 |
 | 下载 | 官方网页使用 DownloadStation2，不能当公开 Task.list 的证据。应用公开 Task.list、Statistic.getinfo、Info.getconfig/getinfo、Schedule.getconfig、RSS.Site.list 均成功；活动/设置/RSS 分区 Available。随后使用用户原测试包的 Infrastructure DLL 做同会话只读对照，下载也成功，因此截图中的下载失败本次未稳定复现；数字字符串/null 兼容是独立的已知解析改进，不冒称实机根因 | read-verified |
 | VMM | 官方 Plan.list v2 成功返回 protect_ids=[]。旧包同会话保护分区 Failed，当前修复后公开虚拟机/主机/存储/网络/映像和内部保护六分区全部 Available | read-verified |
-</content>
 
 <a id="2026-10-22-dsm-update-observation"></a>
 ## 2026-10-22 DSM 补丁更新观察

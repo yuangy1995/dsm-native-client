@@ -248,6 +248,74 @@ class AppleCIShardTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, b"")
 
+    def run_scope_detection(self, *, event_name="push", dispatch_scope="all", changed_files=None, base_exists=True):
+        source = WORKFLOW.read_text()
+        step = source.split("      - name: 根据改动路径判定执行范围\n", 1)[1].split("\n  apple-macos:", 1)[0]
+        script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        changed_payload = "\n".join(changed_files or [])
+        stub = textwrap.dedent(f'''\
+            git() {{
+              if [[ "$1" == "cat-file" ]]; then
+                return {0 if base_exists else 1}
+              fi
+              if [[ "$1" == "diff" ]]; then
+                printf "%s\\n" "$SYNTHETIC_CHANGED_FILES"
+                return 0
+              fi
+              return 90
+            }}
+        ''')
+        with tempfile.TemporaryDirectory(prefix="lanstash-ci-scope-") as directory:
+            output_file = Path(directory) / "github_output"
+            output_file.touch()
+            env = dict(
+                os.environ,
+                EVENT_NAME=event_name,
+                DISPATCH_SCOPE=dispatch_scope,
+                PR_BASE_SHA="a" * 40 if event_name == "pull_request" else "",
+                PUSH_BEFORE_SHA="b" * 40 if event_name == "push" else "",
+                HEAD_SHA="c" * 40,
+                GITHUB_OUTPUT=str(output_file),
+                SYNTHETIC_CHANGED_FILES=changed_payload,
+            )
+            result = subprocess.run(["bash", "-euo", "pipefail", "-c", stub + script], env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return dict(line.split("=", 1) for line in output_file.read_text().splitlines() if "=" in line)
+
+    def test_scope_routing_isolates_macos_and_mobile_and_runs_both_for_shared_changes(self):
+        self.assertEqual(
+            self.run_scope_detection(changed_files=["apple/Apps/DsmMac/Sources/App.swift"]),
+            {"run_macos": "true", "run_mobile": "false"},
+        )
+        self.assertEqual(
+            self.run_scope_detection(changed_files=["tools/release/verify_macos_distribution.sh"]),
+            {"run_macos": "true", "run_mobile": "false"},
+        )
+        self.assertEqual(
+            self.run_scope_detection(changed_files=["apple/Apps/DsmMobile/Sources/Features/Files/MobileFilePreviewView.swift"]),
+            {"run_macos": "false", "run_mobile": "true"},
+        )
+        self.assertEqual(
+            self.run_scope_detection(changed_files=["apple/Packages/DsmNetwork/Sources/DsmApiClient.swift"]),
+            {"run_macos": "true", "run_mobile": "true"},
+        )
+        self.assertEqual(
+            self.run_scope_detection(changed_files=[".github/actions/setup-apple-toolchain/action.yml"]),
+            {"run_macos": "true", "run_mobile": "true"},
+        )
+        self.assertEqual(
+            self.run_scope_detection(changed_files=["apple/Apps/DsmMac/Sources/App.swift"], base_exists=False),
+            {"run_macos": "true", "run_mobile": "true"},
+        )
+        self.assertEqual(
+            self.run_scope_detection(event_name="workflow_dispatch", dispatch_scope="macos"),
+            {"run_macos": "true", "run_mobile": "false"},
+        )
+        self.assertEqual(
+            self.run_scope_detection(event_name="workflow_dispatch", dispatch_scope="mobile"),
+            {"run_macos": "false", "run_mobile": "true"},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

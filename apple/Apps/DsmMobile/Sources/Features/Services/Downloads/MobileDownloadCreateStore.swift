@@ -19,7 +19,6 @@ final class MobileDownloadCreateStore {
         var phase: Phase = .submitted
         var failure: Failure?
     }
-    private struct Envelope: Codable { let version: Int; let entries: [Entry] }
     private let root: URL
     private(set) var entries: [Entry] = []
     private(set) var failed = false
@@ -31,7 +30,7 @@ final class MobileDownloadCreateStore {
         do {
             let url = self.root.appendingPathComponent("creations-v1.json")
             if FileManager.default.fileExists(atPath: url.path) {
-                let value = try JSONDecoder().decode(Envelope.self, from: Data(contentsOf: url))
+                let value = try JSONDecoder().decode(MobileProtectedEnvelopeStore.Envelope<Entry>.self, from: Data(contentsOf: url))
                 guard value.version == 1 else { throw StoreError.invalid }
                 try validate(value.entries); entries = value.entries
             }
@@ -99,9 +98,7 @@ final class MobileDownloadCreateStore {
         guard !failed else { throw StoreError.invalid }
         try validate(values)
         do {
-            try MobileTransferRecoveryStore.prepareDirectory(root)
-            try JSONEncoder().encode(Envelope(version: 1, entries: values)).write(
-                to: root.appendingPathComponent("creations-v1.json"), options: [.atomic, .completeFileProtection])
+            try MobileProtectedEnvelopeStore.save(values, to: root, fileName: "creations-v1.json", version: 1)
             entries = values
         } catch { failed = true; throw error }
     }

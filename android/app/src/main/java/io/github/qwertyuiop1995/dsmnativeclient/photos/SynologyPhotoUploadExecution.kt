@@ -2,7 +2,6 @@ package io.github.qwertyuiop1995.dsmnativeclient.photos
 
 import io.github.qwertyuiop1995.dsmnativeclient.domain.*
 import io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceOwner
-import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.*

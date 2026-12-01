@@ -1,9 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.nas
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.data.nas.NasPowerStage
 import io.github.qwertyuiop1995.dsmnativeclient.data.nas.serviceConflict
 import io.github.qwertyuiop1995.dsmnativeclient.domain.*
@@ -22,9 +21,7 @@ import kotlinx.serialization.json.Json
 
 /** 跨进程保留防重复；解锁不改写此前接受/未知结果，不保存会话凭据。 */
 internal class NasPowerActivityStore(private val preferences: SharedPreferences) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_power_activity",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV, EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM))
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_power_activity"))
     private val json = Json { encodeDefaults = true }; private var failed = false
     fun records(owner: WorkspaceOwner) = synchronized(lock) { all().filter { it.owner.hasSameIdentity(owner) }.sortedByDescending { it.createdAt } }
     fun begin(record: NasPowerActivity) = synchronized(lock) {

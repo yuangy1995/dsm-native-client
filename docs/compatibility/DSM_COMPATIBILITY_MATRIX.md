@@ -33,7 +33,7 @@
 | Chat | 2026-10-03 合成会话的编辑、线程回复、投票及 Channel.view 有逐项行为证据；Post.Subscribe.view 仅接受回执。置顶过滤使用 `in` 数字数组；加密密钥协议尚未验证 | [消息交互](../api/discovery/endpoints/chat.md#chat-message-interaction)、[置顶复验](../api/discovery/environments/INDEX.md#2026-10-03-chat-pinned-read-observation) |
 | 容器 | Registry.search v1 已读验证，v2 返回 103；受控 pull 启动后返回 1202 且无新增映像，成功终态仍未验证 | [下载观察](../api/discovery/environments/INDEX.md#2026-10-03-container-image-pull-observation) |
 | VMM | 重启请求接受与完成分开；仍 running 不能证明重启完成，uptime 类型、单位和变化未验证。任务/原 VM 身份不可由同名替代 | [电源观察](../api/discovery/environments/INDEX.md#2026-10-07-vmm-power-read-observation)、[内部端点](../api/discovery/endpoints/vmm-internal.md) |
-| NAS 系统 | 系统读取成功不覆盖电源计划、ZRAM、外接存储或其他管理写入；无稳定契约的打印机共享、系统升级写入和结束进程不得猜测 | [NAS 管理 API](../api/reference/system-management.md) |
+| NAS 系统 | 系统读取成功不覆盖电源计划、ZRAM、外接存储或其他管理写入；无稳定契约的打印机共享与结束进程不得猜测；在线补丁安装见 [2026-10-22 官方升级观察](../api/discovery/environments/INDEX.md#2026-10-22-dsm-update-observation)（仅官方页面证据，原生客户端待验收） | [NAS 管理 API](../api/reference/system-management.md) |
 | 套件中心 | 2026-10-03 官方页面单个 MediaServer 更新 2.2.1-3406 → 2.2.2-3412 最终已启动；不代表原生包、其他套件或复杂依赖通过。空 data、Boolean 频道与缺省卷字段按端点处理 | [套件安装](../api/discovery/endpoints/dsm-packages.md#dsm-package-installation) |
 | 最近读取复验 | 2026-10-16 Photos 入库时间为 Unix 毫秒，VMM 空保护结果为 `protect_ids=[]`；此次没有 NAS 写入，不覆盖旧基线 | [Windows 读取观察](../api/discovery/environments/INDEX.md#2026-10-16-windows-read-regression) |
 

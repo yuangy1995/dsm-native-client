@@ -7520,10 +7520,10 @@
   <data name="VmConsoleNavigationBlocked" xml:space="preserve"><value>页面尝试离开此控制台，连接已停止。请关闭窗口后重新打开控制台。</value></data>
   <data name="SettingsCloudDrive.Content" xml:space="preserve"><value>管理云盘</value></data>
   <data name="CloudDriveBackToSettings" xml:space="preserve"><value>返回设置</value></data>
-  <data name="CloudDriveEnableSessionTest" xml:space="preserve"><value>启用只读测试</value></data>
-  <data name="CloudDriveSessionTestNotice" xml:space="preserve"><value>云盘集成需要在此设备上验证。添加云盘前，请先明确启用测试。</value></data>
-  <data name="CloudDriveSessionTestEnabled" xml:space="preserve"><value>本次启动已启用云盘测试。新云盘默认为只读，编辑需要另行确认。</value></data>
-  <data name="CloudDriveSessionTestConfirm" xml:space="preserve"><value>为本次启动启用云盘测试？已有云盘可能按已保存的编辑设置恢复连接，新云盘默认为只读。打开文件可能下载本地副本，请先用可丢弃的目录测试。本次确认不会添加云盘，重新启动应用后需要再次确认。</value></data>
+  <data name="CloudDriveEnableSessionTest" xml:space="preserve"><value>启用云盘集成</value></data>
+  <data name="CloudDriveSessionTestNotice" xml:space="preserve"><value>添加桌面云盘前，请先启用云盘集成。启用后将记住此设置，新云盘默认为只读。</value></data>
+  <data name="CloudDriveSessionTestEnabled" xml:space="preserve"><value>已启用云盘集成。新云盘默认为只读，编辑和删除可按需在每个云盘中单独开启。</value></data>
+  <data name="CloudDriveSessionTestConfirm" xml:space="preserve"><value>启用云盘集成后，可将 NAS 目录添加到文件资源管理器，已有云盘也会在启动时按已保存的权限恢复连接。新云盘默认为只读，打开文件时会在本机缓存副本。</value></data>
   <data name="VmNetworkOpen.Content" xml:space="preserve"><value>管理网络</value></data>
   <data name="VmNetworkTitle" xml:space="preserve"><value>虚拟网络</value></data>
   <data name="VmNetworkApply" xml:space="preserve"><value>保存修改</value></data>

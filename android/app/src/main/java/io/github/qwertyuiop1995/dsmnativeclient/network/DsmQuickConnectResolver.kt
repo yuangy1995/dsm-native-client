@@ -443,9 +443,16 @@ internal class DsmQuickConnectResolver(
         enqueue(object : Callback {
             override fun onFailure(call: Call, error: IOException) {
                 if (!continuation.isCancelled) {
-                    continuation.resumeWithException(when (error) {
-                        is LocalNetworkPermissionException -> localNetworkPermissionFailure()
-                        is javax.net.ssl.SSLException -> DsmFailure(null, "Secure connection failed", "Check the address and certificate.", kind = DsmErrorKind.TLS_UNTRUSTED)
+                    val review = error.findCertificateReview()
+                    continuation.resumeWithException(when {
+                        error is LocalNetworkPermissionException -> localNetworkPermissionFailure()
+                        review != null || error is javax.net.ssl.SSLException -> DsmFailure(
+                            null,
+                            "Secure connection failed",
+                            "Check the address and certificate.",
+                            kind = DsmErrorKind.TLS_UNTRUSTED,
+                            certificateReview = review,
+                        )
                         else -> serviceUnavailable()
                     })
                 }

@@ -604,6 +604,35 @@ public sealed class DesktopCloudDriveTests
     }
 
     [Fact]
+    public async Task CloudFilesRegistrationPreferencePersistsAcrossStoreInstancesAndMappingSaves()
+    {
+        var path = Path.Combine(
+            Path.GetTempPath(),
+            $"lanstash-cloud-reg-{Guid.NewGuid():N}.json");
+        try
+        {
+            var store = new DesktopCloudDriveStore(path);
+            Assert.False(await store.LoadRegistrationEnabledAsync());
+
+            await store.SaveRegistrationEnabledAsync(true);
+            var reopened = new DesktopCloudDriveStore(path);
+            Assert.True(await reopened.LoadRegistrationEnabledAsync());
+            Assert.Empty(await reopened.LoadAsync());
+
+            await reopened.SaveAsync([Mapping(Guid.NewGuid(), DesktopDriveScope.AllShares)]);
+            var afterSave = new DesktopCloudDriveStore(path);
+            Assert.True(await afterSave.LoadRegistrationEnabledAsync());
+        }
+        finally
+        {
+            if (System.IO.File.Exists(path))
+            {
+                System.IO.File.Delete(path);
+            }
+        }
+    }
+
+    [Fact]
     public void CloudFilesTransferInteropLayoutAndConstantsRemainStable()
     {
         Assert.Equal(0u, CloudFilesInterop.CallbackFetchData);

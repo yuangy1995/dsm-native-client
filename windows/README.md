@@ -1,5 +1,5 @@
 <!-- doc-role: platform-readme -->
-<!-- last-reviewed: 2026-10-16 -->
+<!-- last-reviewed: 2026-12-01 -->
 
 # Windows 原生客户端
 
@@ -21,7 +21,7 @@ $env:LANSTASH_LAUNCH_AFTER = '0'
 
 每次在独立 `dist/yyyyMMdd-HHmmss/` 生成便携 ZIP、SHA-256 和构建来源。解压整个包后手动运行 `LanStash.App.exe`，不覆盖旧目录；同一 Windows 用户仍共享本机设置，不要同时运行新旧包。默认包含 .NET 与 Windows App Runtime；`LANSTASH_SELF_CONTAINED=0` 可选择已安装运行库。控制台另需 WebView2 Runtime，Office/媒体预览取决于系统组件。
 
-正常包禁用合成 UI 编译选项。Cloud Files 与 † 标记入口的默认保护见[功能矩阵](../docs/progress/PLATFORM_MATRIX.md#默认保护与证据)；本地构建不会自动解除。
+正常包禁用合成 UI 编译选项。默认保护边界与 Cloud Files 首次启用说明见[功能矩阵](../docs/progress/PLATFORM_MATRIX.md#默认保护与证据)。
 
 ## 开发与验证
 

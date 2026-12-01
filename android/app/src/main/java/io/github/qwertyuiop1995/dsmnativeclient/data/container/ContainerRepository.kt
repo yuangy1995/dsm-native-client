@@ -2,23 +2,17 @@ package io.github.qwertyuiop1995.dsmnativeclient.data.container
 
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ContainerOverview
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ContainerRegistryImage
-import io.github.qwertyuiop1995.dsmnativeclient.domain.ContainerSection
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmErrorKind
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmFailure
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ManagedResource
 import io.github.qwertyuiop1995.dsmnativeclient.domain.MutationErrorCategory
 import io.github.qwertyuiop1995.dsmnativeclient.domain.MutationResult
 import io.github.qwertyuiop1995.dsmnativeclient.domain.MutationResultStatus
-import io.github.qwertyuiop1995.dsmnativeclient.domain.ResourceState
-import io.github.qwertyuiop1995.dsmnativeclient.data.parseVirtualizationLogs
 import io.github.qwertyuiop1995.dsmnativeclient.network.int
-import java.util.Locale
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 
 /**
  * Container Manager 的内部数据边界。
@@ -39,9 +33,6 @@ internal class ContainerRepository(
     suspend fun overview(): ContainerOverview = readOverview()
 
     fun supportsRegistry(): Boolean = gateway.supportsVersion("SYNO.Docker.Registry", 1)
-
-    /** 旧门面没有原目标快照和持久检查点，保持关闭；正式管理入口使用下方扩展与实际能力/权限检查。 */
-    fun supportsVerifiedWrites(): Boolean = false
 
     suspend fun searchRegistry(query: String): List<ContainerRegistryImage> {
         val normalizedQuery = query.trim()
@@ -90,134 +81,6 @@ internal class ContainerRepository(
         }
         if (results.distinct().size != 1) containerInvalid()
         return results.singleOrNull() ?: results.first()
-    }
-
-    suspend fun controlResult(id: String, action: String): MutationResult {
-        if (!supportsVerifiedWrites()) return gateway.unsupportedMutation(
-            "containerControl",
-            "container.control.behavior-unverified",
-        )
-        val normalizedId = id.trim()
-        if (normalizedId.isEmpty() || action !in setOf("start", "stop", "restart")) {
-            return gateway.mutationResult(
-                operation = "containerControl",
-                status = MutationResultStatus.CONFIRMED_FAILURE,
-                submitted = false,
-                errorCategory = MutationErrorCategory.VALIDATION,
-                diagnosticTag = "container.control.invalid-input",
-            )
-        }
-        val expectedState = if (action == "stop") ResourceState.STOPPED else ResourceState.RUNNING
-        return gateway.verifiedMutation(
-            operation = "containerControl",
-            targetKey = "container:$normalizedId",
-            requiredApi = "SYNO.Docker.Container",
-            preflight = {
-                gateway.resourceList(
-                    "SYNO.Docker.Container",
-                    listOf("list", "get"),
-                    "containers",
-                ).any { it.id == normalizedId }
-            },
-            submit = {
-                gateway.call("SYNO.Docker.Container", action, mapOf("id" to normalizedId))
-            },
-            verify = {
-                gateway.resourceList(
-                    "SYNO.Docker.Container",
-                    listOf("list", "get"),
-                    "containers",
-                ).any { it.id == normalizedId && it.state == expectedState }
-            },
-        )
-    }
-
-    suspend fun deleteResult(id: String): MutationResult {
-        if (!supportsVerifiedWrites()) return gateway.unsupportedMutation(
-            "containerDelete",
-            "container.delete.behavior-unverified",
-        )
-        return gateway.deleteResourceResult(
-            operation = "containerDelete",
-            targetType = "container",
-            id = id,
-            apiName = "SYNO.Docker.Container",
-            root = "containers",
-            method = "delete",
-        )
-    }
-
-    suspend fun deleteImageResult(id: String): MutationResult {
-        if (!supportsVerifiedWrites()) return gateway.unsupportedMutation(
-            "containerImageDelete",
-            "container.image.delete.behavior-unverified",
-        )
-        return gateway.deleteResourceResult(
-            operation = "containerImageDelete",
-            targetType = "container-image",
-            id = id,
-            apiName = "SYNO.Docker.Image",
-            root = "images",
-            method = "delete",
-        )
-    }
-
-    suspend fun createNetworkResult(name: String, driver: String): MutationResult {
-        if (!supportsVerifiedWrites()) return gateway.unsupportedMutation(
-            "containerNetworkCreate",
-            "container.network.create.behavior-unverified",
-        )
-        val normalizedName = name.trim()
-        if (normalizedName.isEmpty() || driver !in setOf("bridge", "host", "macvlan", "ipvlan")) {
-            return gateway.mutationResult(
-                operation = "containerNetworkCreate",
-                status = MutationResultStatus.CONFIRMED_FAILURE,
-                submitted = false,
-                errorCategory = MutationErrorCategory.VALIDATION,
-                diagnosticTag = "container.network.create.invalid-input",
-            )
-        }
-        return gateway.verifiedMutation(
-            operation = "containerNetworkCreate",
-            targetKey = "container-network-name:${normalizedName.lowercase(Locale.ROOT)}",
-            requiredApi = "SYNO.Docker.Network",
-            preflight = {
-                gateway.resourceList(
-                    "SYNO.Docker.Network",
-                    listOf("list", "get"),
-                    "networks",
-                ).none { it.name.equals(normalizedName, ignoreCase = true) }
-            },
-            submit = {
-                gateway.call(
-                    "SYNO.Docker.Network",
-                    "create",
-                    mapOf("name" to normalizedName, "driver" to driver),
-                )
-            },
-            verify = {
-                gateway.resourceList(
-                    "SYNO.Docker.Network",
-                    listOf("list", "get"),
-                    "networks",
-                ).any { it.name.equals(normalizedName, ignoreCase = true) }
-            },
-        )
-    }
-
-    suspend fun deleteNetworkResult(id: String): MutationResult {
-        if (!supportsVerifiedWrites()) return gateway.unsupportedMutation(
-            "containerNetworkDelete",
-            "container.network.delete.behavior-unverified",
-        )
-        return gateway.deleteResourceResult(
-            operation = "containerNetworkDelete",
-            targetType = "container-network",
-            id = id,
-            apiName = "SYNO.Docker.Network",
-            root = "networks",
-            method = "remove",
-        )
     }
 }
 

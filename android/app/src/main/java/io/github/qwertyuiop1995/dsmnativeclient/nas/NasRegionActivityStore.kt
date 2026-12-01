@@ -1,9 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.nas
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.data.nas.*
 import io.github.qwertyuiop1995.dsmnativeclient.domain.*
 import io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceOwner
@@ -24,9 +23,7 @@ import kotlinx.serialization.json.Json
 
 /** 仅保存目标配置摘要、分步回执和主动选择的墙上时间；不保存时间服务器或配置正文。 */
 internal class NasRegionActivityStore(private val preferences: SharedPreferences) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_region_activity",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV, EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM))
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_region_activity"))
     private val json = Json { encodeDefaults = true }; private var failed = false
     fun records(owner: WorkspaceOwner): List<NasRegionRecord> = synchronized(lock) {
         all().filter { it.owner.hasSameIdentity(owner) }.sortedByDescending { it.createdAt }

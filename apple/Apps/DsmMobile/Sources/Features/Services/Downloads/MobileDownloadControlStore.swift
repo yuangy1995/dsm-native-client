@@ -28,7 +28,7 @@ final class MobileDownloadControlStore {
             // 长度前缀区分 nil、空字符串与分隔符，进度和速度不参与稳定身份。
             let parts: [String?] = [task.id, task.title, task.sizeBytes.map(String.init), task.destination]
             let value = parts.map { $0.map { "\($0.utf8.count):\($0)" } ?? "-:" }.joined()
-            return SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+            return MobileProtectedEnvelopeStore.sha256Hex(value)
         }
     }
     struct Entry: Codable, Equatable, Identifiable {
@@ -41,7 +41,6 @@ final class MobileDownloadControlStore {
         var hasPlanned: Bool { items.contains { $0.phase == .planned } }
         var hasUnfinished: Bool { hasSubmitted || hasPlanned }
     }
-    private struct Envelope: Codable { let version: Int; let entries: [Entry] }
     private let root: URL
     private(set) var entries: [Entry] = []
     private(set) var failed = false
@@ -52,7 +51,7 @@ final class MobileDownloadControlStore {
         do {
             let url = self.root.appendingPathComponent("controls-v1.json")
             if FileManager.default.fileExists(atPath: url.path) {
-                let value = try JSONDecoder().decode(Envelope.self, from: Data(contentsOf: url))
+                let value = try JSONDecoder().decode(MobileProtectedEnvelopeStore.Envelope<Entry>.self, from: Data(contentsOf: url))
                 guard value.version == 1 else { throw MobileTransferRecoveryStore.StoreError.invalidRecord }
                 try validate(value.entries); entries = value.entries
             }
@@ -107,9 +106,7 @@ final class MobileDownloadControlStore {
         guard !failed else { throw MobileTransferRecoveryStore.StoreError.invalidRecord }
         try validate(values)
         do {
-            try MobileTransferRecoveryStore.prepareDirectory(root)
-            try JSONEncoder().encode(Envelope(version: 1, entries: values)).write(
-                to: root.appendingPathComponent("controls-v1.json"), options: [.atomic, .completeFileProtection])
+            try MobileProtectedEnvelopeStore.save(values, to: root, fileName: "controls-v1.json", version: 1)
             entries = values
         } catch { failed = true; throw error }
     }
@@ -133,6 +130,6 @@ final class MobileDownloadControlStore {
         }
     }
     private static func isDigest(_ value: String) -> Bool {
-        value.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+        MobileProtectedEnvelopeStore.isSHA256Hex(value)
     }
 }

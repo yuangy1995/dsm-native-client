@@ -314,7 +314,3 @@ NormalAlbum.create v1(name,item,shared=true)与普通相册不同；Album.get v4
 [2026-09-10 记录](../environments/INDEX.md#2026-09-10-photos-deletion-observation)在 DSM 7.2.1-69057 Update12 / Photos1.8.2-10090 对唯一合成 PNG 单次删除、任务完成和刷新后空回读提供 behavior-verified；设备归属未知。共享删除、目录混选、断网/重启与其他版本没有因此通过。共享命名空间与混选流程为官方脚本 static 证据。
 
 当前实现与未完成验证只维护于[平台矩阵](../../../progress/PLATFORM_MATRIX.md)和[已知限制](../../../progress/KNOWN_LIMITATIONS.md)。
-
-## 证据与实现范围
-
-接口证据按[环境记录](../environments/INDEX.md)中的日期、版本、权限和场景读取；静态线索与合成测试不能提升真实行为等级。各端实现及当前缺口只维护于[平台矩阵](../../../progress/PLATFORM_MATRIX.md)和[已知限制](../../../progress/KNOWN_LIMITATIONS.md)。通用认证、危险写与结果规则见[通用标准](../../reference/common.md)。

@@ -2,44 +2,17 @@
 
 [简体中文](CONTRIBUTING.md)
 
-## Working in this repository
+## Guidelines
 
-Work on the existing `main` branch. Read [AGENTS.md](AGENTS.md), inspect the working tree and relevant diffs, and preserve existing changes. Do not automatically create feature or temporary validation branches.
-
-When the user explicitly requests a commit, commit the task-related changes on `main` and push to `origin/main`: complete appropriate checks, inspect incoming remote commits, and integrate through normal history. Do not force-push or rewrite shared history. Without a request, do not stage, commit, push, or create a PR. A commit request does not authorize releases, tags, or PRs.
-
-## Commit requirements
-
-- Keep each commit focused on one clear objective.
-- Update the relevant API contracts, single feature table, and current limitations when behavior changes; do not add development or test journals.
-- Before committing, confirm that no secret, real response, network capture, or user file is present.
-- Write code comments in Simplified Chinese. Follow each platform language's conventions for public type and method names.
-
-## API changes
-
-An API-related change must state:
-
-- Whether the API is public, mixed, or internal.
-- The verified DSM build and package version.
-- Request version, path, parameter encoding, and error handling.
-- The fallback behavior when the capability is unavailable.
+- Repository rules and verification gates are defined in [AGENTS.md](AGENTS.md); security reporting is covered in [SECURITY.md](SECURITY.md).
+- Keep each commit focused on a single objective, and update the relevant API docs, contracts, [Platform Matrix](docs/progress/PLATFORM_MATRIX.md), and [Known Limitations](docs/progress/KNOWN_LIMITATIONS.md) when behavior changes.
+- Never commit passwords, OTP codes, SIDs, SynoTokens, cookies, DIDs, private keys, real host addresses, real file paths, or unredacted responses.
+- Write code comments in Simplified Chinese and follow each platform language's naming conventions.
 
 ## Pull Requests
 
-A Pull Request must describe the change, affected platforms, validation performed, security impact, and documentation updates.
+Describe the change, affected platforms, verification commands and results, security impact, and documentation updates. For API changes, specify whether the API is public or internal, the verified DSM build/package version, and the fallback behavior.
 
-## Community compatibility reports
+## Community Compatibility Reports
 
-Most users should use the GitHub “社区兼容性报告 / Community compatibility report” form. Read these documents before testing:
-
-- [`Community Compatibility Guide`](docs/compatibility/COMMUNITY_COMPATIBILITY_GUIDE_EN.md)
-
-Contributors familiar with GitHub may submit a structured report Pull Request based on [`example-report.json`](contracts/community-compatibility/examples/example-report.json). Every report must complete a manual privacy review and pass:
-
-```bash
-python3 tools/community-compatibility/validate.py
-python3 tools/community-compatibility/generate.py
-python3 -m unittest discover -s tools/community-compatibility/tests -p 'test_*.py'
-```
-
-A community report must not contain logs, screenshots, HAR files, raw DSM responses, credentials, addresses, unique device identifiers, accounts, real file names, or paths. Do not edit either generated matrix directly.
+Please use the GitHub "Community compatibility report" issue form after reading the [Community Compatibility Guide](docs/compatibility/COMMUNITY_COMPATIBILITY_GUIDE_EN.md). Experienced contributors may submit a structured report PR based on [`example-report.json`](contracts/community-compatibility/examples/example-report.json) and verify it with `python3 tools/community-compatibility/validate.py` and `generate.py --check`.

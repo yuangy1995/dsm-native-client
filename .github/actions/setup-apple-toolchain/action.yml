@@ -1,0 +1,57 @@
+name: Setup Apple Toolchain
+description: 选择锁定的 Xcode 工具链并安装校验锁定的 XcodeGen。
+inputs:
+  xcode_version:
+    required: false
+    default: "26.6"
+  xcode_build_version:
+    required: false
+    default: "17F113"
+  xcode_developer_dir:
+    required: false
+    default: "/Applications/Xcode_26.6.app/Contents/Developer"
+  xcodegen_version:
+    required: false
+    default: "2.46.0"
+  xcodegen_sha256:
+    required: false
+    default: "4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806"
+
+runs:
+  using: composite
+  steps:
+    - name: 选择锁定的 Xcode 工具链
+      shell: bash
+      env:
+        XCODE_VERSION: ${{ inputs.xcode_version }}
+        XCODE_BUILD_VERSION: ${{ inputs.xcode_build_version }}
+        XCODE_DEVELOPER_DIR: ${{ inputs.xcode_developer_dir }}
+      run: |
+        set -euo pipefail
+        test -d "$XCODE_DEVELOPER_DIR"
+        echo "DEVELOPER_DIR=$XCODE_DEVELOPER_DIR" >> "$GITHUB_ENV"
+        export DEVELOPER_DIR="$XCODE_DEVELOPER_DIR"
+        installed_version="$(xcodebuild -version | awk 'NR == 1 { print $2 }')"
+        test "$installed_version" = "$XCODE_VERSION"
+        installed_build="$(xcodebuild -version | awk 'NR == 2 { print $3 }')"
+        test "$installed_build" = "$XCODE_BUILD_VERSION"
+        xcodebuild -version
+        swift --version
+
+    - name: 安装并校验锁定的 XcodeGen
+      shell: bash
+      env:
+        XCODEGEN_VERSION: ${{ inputs.xcodegen_version }}
+        XCODEGEN_SHA256: ${{ inputs.xcodegen_sha256 }}
+      run: |
+        set -euo pipefail
+        xcodegen_archive="$RUNNER_TEMP/xcodegen-$XCODEGEN_VERSION.zip"
+        xcodegen_root="$RUNNER_TEMP/xcodegen-$XCODEGEN_VERSION"
+        curl -fsSL --retry 3 \
+          --output "$xcodegen_archive" \
+          "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+        printf '%s  %s\n' "$XCODEGEN_SHA256" "$xcodegen_archive" | shasum -a 256 -c -
+        unzip -q "$xcodegen_archive" -d "$xcodegen_root"
+        "$xcodegen_root/xcodegen/bin/xcodegen" --version
+        test "$("$xcodegen_root/xcodegen/bin/xcodegen" --version | awk '{ print $2 }')" = "$XCODEGEN_VERSION"
+        echo "$xcodegen_root/xcodegen/bin" >> "$GITHUB_PATH"

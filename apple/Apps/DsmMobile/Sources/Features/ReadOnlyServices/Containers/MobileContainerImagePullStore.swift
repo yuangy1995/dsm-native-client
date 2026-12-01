@@ -18,7 +18,6 @@ final class MobileContainerImagePullStore {
         var failure: Failure?
         var isProtected: Bool { ![Phase.ready, .rejected, .skipped].contains(phase) }
     }
-    private struct Envelope: Codable { let version: Int; let entries: [Entry] }
     private let root: URL
     private(set) var entries: [Entry] = []
     private(set) var failed = false
@@ -38,7 +37,7 @@ final class MobileContainerImagePullStore {
             let url = root.appendingPathComponent("image-pulls-v1.json")
             var values: [Entry] = []
             if FileManager.default.fileExists(atPath: url.path) {
-                let envelope = try JSONDecoder().decode(Envelope.self, from: Data(contentsOf: url))
+                let envelope = try JSONDecoder().decode(MobileProtectedEnvelopeStore.Envelope<Entry>.self, from: Data(contentsOf: url))
                 guard envelope.version == 1 else { throw MobileTransferRecoveryStore.StoreError.invalidRecord }
                 try validate(envelope.entries); values = envelope.entries
             }
@@ -130,9 +129,7 @@ final class MobileContainerImagePullStore {
         guard !failed else { throw MobileTransferRecoveryStore.StoreError.invalidRecord }
         try validate(values)
         do {
-            try MobileTransferRecoveryStore.prepareDirectory(root)
-            try JSONEncoder().encode(Envelope(version: 1, entries: values)).write(
-                to: root.appendingPathComponent("image-pulls-v1.json"), options: [.atomic, .completeFileProtection])
+            try MobileProtectedEnvelopeStore.save(values, to: root, fileName: "image-pulls-v1.json", version: 1)
             entries = values
         } catch { failed = true; throw error }
     }

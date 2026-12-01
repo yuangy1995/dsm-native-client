@@ -50,39 +50,6 @@ class ContainerMutationResultTest {
     }
 
     @Test
-    fun `旧未绑定确认快照的容器写门面稳定拒绝且零请求`() = runBlocking {
-        val transport = ContainerMutationInterceptor()
-        val repository = repository(
-            transport,
-            "SYNO.Docker.Container",
-            "SYNO.Docker.Image",
-            "SYNO.Docker.Network",
-        )
-
-        assertFalse(repository.supportsVerifiedContainerWrites())
-        val results = listOf(
-            repository.controlContainerResult("container-1", "start"),
-            repository.controlContainerResult("container-1", "stop"),
-            repository.controlContainerResult("container-1", "restart"),
-            repository.deleteContainerResult("container-1"),
-            repository.deleteContainerImageResult("image-1"),
-            repository.createContainerNetworkResult("network-1", "bridge"),
-            repository.deleteContainerNetworkResult("network-1"),
-        )
-
-        results.forEach { result ->
-            assertEquals(MutationResultStatus.UNSUPPORTED, result.status)
-            assertEquals(MutationErrorCategory.UNSUPPORTED, result.errorCategory)
-            assertFalse(result.submitted)
-            assertFalse(result.requiresRefresh)
-            assertEquals(0, result.counts.succeeded)
-            assertEquals(1, result.counts.failed)
-            assertEquals(0, result.counts.unknown)
-        }
-        assertTrue(transport.requests.isEmpty())
-    }
-
-    @Test
     fun `主容器结构异常进入失败而不是空总览`() = runBlocking {
         val result = runCatching {
             repository(MalformedContainerOverviewInterceptor("SYNO.Docker.Container"))

@@ -43,4 +43,26 @@ struct MobileFilePreviewState: Equatable, Sendable {
     var artifactURL: URL?
     var detailsFailure: AppErrorCategory?
     var previewFailure: AppErrorCategory?
+    var isEditingText = false
+    var editableText = ""
+    var originalEditableText = ""
+    var isSavingText = false
+    var textEditFeedback: String?
+    var textEditFeedbackIsError = false
+
+    var canEditText: Bool {
+        guard phase == .ready, !isSavingText else { return false }
+        let target = details ?? selectedItem
+        guard let target, !target.isDirectory, target.permissions?.canWrite != false else { return false }
+        switch content {
+        case .text, .emptyText:
+            return true
+        default:
+            return false
+        }
+    }
+
+    var hasUnsavedTextEdits: Bool {
+        editableText != originalEditableText
+    }
 }

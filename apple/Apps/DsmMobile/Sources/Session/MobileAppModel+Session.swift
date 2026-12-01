@@ -701,9 +701,6 @@ extension MobileAppModel {
         serviceRepository = nil
         chatRepository = nil
         nasRepository = nil
-        currentPath = ""
-        pathHistory = []
-        files = []
     }
 
     func userMessage(_ error: Error) -> String {

@@ -1,9 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.chat
 
+import io.github.qwertyuiop1995.dsmnativeclient.storage.AppEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import io.github.qwertyuiop1995.dsmnativeclient.data.UploadSource
 import io.github.qwertyuiop1995.dsmnativeclient.domain.*
 import io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceOwner
@@ -38,10 +37,7 @@ internal data class ChatBatchRecord(val owner: WorkspaceOwner, val id: String, v
     val actionIds: List<String>, val version: Int = 1)
 
 internal class ChatDraftStore(private val preferences: SharedPreferences, private val directory: File) {
-    constructor(context: Context) : this(EncryptedSharedPreferences.create(context, "lanstash_chat_drafts",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM), File(context.filesDir, "chat_drafts"))
+    constructor(context: Context) : this(AppEncryptedPreferences.get(context, "lanstash_chat_drafts"), File(context.filesDir, "chat_drafts"))
     private val json = Json { encodeDefaults = true }
 
     fun batches(owner: WorkspaceOwner): List<ChatBatchRecord> = synchronized(lock) {

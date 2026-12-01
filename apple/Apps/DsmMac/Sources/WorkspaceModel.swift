@@ -2290,13 +2290,6 @@ final class WorkspaceModel {
         }
     }
 
-    func preparePhotoPreview(items: [FileItem], selected item: FileItem) {
-        previewContextItems = items
-        displayedItemOrder = items.map(\.id)
-        selection = [item.id]
-        preparePreview()
-    }
-
     func enqueueDownload(
         _ item: FileItem,
         to localURL: URL,
@@ -3013,39 +3006,6 @@ final class WorkspaceModel {
         }
     }
 
-    func prepareExtraction(
-        _ item: FileItem,
-        createSubfolder: Bool,
-        keepDirectoryStructure: Bool,
-        overwrite: Bool
-    ) async {
-        let destinationFolder = currentPath
-        isCheckingArchivePassword = true
-        defer { isCheckingArchivePassword = false }
-        do {
-            let codepage = try await preferredArchiveCodepage(filePath: item.path, password: nil)
-            enqueueExtraction(
-                item,
-                destinationFolder: destinationFolder,
-                createSubfolder: createSubfolder,
-                keepDirectoryStructure: keepDirectoryStructure,
-                overwrite: overwrite,
-                codepage: codepage,
-                password: nil
-            )
-        } catch let error as AppError where error.dsmCode == 1403 {
-            archivePasswordRequest = ArchivePasswordRequest(
-                item: item,
-                destinationFolder: destinationFolder,
-                createSubfolder: createSubfolder,
-                keepDirectoryStructure: keepDirectoryStructure,
-                overwrite: overwrite
-            )
-        } catch {
-            show(error)
-        }
-    }
-
     func submitArchivePassword(_ password: String) async {
         guard var request = archivePasswordRequest else { return }
         isCheckingArchivePassword = true
@@ -3251,21 +3211,28 @@ final class WorkspaceModel {
                     return
                 }
                 var completedBeforeFile: Int64 = 0
+                var deletableSourcePaths: [String] = []
                 for item in operationTargets {
                     try Task.checkCancellation()
-                    completedBeforeFile += try await transferCrossNASItem(
+                    let transferResult = try await transferCrossNASItem(
                         item,
                         from: source,
                         to: destinationFolder,
                         taskID: taskID,
                         completedBeforeItem: completedBeforeFile,
                         knownTotal: knownTotal,
-                        overwrite: overwrite
+                        overwrite: overwrite,
+                        knownExistingNames: nil
                     )
+                    completedBeforeFile += transferResult.bytes
+                    skippedCount += transferResult.skippedCount
+                    if transferResult.fullyTransferred {
+                        deletableSourcePaths.append(item.path)
+                    }
                 }
-                if moveSource {
-                    // 所有目标文件确认上传后才删除源文件，避免跨 NAS 移动造成数据丢失。
-                    try await source.repository.delete(paths: operationTargets.map(\.path)) { _, _ in }
+                if moveSource, !deletableSourcePaths.isEmpty {
+                    // 仅对确认完整传输且中途无同名跳过的源对象执行删除，避免跨 NAS 移动造成数据丢失。
+                    try await source.repository.delete(paths: deletableSourcePaths) { _, _ in }
                     await source.refresh()
                 }
                 finishTransfer(taskID)
@@ -3285,6 +3252,12 @@ final class WorkspaceModel {
         }
     }
 
+    private struct CrossNASTransferOutcome {
+        let bytes: Int64
+        let skippedCount: Int
+        let fullyTransferred: Bool
+    }
+
     private func transferCrossNASItem(
         _ item: FileItem,
         from source: WorkspaceModel,
@@ -3292,12 +3265,19 @@ final class WorkspaceModel {
         taskID: UUID,
         completedBeforeItem: Int64,
         knownTotal: Int64?,
-        overwrite: Bool
-    ) async throws -> Int64 {
+        overwrite: Bool,
+        knownExistingNames: Set<String>?
+    ) async throws -> CrossNASTransferOutcome {
+        try Task.checkCancellation()
         if !overwrite {
-            let existingNames = try await namesInFolder(destinationFolder)
+            let existingNames: Set<String>
+            if let knownExistingNames {
+                existingNames = knownExistingNames
+            } else {
+                existingNames = try await namesInFolder(destinationFolder)
+            }
             if existingNames.contains(item.name) {
-                return 0
+                return CrossNASTransferOutcome(bytes: 0, skippedCount: 1, fullyTransferred: false)
             }
         }
         if item.isDirectory {
@@ -3307,29 +3287,44 @@ final class WorkspaceModel {
                 // 用户选择替换同名项目时，已有文件夹继续合并其中内容。
             }
             let childDestination = "\(destinationFolder)/\(item.name)"
+            let childExistingNames: Set<String>? = overwrite ? nil : try await namesInFolder(childDestination)
             var offset = 0
             var completedChildren: Int64 = 0
+            var skippedChildren = 0
+            var allChildrenTransferred = true
             while true {
+                try Task.checkCancellation()
                 let page = try await source.repository.listFolder(
                     path: item.path,
                     offset: offset,
                     limit: 500
                 )
                 for child in page.items {
-                    completedChildren += try await transferCrossNASItem(
+                    try Task.checkCancellation()
+                    let childOutcome = try await transferCrossNASItem(
                         child,
                         from: source,
                         to: childDestination,
                         taskID: taskID,
                         completedBeforeItem: completedBeforeItem + completedChildren,
                         knownTotal: knownTotal,
-                        overwrite: overwrite
+                        overwrite: overwrite,
+                        knownExistingNames: childExistingNames
                     )
+                    completedChildren += childOutcome.bytes
+                    skippedChildren += childOutcome.skippedCount
+                    if !childOutcome.fullyTransferred {
+                        allChildrenTransferred = false
+                    }
                 }
                 guard page.hasMore, !page.items.isEmpty else { break }
                 offset = page.offset + page.items.count
             }
-            return completedChildren
+            return CrossNASTransferOutcome(
+                bytes: completedChildren,
+                skippedCount: skippedChildren,
+                fullyTransferred: allChildrenTransferred
+            )
         }
 
         let progress = progressHandler(for: taskID)
@@ -3347,7 +3342,7 @@ final class WorkspaceModel {
             ) { completed, _ in
                 progress(base + completed, knownTotal)
             }
-            return expectedSize * 2
+            return CrossNASTransferOutcome(bytes: expectedSize * 2, skippedCount: 0, fullyTransferred: true)
         }
 
         throw AppError(

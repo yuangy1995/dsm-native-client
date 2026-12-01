@@ -1,6 +1,5 @@
 package io.github.qwertyuiop1995.dsmnativeclient.systemfiles
 
-import android.content.ClipData
 import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri

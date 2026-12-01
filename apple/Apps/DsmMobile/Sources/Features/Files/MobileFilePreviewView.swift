@@ -13,6 +13,10 @@ struct MobileFilePreviewView: View {
     let canOpenFullScreen: Bool
     var onQuickLookDismiss: () -> Void = {}
     var onEditOffice: (() -> Void)? = nil
+    var onBeginTextEdit: (() -> Void)? = nil
+    var onCancelTextEdit: (() -> Void)? = nil
+    var onUpdateText: ((String) -> Void)? = nil
+    var onSaveTextEdit: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -121,25 +125,74 @@ struct MobileFilePreviewView: View {
 
     private var readyView: some View {
         VStack(spacing: 0) {
+            if let feedback = state.textEditFeedback {
+                HStack(spacing: 8) {
+                    Image(systemName: state.textEditFeedbackIsError ? "exclamationmark.triangle" : "checkmark.circle")
+                    Text(feedback)
+                        .font(.footnote)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .foregroundStyle(state.textEditFeedbackIsError ? Color.red : Color.secondary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(Color(uiColor: .secondarySystemBackground))
+            }
+            if state.isSavingText {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(L10n.string("mobile.files.preview.text.saving"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(Color(uiColor: .secondarySystemBackground))
+            }
             readyContent
             bottomActions {
-                actionButton(
-                    L10n.string("mobile.files.preview.action.details"),
-                    systemImage: "info.circle",
-                    action: onShowDetails
-                )
-                if canOpenFullScreen {
+                if state.isEditingText, let onCancelTextEdit, let onSaveTextEdit {
                     actionButton(
-                        L10n.string("mobile.files.preview.action.full-screen"),
-                        systemImage: "arrow.up.left.and.arrow.down.right",
-                        action: onOpenFullScreen
+                        L10n.string("mobile.files.preview.text.cancel"),
+                        systemImage: "xmark.circle",
+                        action: onCancelTextEdit
+                    )
+                    .disabled(state.isSavingText)
+                    Button {
+                        onSaveTextEdit()
+                    } label: {
+                        Label(L10n.string("mobile.files.preview.text.save"), systemImage: "checkmark.circle")
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(state.isSavingText || !state.hasUnsavedTextEdits)
+                } else {
+                    if state.canEditText, let onBeginTextEdit {
+                        actionButton(
+                            L10n.string("mobile.files.preview.text.edit"),
+                            systemImage: "pencil",
+                            action: onBeginTextEdit
+                        )
+                    }
+                    actionButton(
+                        L10n.string("mobile.files.preview.action.details"),
+                        systemImage: "info.circle",
+                        action: onShowDetails
+                    )
+                    if canOpenFullScreen {
+                        actionButton(
+                            L10n.string("mobile.files.preview.action.full-screen"),
+                            systemImage: "arrow.up.left.and.arrow.down.right",
+                            action: onOpenFullScreen
+                        )
+                    }
+                    actionButton(
+                        L10n.string("mobile.files.preview.action.close"),
+                        systemImage: "xmark",
+                        action: onClose
                     )
                 }
-                actionButton(
-                    L10n.string("mobile.files.preview.action.close"),
-                    systemImage: "xmark",
-                    action: onClose
-                )
             }
         }
     }
@@ -160,20 +213,48 @@ struct MobileFilePreviewView: View {
                 failureContent
             }
         case .text(let text):
-            ScrollView {
-                Text(text)
-                    .font(.body.monospaced())
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .padding(16)
+            if state.isEditingText, let onUpdateText {
+                TextEditor(
+                    text: Binding(
+                        get: { state.editableText },
+                        set: { onUpdateText($0) }
+                    )
+                )
+                .font(.body.monospaced())
+                .disabled(state.isSavingText)
+                .padding(12)
+                .accessibilityLabel(L10n.string("mobile.files.preview.text.editor-label"))
+                .fillsAvailableContentArea(alignment: .topLeading)
+            } else {
+                ScrollView {
+                    Text(text)
+                        .font(.body.monospaced())
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .padding(16)
+                }
+                .fillsAvailableContentArea(alignment: .topLeading)
             }
-            .fillsAvailableContentArea(alignment: .topLeading)
         case .emptyText:
-            previewUnavailable(
-                title: L10n.string("mobile.files.preview.text.empty.title"),
-                message: L10n.string("mobile.files.preview.text.empty.message"),
-                systemImage: "doc.plaintext"
-            )
+            if state.isEditingText, let onUpdateText {
+                TextEditor(
+                    text: Binding(
+                        get: { state.editableText },
+                        set: { onUpdateText($0) }
+                    )
+                )
+                .font(.body.monospaced())
+                .disabled(state.isSavingText)
+                .padding(12)
+                .accessibilityLabel(L10n.string("mobile.files.preview.text.editor-label"))
+                .fillsAvailableContentArea(alignment: .topLeading)
+            } else {
+                previewUnavailable(
+                    title: L10n.string("mobile.files.preview.text.empty.title"),
+                    message: L10n.string("mobile.files.preview.text.empty.message"),
+                    systemImage: "doc.plaintext"
+                )
+            }
         case .textTooLarge:
             previewUnavailable(
                 title: L10n.string("mobile.files.preview.text.too-large.title"),

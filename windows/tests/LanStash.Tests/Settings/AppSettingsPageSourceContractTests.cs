@@ -33,9 +33,11 @@ public sealed class AppSettingsPageSourceContractTests
         var confirmation = Slice(source, "private async void EnableTestButton_Click", "private async void AddNasButton_Click");
         Assert.Contains("ContentDialogButton.Close", confirmation);
         Assert.Contains("ContentDialogResult.Primary || !IsCurrent", confirmation);
-        Assert.Contains("EnableForCurrentProcess()", confirmation);
+        Assert.Contains("EnableDesktopDriveRegistrationAsync()", confirmation);
         Assert.DoesNotContain("AddDesktopDriveAsync", confirmation);
         Assert.Contains("AppContext.SetSwitch(RegistrationSwitch, true)", gate);
+        Assert.Contains("SaveRegistrationEnabledAsync(true)", gate);
+        Assert.Contains("LoadRegistrationEnabledAsync()", gate);
         Assert.Contains("_app.DesktopDriveProgressChanged -= DesktopDriveProgressChanged", source);
         Assert.Contains("_confirmation?.Hide()", source);
         Assert.Contains("if (!CanManage || _confirmation is not null) return", source);

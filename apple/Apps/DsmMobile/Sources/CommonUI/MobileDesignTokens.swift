@@ -8,11 +8,6 @@ enum MobileSpacing {
     static let section: CGFloat = 24
 }
 
-enum MobileCornerRadius {
-    static let control: CGFloat = 10
-    static let card: CGFloat = 16
-}
-
 enum MobileMetrics {
     static let minimumTouchTarget: CGFloat = 44
 }
