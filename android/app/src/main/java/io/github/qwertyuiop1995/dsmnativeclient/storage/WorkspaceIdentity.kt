@@ -51,7 +51,7 @@ internal data class WorkspaceConnectionAttempt(
         previousIdentityFingerprint == profile?.workspaceIdentityFingerprint() && previousRecord == record
 }
 
-internal enum class WorkspaceRecordKind { DOWNLOAD, UPLOAD, SERVER, VMM_IMPORT, PHOTO_SOURCE, OPAQUE_ROUTE, DOCUMENT_PROVIDER }
+internal enum class WorkspaceRecordKind { DOWNLOAD, UPLOAD, SERVER }
 
 @Serializable
 internal data class WorkspaceRecordOwner(val schemaVersion: Int = 1, val owner: WorkspaceOwner)

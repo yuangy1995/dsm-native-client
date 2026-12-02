@@ -60,10 +60,6 @@ class DsmApiClient(
         return http.newWebSocket(request, listener)
     }
 
-    internal fun virtualMachineConsole(policy: io.github.qwertyuiop1995.dsmnativeclient.data.virtualmachines.VmmConsolePolicy, session: DsmSession): VmmConsoleSession =
-        VmmConsoleSession(policy, DsmVmmConsoleTransport(policy, session.sid, http,
-            authorize = { authorizeRequest("SYNO.Virtualization.Guest") }, onAccessFailure = onAccessFailure))
-
     fun endpoint(profile: NasProfile): String {
         val raw = profile.address.trim()
         if (raw.endsWith("://")) {
@@ -105,11 +101,6 @@ class DsmApiClient(
         val basePath = uri.path?.trimEnd('/').orEmpty()
         return "$scheme://$authority$basePath"
     }
-
-    /** 复用当前连接的证书校验与禁止重定向策略，不把凭据交给系统播放器。 */
-    fun photosMedia(profile: NasProfile, session: DsmSession): SynologyPhotosMediaTransport =
-        SynologyPhotosMediaTransport(profile, session, endpoint(profile), http,
-            authorizeRequest = { authorizeRequest("SYNO.Foto.UserInfo") }, onAccessFailure = onAccessFailure)
 
     suspend fun discover(profile: NasProfile): Map<String, ApiCapability> {
         val result = request(
@@ -244,7 +235,7 @@ class DsmApiClient(
         overwrite: Boolean,
         openInputStream: () -> InputStream,
         onProgress: (Long, Long) -> Unit,
-        onContentRead: (io.github.qwertyuiop1995.dsmnativeclient.data.UploadContentFingerprint) -> Unit = {},
+        onContentRead: (UploadContentFingerprint) -> Unit = {},
     ): JsonObject = withContext(Dispatchers.IO) {
         authorizeRequest(capability.name)
         require(contentLength >= 0) { "Upload content length is required" }
@@ -323,263 +314,6 @@ class DsmApiClient(
                     },
             )
         }
-    }
-
-    suspend fun uploadDownloadTaskFile(
-        profile: NasProfile,
-        session: DsmSession,
-        capability: ApiCapability,
-        filename: String,
-        contentType: String?,
-        contentLength: Long,
-        destination: String?,
-        unzipPassword: String?,
-        openInputStream: () -> InputStream,
-    ): JsonObject = withContext(Dispatchers.IO) {
-        authorizeRequest(capability.name)
-        require(contentLength in 1..MAX_DOWNLOAD_TASK_FILE_BYTES)
-        require(unzipPassword.orEmpty().none { it == '\n' || it == '\r' || it == '\u0000' })
-        val version = if (destination.isNullOrEmpty()) 1 else 2
-        if (version !in capability.minVersion..capability.maxVersion) throw mapFailure(103)
-        val safeFilename = filename.replace(Regex("[\\r\\n\"]"), "_")
-        val multipart = MultipartBody.Builder()
-            .setType(MultipartBody.FORM)
-            .apply {
-                addFormDataPart("_sid", session.sid)
-                session.synoToken?.takeIf(String::isNotBlank)?.let {
-                    addFormDataPart("SynoToken", it)
-                    addFormDataPart("synotoken", it)
-                }
-                destination?.takeIf(String::isNotEmpty)?.let {
-                    addFormDataPart("destination", it)
-                }
-                unzipPassword?.takeIf(String::isNotEmpty)?.let {
-                    addFormDataPart("unzip_password", it)
-                }
-            }
-            .addFormDataPart(
-                "file",
-                safeFilename,
-                InputStreamRequestBody(
-                    contentType = contentType,
-                    contentLength = contentLength,
-                    openInputStream = openInputStream,
-                    onProgress = { _, _ -> },
-                ),
-            )
-            .build()
-        val path = if (capability.path.startsWith('/')) {
-            capability.path
-        } else {
-            "/webapi/${capability.path}"
-        }
-        val url = "${endpoint(profile)}$path".toHttpUrl().newBuilder()
-            .addQueryParameter("api", capability.name)
-            .addQueryParameter("version", version.toString())
-            .addQueryParameter("method", "create")
-            .build()
-        val request = Request.Builder()
-            .url(url)
-            .post(OneShotRequestBody(multipart))
-            .header("Cookie", "id=${session.sid}")
-            .apply {
-                session.synoToken?.takeIf(String::isNotBlank)?.let {
-                    header("X-SYNO-TOKEN", it)
-                }
-            }
-            .build()
-        http.newCall(request).await().use { response ->
-            if (!response.isSuccessful) throw reportAccessFailure(httpFailure(response.code))
-            val text = response.body?.string() ?: throw invalidBinaryResponse()
-            val envelope = runCatching { json.parseToJsonElement(text).jsonObject }
-                .getOrElse { throw invalidBinaryResponse() }
-            if (envelope["success"]?.jsonPrimitive?.booleanOrNull == true && envelope["error"] != null && envelope["error"] != kotlinx.serialization.json.JsonNull) throw invalidBinaryResponse()
-            requireSuccess(envelope)
-        }
-    }
-
-    /** 本机私有副本由调用方持有；固定文件名且最外层 multipart 不允许自动重放。 */
-    internal suspend fun uploadPackage(
-        profile: NasProfile, session: DsmSession, capability: ApiCapability,
-        source: io.github.qwertyuiop1995.dsmnativeclient.data.UploadSource,
-    ): JsonObject = withContext(Dispatchers.IO) {
-        authorizeRequest(capability.name)
-        require(source.contentLength > 0 && source.displayName.endsWith(".spk", ignoreCase = true))
-        if (1 !in capability.minVersion..capability.maxVersion) throw mapFailure(103)
-        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
-            .addFormDataPart("additional", "[\"description\",\"maintainer\",\"distributor\",\"startable\",\"dsm_apps\",\"status\",\"install_reboot\",\"install_type\",\"install_on_cold_storage\",\"break_pkgs\",\"replace_pkgs\"]")
-            .addFormDataPart("file", "package.spk", InputStreamRequestBody(
-                contentType = "application/octet-stream", contentLength = source.contentLength,
-                openInputStream = source.openInputStream, onProgress = { _, _ -> },
-            )).build()
-        val path = if (capability.path.startsWith('/')) capability.path else "/webapi/${capability.path}"
-        val url = "${endpoint(profile)}$path".toHttpUrl().newBuilder()
-            .addQueryParameter("api", capability.name).addQueryParameter("version", "1").addQueryParameter("method", "upload").build()
-        val request = Request.Builder().url(url).post(OneShotRequestBody(body)).header("Cookie", "id=${session.sid}")
-            .apply { session.synoToken?.takeIf(String::isNotBlank)?.let { header("X-SYNO-TOKEN", it) } }.build()
-        http.newCall(request).await().use { response ->
-            if (!response.isSuccessful) throw reportAccessFailure(httpFailure(response.code))
-            val envelope = response.body?.string()?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() } ?: throw invalidBinaryResponse()
-            if (envelope["success"]?.jsonPrimitive?.booleanOrNull == true && envelope["error"] != null && envelope["error"] != kotlinx.serialization.json.JsonNull) throw invalidBinaryResponse()
-            requireSuccess(envelope)
-        }
-    }
-
-    suspend fun uploadChatAttachment(
-        profile: NasProfile,
-        session: DsmSession,
-        capability: ApiCapability,
-        conversationId: String,
-        message: String,
-        filename: String,
-        contentType: String?,
-        contentLength: Long,
-        openInputStream: () -> InputStream,
-        willSubmit: () -> Unit = {},
-        onProgress: (Long, Long) -> Unit,
-    ): JsonObject = withContext(Dispatchers.IO) {
-        authorizeRequest(capability.name)
-        require(contentLength >= 0)
-        val version = 5
-        if (version !in capability.minVersion..capability.maxVersion) throw DsmFailure(
-            103,
-            "Chat attachments are unavailable",
-            "Update Synology Chat or use Chat in a browser.",
-            kind = DsmErrorKind.FEATURE_UNSUPPORTED,
-        )
-        val safeFilename = filename.replace(Regex("[\\r\\n\"]"), "_")
-        val multipart = MultipartBody.Builder()
-            .setType(MultipartBody.FORM)
-            .addFormDataPart("api", capability.name)
-            .addFormDataPart("version", version.toString())
-            .addFormDataPart("method", "create")
-            .addFormDataPart("channel_id", capability.encodeParameter(conversationId))
-            .addFormDataPart("type", capability.encodeParameter("file"))
-            .addFormDataPart("message", capability.encodeParameter(message))
-            .addFormDataPart("is_thread", "false")
-            .addFormDataPart("_sid", session.sid)
-            .apply {
-                session.synoToken?.takeIf(String::isNotBlank)?.let {
-                    addFormDataPart("SynoToken", it)
-                    addFormDataPart("synotoken", it)
-                }
-            }
-            .addFormDataPart(
-                "file",
-                safeFilename,
-                InputStreamRequestBody(contentType, contentLength, openInputStream, onProgress),
-            )
-            .build()
-        val path = if (capability.path.startsWith('/')) capability.path else "/webapi/${capability.path}"
-        val url = "${endpoint(profile)}$path".toHttpUrl().newBuilder()
-            .addQueryParameter("api", capability.name)
-            .addQueryParameter("version", version.toString())
-            .addQueryParameter("method", "create")
-            .build()
-        val multipartLength = multipart.contentLength()
-        if (multipartLength < 0) throw DsmFailure(
-            null,
-            "The attachment size could not be prepared",
-            "Choose the file again and retry.",
-            kind = DsmErrorKind.UPLOAD_LENGTH_MISMATCH,
-        )
-        val request = Request.Builder()
-            .url(url)
-            .post(OneShotRequestBody(multipart))
-            .header("Content-Length", multipartLength.toString())
-            .header("Accept", "application/json")
-            .header("User-Agent", "LanStash-Android/0.1")
-            .header("Cookie", "id=${session.sid}")
-            .apply {
-                session.synoToken?.takeIf(String::isNotBlank)?.let { header("X-SYNO-TOKEN", it) }
-            }
-            .build()
-        currentCoroutineContext().ensureActive()
-        willSubmit()
-        currentCoroutineContext().ensureActive()
-        http.newCall(request).await().use { response ->
-            val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw reportAccessFailure(httpFailure(response.code))
-            requireSuccess(
-                runCatching { json.parseToJsonElement(text).jsonObject }
-                    .getOrElse { throw invalidBinaryResponse() },
-            )
-        }
-    }
-
-    /** 内部分享页图片上传；沿用同一证书/权限/错误处理，凭据不进入 URL，正文不可重放。 */
-    internal suspend fun uploadThemeImage(profile: NasProfile, session: DsmSession, capability: ApiCapability,
-        type: String, filename: String, source: File, expectedDigest: String): JsonObject = withContext(Dispatchers.IO) {
-        authorizeRequest(capability.name)
-        require(capability.name == "SYNO.Core.Theme.Image" && 1 in capability.minVersion..capability.maxVersion)
-        require(type in setOf("fbsharing_login_logo", "fbsharing_login_background"))
-        val body = InputStreamRequestBody("application/octet-stream", source.length(), { source.inputStream() }, { _, _ -> }, {
-            if (it.sha256 != expectedDigest) throw IOException("Upload source changed")
-        })
-        val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
-            .addFormDataPart("api", capability.name).addFormDataPart("version", "1").addFormDataPart("method", "upload")
-            .addFormDataPart("type", type).addFormDataPart("_sid", session.sid)
-            .apply { session.synoToken?.takeIf(String::isNotBlank)?.let { addFormDataPart("SynoToken", it) } }
-            .addFormDataPart("upload_image", filename, body).build()
-        val path = if (capability.path.startsWith('/')) capability.path else "/webapi/${capability.path}"
-        val request = Request.Builder().url("${endpoint(profile)}$path").post(multipart).header("Accept", "application/json")
-            .header("Cookie", "id=${session.sid}").header("User-Agent", "LanStash-Android/0.1")
-            .apply { session.synoToken?.takeIf(String::isNotBlank)?.let { header("X-SYNO-TOKEN", it) } }.build()
-        http.newCall(request).await().use { response ->
-            if (!response.isSuccessful) throw reportAccessFailure(httpFailure(response.code))
-            val value = runCatching { json.parseToJsonElement(response.body?.string().orEmpty()).jsonObject }.getOrElse { throw invalidBinaryResponse() }
-            requireSuccess(value)
-        }
-    }
-
-    /** Photos 原件上传复用当前会话、证书和权限边界；正文不可重放，原名只进入 JSON 字段。 */
-    internal suspend fun uploadPhoto(profile: NasProfile, session: DsmSession, capability: ApiCapability,
-        method: String, parameters: Map<String, String>, source: io.github.qwertyuiop1995.dsmnativeclient.data.UploadSource,
-        progress: (Long, Long) -> Unit): JsonObject = withContext(Dispatchers.IO) {
-        authorizeRequest(capability.name)
-        require(capability.name in setOf("SYNO.Foto.Upload.Item", "SYNO.FotoTeam.Upload.Item") &&
-            1 in capability.minVersion..capability.maxVersion && method in setOf("upload", "upload_to_folder"))
-        require(source.contentLength > 0 && parameters.keys.all {
-            it in setOf("duplicate", "name", "mtime", "folder", "uploadDestination", "target_folder_id", "album_id", "passphrase")
-        })
-        val path = photoApiPath(capability.path)
-        val body = InputStreamRequestBody("application/octet-stream", source.contentLength, source.openInputStream, progress, source.onContentRead)
-        val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
-            .addFormDataPart("api", capability.name).addFormDataPart("version", "1").addFormDataPart("method", method)
-            .apply { parameters.forEach { (key, value) -> addFormDataPart(key, value) } }
-            .addFormDataPart("file", "upload", body).build()
-        val request = Request.Builder().url("${endpoint(profile)}$path").post(OneShotRequestBody(multipart))
-            .header("Accept", "application/json").header("Cookie", "id=${session.sid}")
-            .header("User-Agent", "LanStash-Android/0.1")
-            .apply { session.synoToken?.takeIf(String::isNotBlank)?.let { header("X-SYNO-TOKEN", it) } }.build()
-        http.newCall(request).await().use { response ->
-            if (!response.isSuccessful) throw reportAccessFailure(httpFailure(response.code))
-            val envelope = runCatching { json.parseToJsonElement(response.body?.string().orEmpty()).jsonObject }
-                .getOrElse { throw invalidBinaryResponse() }
-            if (envelope["success"]?.jsonPrimitive?.booleanOrNull == true && envelope["error"] != null) throw invalidBinaryResponse()
-            requireSuccess(envelope)
-        }
-    }
-
-    /** 固定默认背景在当前 NAS 上读取，无 Cookie/令牌；写入私有临时文件，避免整图占用内存。 */
-    internal suspend fun downloadThemeBackground(profile: NasProfile, filename: String, destination: File) = withContext(Dispatchers.IO) {
-        authorizeRequest("SYNO.Core.Theme.Image")
-        require((1..10).any { filename == "dsm7_0$it.jpg" })
-        val request = Request.Builder().url("${endpoint(profile)}/webman/resources/images/1x/default_login_background/$filename").get().build()
-        try {
-            http.newCall(request).await().use { response ->
-                validateBinaryResponse(response, MAX_ERROR_RESPONSE_BYTES, null)
-                val body = response.body ?: throw invalidBinaryResponse()
-                destination.outputStream().buffered().use { output -> body.byteStream().use { input ->
-                    val buffer = ByteArray(STREAM_BUFFER_BYTES)
-                    while (true) {
-                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                        val count = input.read(buffer); if (count < 0) break
-                        output.write(buffer, 0, count)
-                    }
-                } }
-            }
-        } catch (error: Throwable) { destination.delete(); throw error }
     }
 
     suspend fun readBinary(
@@ -989,7 +723,6 @@ class DsmApiClient(
         const val MAX_BINARY_RESPONSE_BYTES = 256L * 1024L * 1024L
         const val MAX_STREAM_RESPONSE_BYTES = 1024L * 1024L * 1024L * 1024L
         const val MAX_ERROR_RESPONSE_BYTES = 1024L * 1024L
-        const val MAX_DOWNLOAD_TASK_FILE_BYTES = 100L * 1024L * 1024L
         const val STREAM_BUFFER_BYTES = 64 * 1024
         val CONTENT_RANGE_PATTERN = Regex("bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)", RegexOption.IGNORE_CASE)
     }

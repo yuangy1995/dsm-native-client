@@ -1,15 +1,23 @@
 <!-- doc-role: platform-readme -->
-<!-- last-reviewed: 2026-12-01 -->
+<!-- last-reviewed: 2026-12-02 -->
 
 # Android 原生客户端
 
 Kotlin、Jetpack Compose、Coroutines、OkHttp 与 Android Keystore。包名为 `io.github.qwertyuiop1995.dsmnativeclient`，最低 API 29；Debug 使用 `.debug` 后缀。当前 compile/target API 37，JVM 输出 17，工具版本以[Gradle 配置](app/build.gradle.kts)、[插件](build.gradle.kts)、[Wrapper](gradle/wrapper/gradle-wrapper.properties)和[CI](../.github/workflows/android-build.yml)为准。
 
-功能只在[五端矩阵](../docs/progress/PLATFORM_MATRIX.md)维护，当前错误与真实环境条件见[限制清单](../docs/progress/KNOWN_LIMITATIONS.md)。界面沿[用户确认的 UI](../docs/design/ANDROID_UI_SPEC_ZH.md)；首页显隐和导航偏好独立于 NAS 权限。
+功能现状只在[五端矩阵](../docs/progress/PLATFORM_MATRIX.md)维护，限制与待办见[限制清单](../docs/progress/KNOWN_LIMITATIONS.md)。视觉与配色对齐 macOS 雾白／墨黑体系，交互规范见[Android UI 规范](../docs/design/ANDROID_UI_SPEC_ZH.md)。
 
-## 使用与系统边界
+## 源码结构与系统边界
 
-每个 NAS/账号拥有独立会话、授权、页面和任务，切换账号不接管旧任务；Photos 授权独立于文件权限。DocumentsProvider、WorkManager 与系统后台资格等差异，以及未知结果不重放的规则，统一见[平台集成](../docs/development/PLATFORM_INTEGRATION.md)。
+当前源码保留工程配置、安全/网络/存储底座及对齐 macOS 配色的最小外壳，按垂直模块分阶段重建业务功能：
+
+- `domain/`：核心连接、会话、能力与错误模型。
+- `network/`：统一 DSM WebAPI 传输、TLS 证书指纹校验、QuickConnect 解析、局域网访问保护与错误码映射。
+- `storage/`：Android Keystore 加密存储、多 NAS 配置与会话归属隔离、按账号隔离的缓存目录。
+- `localization/`：核心错误本地化映射与双语字符串资源。
+- `ui/theme/`：对齐 macOS `MacAppearancePalette` 的浅色（雾白）／深色（墨黑）主题与形状体系。
+
+每个 NAS/账号保持独立会话、授权、页面与任务归属；DocumentsProvider、WorkManager 与系统后台资格等差异，以及未知结果不重放的规则，统一见[平台集成](../docs/development/PLATFORM_INTEGRATION.md)。
 
 ## 开发与验证
 
@@ -17,7 +25,7 @@ Kotlin、Jetpack Compose、Coroutines、OkHttp 与 Android Keystore。包名为 
 
 ```sh
 ./gradlew :app:compileDebugKotlin
-./gradlew :app:testDebugUnitTest --tests '<聚焦测试类>'
+./gradlew :app:testDebugUnitTest
 ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
 ```
 
@@ -30,6 +38,4 @@ python3 tools/localization/check_localization.py
 python3 tools/codex/check_documentation.py --strict-release
 ```
 
-各模块源码位于 `app/src/main/java/io/github/qwertyuiop1995/dsmnativeclient` 的 domain、network、storage、data、ui 及功能目录；`DsmRepository` 与 `AppViewModel` 保留既有组合职责。
-
-API 参数与恢复语义见[API 目录](../docs/api/README.md)，证据范围见[验证原则](../docs/quality/VERIFICATION_LEVELS_ZH.md)。系统权限、长期后台、真实 NAS、第三方编辑器和物理 TalkBack 需要单独验收，聚焦测试数量不代表完整覆盖。
+API 参数与恢复语义见[API 目录](../docs/api/README.md)，证据范围见[验证原则](../docs/quality/VERIFICATION_LEVELS_ZH.md)。系统权限、长期后台、真实 NAS、第三方编辑器和物理 TalkBack 需要单独验收。
