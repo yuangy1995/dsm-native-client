@@ -125,7 +125,7 @@
 
 ### 套件图标读取
 
-`SYNO.Core.Package.Thumb` 为内部API；只有能力明确覆盖v1才调用get，参数name=套件ID、ver=已安装版本、size=请求尺寸。返回二进制图像只保留内存，失败降级占位，不阻断套件清单；会话仅Cookie/请求头，不进入URL。当前调用可在`apple/Packages/DsmNetwork/Sources/DsmNasAdministrationRepository+Packages.swift`及`android/app/src/main/java/io/github/qwertyuiop1995/dsmnativeclient/data/DsmRepository.kt`的packageIcon核对。这里只确认现行源码形态，未增加真实版本验证。
+`SYNO.Core.Package.Thumb` 为内部API；只有能力明确覆盖v1才调用get，参数name=套件ID、ver=已安装版本、size=请求尺寸。返回二进制图像只保留内存，失败降级占位，不阻断套件清单；会话仅Cookie/请求头，不进入URL。当前调用可在`apple/Packages/DsmNetwork/Sources/DsmNasAdministrationRepository+Packages.swift`的packageIcon核对。这里只确认现行源码形态，未增加真实版本验证。
 
 <a id="dsm-package-installation"></a>
 ## DSM 套件中心内部 API

@@ -1,56 +1,141 @@
 package io.github.qwertyuiop1995.dsmnativeclient.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF2455ED), onPrimary = Color.White,
-    primaryContainer = Color(0xFFE9EFFF), onPrimaryContainer = Color(0xFF173788),
-    secondary = Color(0xFF4D5D7B), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFEDF1F8), onSecondaryContainer = Color(0xFF22314B),
-    tertiary = Color(0xFF715315), onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFFFEBC0), onTertiaryContainer = Color(0xFF382700),
-    background = Color(0xFFFAFAF8), onBackground = Color(0xFF17201F),
-    surface = Color(0xFFFFFFFF), onSurface = Color(0xFF17201F),
-    surfaceVariant = Color(0xFFF0F1F3), onSurfaceVariant = Color(0xFF59616C),
-    outline = Color(0xFF737C88), outlineVariant = Color(0xFFE0E3E9),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF8F9FB),
-    surfaceContainer = Color(0xFFF3F5F8), surfaceContainerHigh = Color(0xFFEBEEF3),
-    surfaceContainerHighest = Color(0xFFE3E7ED),
+enum class LanStashAppearanceMode {
+    SYSTEM,
+    FOG,
+    INK,
+}
+
+/**
+ * 与 macOS 端 MacAppearancePalette 同源的浅色（雾白）/ 深色（墨黑）语义色板。
+ */
+@Immutable
+data class LanStashPalette(
+    val isDark: Boolean,
+    val content: Color,
+    val surface: Color,
+    val glassTint: Color,
+    val card: Color,
+    val edge: Color,
+    val separator: Color,
+    val searchField: Color,
+    val previewCanvas: Color,
+    val selection: Color,
+    val selectionBorder: Color,
+    val folderIcon: Color,
+    val accent: Color,
 )
 
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFFA5BBFF), onPrimary = Color(0xFF002879),
-    primaryContainer = Color(0xFF253963), onPrimaryContainer = Color(0xFFDDE6FF),
-    secondary = Color(0xFFBAC6E0), onSecondary = Color(0xFF243249),
-    secondaryContainer = Color(0xFF293345), onSecondaryContainer = Color(0xFFDFE6F5),
-    tertiary = Color(0xFFE6C275), onTertiary = Color(0xFF3C2B00),
-    tertiaryContainer = Color(0xFF54431E), onTertiaryContainer = Color(0xFFFFE8B4),
-    background = Color(0xFF11151B), onBackground = Color(0xFFE5E9F1),
-    surface = Color(0xFF171C25), onSurface = Color(0xFFE5E9F1),
-    surfaceVariant = Color(0xFF2A313E), onSurfaceVariant = Color(0xFFB7C0CF),
-    outline = Color(0xFF8D97A8), outlineVariant = Color(0xFF333C4B),
-    surfaceContainerLowest = Color(0xFF0D1117), surfaceContainerLow = Color(0xFF171C25),
-    surfaceContainer = Color(0xFF1C2330), surfaceContainerHigh = Color(0xFF262F3F),
-    surfaceContainerHighest = Color(0xFF303B4E),
+val FogPalette = LanStashPalette(
+    isDark = false,
+    content = Color(0xFFF9FAFC),
+    surface = Color(0xFFFFFFFF),
+    glassTint = Color(0xFFE3EEFC),
+    card = Color(0xFF5C7A9E).copy(alpha = 0.06f),
+    edge = Color.White.copy(alpha = 0.78f),
+    separator = Color(0xFFDCE2EC),
+    searchField = Color.White.copy(alpha = 0.68f),
+    previewCanvas = Color(0xFFEBF0F7),
+    selection = Color(0xFF5C7A9E).copy(alpha = 0.16f),
+    selectionBorder = Color(0xFF5C7A9E).copy(alpha = 0.50f),
+    folderIcon = Color(0xFF5C99F0),
+    accent = Color(0xFF007AFF),
 )
 
-val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(20.dp),
+val InkPalette = LanStashPalette(
+    isDark = true,
+    content = Color(0xFF1B2026),
+    surface = Color(0xFF212832),
+    glassTint = Color(0xFF1F2934),
+    card = Color(0xFF5C7A9E).copy(alpha = 0.10f),
+    edge = Color.White.copy(alpha = 0.12f),
+    separator = Color(0xFF2E3744),
+    searchField = Color.Black.copy(alpha = 0.26f),
+    previewCanvas = Color(0xFF0F1318),
+    selection = Color(0xFF5C7A9E).copy(alpha = 0.24f),
+    selectionBorder = Color(0xFF5C7A9E).copy(alpha = 0.50f),
+    folderIcon = Color(0xFF5CA3FA),
+    accent = Color(0xFF4DA3FF),
+)
+
+private val FogColorScheme = lightColorScheme(
+    primary = FogPalette.accent,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFE3EEFC),
+    onPrimaryContainer = Color(0xFF003266),
+    secondary = Color(0xFF5C7A9E),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFEAF0F7),
+    onSecondaryContainer = Color(0xFF1E324A),
+    tertiary = Color(0xFF5C99F0),
+    onTertiary = Color.White,
+    background = FogPalette.content,
+    onBackground = Color(0xFF161C24),
+    surface = FogPalette.surface,
+    onSurface = Color(0xFF161C24),
+    surfaceVariant = Color(0xFFEDF1F7),
+    onSurfaceVariant = Color(0xFF556070),
+    outline = Color(0xFF8C97A8),
+    outlineVariant = FogPalette.separator,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = FogPalette.content,
+    surfaceContainer = Color(0xFFF2F5F9),
+    surfaceContainerHigh = Color(0xFFEAF0F7),
+    surfaceContainerHighest = Color(0xFFE1E8F2),
+)
+
+private val InkColorScheme = darkColorScheme(
+    primary = InkPalette.accent,
+    onPrimary = Color(0xFF002D5C),
+    primaryContainer = Color(0xFF1F3857),
+    onPrimaryContainer = Color(0xFFD6E9FF),
+    secondary = Color(0xFF9CB4D4),
+    onSecondary = Color(0xFF18293E),
+    secondaryContainer = Color(0xFF253242),
+    onSecondaryContainer = Color(0xFFDCE6F4),
+    tertiary = Color(0xFF5CA3FA),
+    onTertiary = Color(0xFF002D5C),
+    background = InkPalette.content,
+    onBackground = Color(0xFFE8EDF5),
+    surface = InkPalette.surface,
+    onSurface = Color(0xFFE8EDF5),
+    surfaceVariant = Color(0xFF27303C),
+    onSurfaceVariant = Color(0xFFA7B3C4),
+    outline = Color(0xFF6B778A),
+    outlineVariant = InkPalette.separator,
+    surfaceContainerLowest = Color(0xFF14181D),
+    surfaceContainerLow = InkPalette.content,
+    surfaceContainer = InkPalette.surface,
+    surfaceContainerHigh = Color(0xFF27303C),
+    surfaceContainerHighest = Color(0xFF303B4A),
+)
+
+val LanStashShapes = Shapes(
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
     extraLarge = RoundedCornerShape(24.dp),
 )
 
-private val AppTypography = Typography(
+private val LanStashTypography = Typography(
     titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold),
     titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
     titleSmall = TextStyle(fontSize = 14.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
@@ -61,14 +146,31 @@ private val AppTypography = Typography(
     labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
 )
 
+val LocalLanStashPalette = staticCompositionLocalOf { FogPalette }
+
+object LanStashTheme {
+    val palette: LanStashPalette
+        @Composable get() = LocalLanStashPalette.current
+}
+
 @Composable
 fun LanStashTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = false,
+    mode: LanStashAppearanceMode = LanStashAppearanceMode.SYSTEM,
     content: @Composable () -> Unit,
 ) {
-    val colors = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (darkTheme) dynamicDarkColorScheme(LocalContext.current) else dynamicLightColorScheme(LocalContext.current)
-    } else if (darkTheme) DarkColors else LightColors
-    MaterialTheme(colorScheme = colors, shapes = AppShapes, typography = AppTypography, content = content)
+    val darkTheme = when (mode) {
+        LanStashAppearanceMode.SYSTEM -> isSystemInDarkTheme()
+        LanStashAppearanceMode.FOG -> false
+        LanStashAppearanceMode.INK -> true
+    }
+    val palette = if (darkTheme) InkPalette else FogPalette
+    val colorScheme = if (darkTheme) InkColorScheme else FogColorScheme
+    CompositionLocalProvider(LocalLanStashPalette provides palette) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            shapes = LanStashShapes,
+            typography = LanStashTypography,
+            content = content,
+        )
+    }
 }

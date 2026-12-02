@@ -47,10 +47,6 @@ android {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
 
-    // JVM 与设备测试复用同一合成协议，避免两套夹具行为漂移。
-    sourceSets.getByName("test").kotlin.srcDir("src/sharedTest/java")
-    sourceSets.getByName("androidTest").kotlin.srcDir("src/sharedTest/java")
-
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }

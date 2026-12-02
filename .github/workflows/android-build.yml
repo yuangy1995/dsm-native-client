@@ -27,7 +27,7 @@ concurrency:
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 45
     steps:
       - name: 检出仓库
         uses: actions/checkout@v7
@@ -49,17 +49,13 @@ jobs:
           "$sdk_manager" --version
           "$sdk_manager" --sdk_root="$ANDROID_HOME" "platforms;android-37.0" "build-tools;36.0.0"
 
-      # 全量编译曾耗尽 Kotlin 默认堆并反复回退；仅在 CI 增大堆，串行处理各构建阶段。
-      - name: 运行全部 Android 单元测试与 Debug 构建
+      - name: 运行 Android 单元测试与 Debug 构建
         working-directory: android
         run: >-
           ./gradlew
           :app:testDebugUnitTest
           :app:assembleDebug
-          -Pkotlin.daemon.jvmargs=-Xmx6g
-          -Pkotlin.daemon.useFallbackStrategy=false
-          --max-workers=1
-          --no-parallel
+          -Pkotlin.daemon.jvmargs=-Xmx3g
           --stacktrace
           --console=plain
 
@@ -69,10 +65,7 @@ jobs:
           ./gradlew
           :app:assembleRelease
           :app:minifyReleaseWithR8
-          -Pkotlin.daemon.jvmargs=-Xmx6g
-          -Pkotlin.daemon.useFallbackStrategy=false
-          --max-workers=1
-          --no-parallel
+          -Pkotlin.daemon.jvmargs=-Xmx3g
           --stacktrace
           --console=plain
 
@@ -82,10 +75,7 @@ jobs:
           ./gradlew
           :app:assembleDebugAndroidTest
           :app:lintDebug
-          -Pkotlin.daemon.jvmargs=-Xmx6g
-          -Pkotlin.daemon.useFallbackStrategy=false
-          --max-workers=1
-          --no-parallel
+          -Pkotlin.daemon.jvmargs=-Xmx3g
           --stacktrace
           --console=plain
 

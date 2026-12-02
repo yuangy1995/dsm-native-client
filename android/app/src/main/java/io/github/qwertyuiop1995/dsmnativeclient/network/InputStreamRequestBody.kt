@@ -1,17 +1,23 @@
 package io.github.qwertyuiop1995.dsmnativeclient.network
 
-import java.io.InputStream
 import java.io.IOException
-import okhttp3.RequestBody
+import java.io.InputStream
+import java.security.MessageDigest
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.RequestBody
 import okio.BufferedSink
+
+data class UploadContentFingerprint(
+    val bytes: Long,
+    val sha256: String,
+)
 
 internal class InputStreamRequestBody(
     contentType: String?,
     private val contentLength: Long,
     private val openInputStream: () -> InputStream,
     private val onProgress: (Long, Long) -> Unit,
-    private val onContentRead: (io.github.qwertyuiop1995.dsmnativeclient.data.UploadContentFingerprint) -> Unit = {},
+    private val onContentRead: (UploadContentFingerprint) -> Unit = {},
 ) : RequestBody() {
     private val mediaType = contentType?.toMediaTypeOrNull()
 
@@ -24,13 +30,13 @@ internal class InputStreamRequestBody(
 
     override fun writeTo(sink: BufferedSink) {
         var completed = 0L
-        val digest = io.github.qwertyuiop1995.dsmnativeclient.data.UploadContentDigest(contentLength)
+        val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         openInputStream().use { input ->
             while (true) {
                 val count = input.read(buffer)
                 if (count < 0) break
-                digest.write(buffer, 0, count)
+                digest.update(buffer, 0, count)
                 sink.write(buffer, 0, count)
                 completed += count
                 onProgress(completed, contentLength)
@@ -39,6 +45,7 @@ internal class InputStreamRequestBody(
         if (completed != contentLength) {
             throw IOException("Upload source length changed")
         }
-        onContentRead(digest.finish())
+        val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
+        onContentRead(UploadContentFingerprint(completed, sha256))
     }
 }

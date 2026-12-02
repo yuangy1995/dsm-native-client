@@ -18,15 +18,13 @@ class WorkspaceIdentityStoreTest {
         assertEquals(kind, assertThrows(DsmFailure::class.java, action).kind)
     }
 
-    @Test fun `显示名变更保留会话任务及界面偏好`() {
+    @Test fun `显示名变更保留会话与任务归属`() {
         val owner = connect()
         store.bindRecord(WorkspaceRecordKind.DOWNLOAD, "download-a", owner)
-        store.saveWorkspaceUiState(profile.id, PersistedWorkspaceUiState(filePath = "/synthetic"), owner)
         assertTrue(store.renameProfile(profile, "Renamed"))
         store.requireCurrentOwner(owner)
         assertEquals("Renamed", store.savedConnectionForRecord(WorkspaceRecordKind.DOWNLOAD, "download-a").profile.name)
         assertEquals(session, store.session(profile.id))
-        assertEquals("/synthetic", store.workspaceUiState(profile.id)?.filePath)
     }
 
     @Test fun `旧账号的重命名表单不能覆盖已更改的连接`() {
@@ -131,27 +129,6 @@ class WorkspaceIdentityStoreTest {
         assertNull(store.password(profile.id)); assertNull(store.session(profile.id))
         store.requireCurrentOwner(owner)
         failure(DsmErrorKind.NO_SAVED_SESSION) { store.savedConnectionForRecord(WorkspaceRecordKind.DOWNLOAD, "foreground") }
-    }
-
-    @Test fun `身份变更清除旧浏览记录并拒绝旧页面迟到保存`() {
-        val first = connect()
-        store.recordRecentDirectory(profile.id, "/synthetic-old", first)
-        store.saveWorkspaceUiState(profile.id, PersistedWorkspaceUiState(filePath = "/synthetic-old"), first)
-        connect(profile.copy(username = "account-b"), session.copy(sid = "synthetic-b"))
-        store.recordRecentDirectory(profile.id, "/synthetic-late", first)
-        store.saveWorkspaceUiState(profile.id, PersistedWorkspaceUiState(filePath = "/synthetic-late"), first)
-        assertTrue(store.recentDirectories(profile.id).isEmpty()); assertNull(store.workspaceUiState(profile.id))
-    }
-
-    @Test fun `外部目标在退出时保留但身份改变后失效`() {
-        val owner = connect()
-        val target = OpaqueWorkspaceTarget.FileDirectory("/synthetic")
-        val token = requireNotNull(store.issueOpaqueWorkspaceTarget(profile.id, target, owner))
-        assertEquals(token, store.issueOpaqueWorkspaceTarget(profile.id, target, owner))
-        store.clearSession(profile.id)
-        assertEquals(profile.id, store.opaqueWorkspaceRoute(token)?.profileId)
-        connect(profile.copy(username = "account-b"), session.copy(sid = "synthetic-b"))
-        assertNull(store.opaqueWorkspaceRoute(token))
     }
 
     @Test fun `多个存储实例并发新增不会丢失连接`() {
