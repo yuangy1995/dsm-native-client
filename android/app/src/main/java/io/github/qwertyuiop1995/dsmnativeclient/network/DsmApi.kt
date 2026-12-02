@@ -103,22 +103,28 @@ class DsmApiClient(
     }
 
     suspend fun discover(profile: NasProfile): Map<String, ApiCapability> {
-        val result = request(
-            profile = profile,
-            path = "/webapi/query.cgi",
-            parameters = mapOf(
-                "api" to "SYNO.API.Info",
-                "version" to "1",
-                "method" to "query",
-                "query" to "all",
-            ),
+        val parameters = mapOf(
+            "api" to "SYNO.API.Info",
+            "version" to "1",
+            "method" to "query",
+            "query" to "all",
         )
-        val data = requireSuccess(result)
+        val data = try {
+            requireSuccess(request(profile = profile, path = "/webapi/entry.cgi", parameters = parameters))
+        } catch (error: DsmFailure) {
+            if (error.code in setOf(102, 103, 404, 410)) {
+                requireSuccess(request(profile = profile, path = "/webapi/query.cgi", parameters = parameters))
+            } else {
+                throw error
+            }
+        }
         return data.entries.mapNotNull { (name, element) ->
             val value = element as? JsonObject ?: return@mapNotNull null
-            val path = value.string("path") ?: return@mapNotNull null
+            val path = value.string("path")?.takeIf { it.isNotBlank() && !it.startsWith('/') && !it.contains("..") }
+                ?: return@mapNotNull null
             val min = value.int("minVersion") ?: 1
             val max = value.int("maxVersion") ?: min
+            if (min > max) return@mapNotNull null
             name to ApiCapability(name, path, min, max, value.string("requestFormat").orEmpty())
         }.toMap()
     }
@@ -193,15 +199,17 @@ class DsmApiClient(
         method: String,
         parameters: Map<String, String> = emptyMap(),
         oneShot: Boolean = false,
+        preferredVersion: Int = capability.maxVersion,
     ): JsonObject {
         authorizeRequest(capability.name)
+        val resolvedVersion = capability.version(preferredVersion)
         val requestParameters = buildMap {
             put("api", capability.name)
-            put("version", capability.maxVersion.toString())
+            put("version", resolvedVersion.toString())
             put("method", method)
             putAll(parameters)
         }
-        val path = if (capability.path.startsWith("/")) capability.path else "/webapi/${capability.path}"
+        val path = capability.resolvedApiPath()
         val reply = request(profile, path, requestParameters, session, oneShot = oneShot)
         if (oneShot && reply["success"]?.jsonPrimitive?.booleanOrNull == true && reply["error"] != null && reply["error"] != kotlinx.serialization.json.JsonNull) {
             throw DsmFailure(null, "The NAS returned a conflicting response", "Refresh the operation status.", kind = DsmErrorKind.INVALID_RESPONSE)
@@ -216,12 +224,80 @@ class DsmApiClient(
         capability: ApiCapability,
         method: String,
         parameters: Map<String, String>,
+        preferredVersion: Int = capability.maxVersion,
     ): JsonObject {
         authorizeRequest(capability.name)
-        val path = if (capability.path.startsWith('/')) capability.path else "/webapi/${capability.path}"
+        val resolvedVersion = capability.version(preferredVersion)
+        val path = capability.resolvedApiPath()
         return requireSuccess(request(profile, path, mapOf(
-            "api" to capability.name, "version" to capability.maxVersion.toString(), "method" to method,
+            "api" to capability.name, "version" to resolvedVersion.toString(), "method" to method,
         ) + parameters, session, get = true))
+    }
+
+    /** 通用一次性 multipart 上传（文件/照片/聊天附件/种子/SPK），凭据不进 URL。 */
+    internal suspend fun uploadMultipart(
+        profile: NasProfile,
+        session: DsmSession,
+        capability: ApiCapability,
+        version: Int,
+        method: String,
+        formFields: Map<String, String>,
+        filePartName: String,
+        filename: String,
+        contentType: String?,
+        contentLength: Long,
+        openInputStream: () -> InputStream,
+        onProgress: (Long, Long) -> Unit = { _, _ -> },
+        onContentRead: (UploadContentFingerprint) -> Unit = {},
+        includeSidInForm: Boolean = true,
+    ): JsonObject = withContext(Dispatchers.IO) {
+        authorizeRequest(capability.name)
+        require(contentLength >= 0) { "Upload content length must be non-negative" }
+        val safeFilename = filename.replace(Regex("[\\r\\n\"]"), "_")
+        val body = InputStreamRequestBody(contentType, contentLength, openInputStream, onProgress, onContentRead)
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("api", capability.name)
+            .addFormDataPart("version", version.toString())
+            .addFormDataPart("method", method)
+            .apply {
+                if (includeSidInForm) {
+                    addFormDataPart("_sid", session.sid)
+                    session.synoToken?.takeIf(String::isNotBlank)?.let {
+                        addFormDataPart("SynoToken", it)
+                    }
+                }
+                formFields.forEach { (k, v) -> addFormDataPart(k, v) }
+            }
+            .addFormDataPart(filePartName, safeFilename, body)
+            .build()
+        val url = "${endpoint(profile)}${capability.resolvedApiPath()}".toHttpUrl().newBuilder()
+            .addQueryParameter("api", capability.name)
+            .addQueryParameter("version", version.toString())
+            .addQueryParameter("method", method)
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .post(OneShotRequestBody(multipart))
+            .header("Accept", "application/json")
+            .header("User-Agent", "LanStash-Android/0.1")
+            .header("Cookie", "id=${session.sid}")
+            .apply {
+                session.synoToken?.takeIf(String::isNotBlank)?.let { header("X-SYNO-TOKEN", it) }
+            }
+            .build()
+        http.newCall(request).await().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw reportAccessFailure(httpFailure(response.code))
+            val envelope = runCatching { json.parseToJsonElement(text).jsonObject }
+                .getOrElse { throw invalidBinaryResponse() }
+            if (envelope["success"]?.jsonPrimitive?.booleanOrNull == true &&
+                envelope["error"] != null && envelope["error"] != kotlinx.serialization.json.JsonNull
+            ) {
+                throw invalidBinaryResponse()
+            }
+            requireSuccess(envelope)
+        }
     }
 
     suspend fun upload(

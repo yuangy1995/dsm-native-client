@@ -14,10 +14,10 @@ class MainActivityLaunchTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun launchesRootShellWithAppNameAndTagline() {
+    fun launchesLoginScreenWithAppNameAndConnectButton() {
         val appName = composeRule.activity.getString(R.string.app_name)
-        val tagline = composeRule.activity.getString(R.string.app_tagline)
+        val connect = composeRule.activity.getString(R.string.auth_connect)
         composeRule.onNodeWithText(appName).assertIsDisplayed()
-        composeRule.onNodeWithText(tagline).assertIsDisplayed()
+        composeRule.onNodeWithText(connect).assertIsDisplayed()
     }
 }
