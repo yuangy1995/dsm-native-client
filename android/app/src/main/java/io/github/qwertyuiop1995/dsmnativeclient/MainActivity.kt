@@ -4,74 +4,104 @@ import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.qwertyuiop1995.dsmnativeclient.core.model.WorkspaceSection
+import io.github.qwertyuiop1995.dsmnativeclient.core.session.SessionManager
+import io.github.qwertyuiop1995.dsmnativeclient.feature.auth.LoginScreen
+import io.github.qwertyuiop1995.dsmnativeclient.feature.chat.ui.ChatScreen
+import io.github.qwertyuiop1995.dsmnativeclient.feature.containers.ui.ContainersScreen
+import io.github.qwertyuiop1995.dsmnativeclient.feature.downloads.ui.DownloadsScreen
+import io.github.qwertyuiop1995.dsmnativeclient.feature.files.ui.FilesScreen
+import io.github.qwertyuiop1995.dsmnativeclient.feature.nas.ui.NasAdminScreen
+import io.github.qwertyuiop1995.dsmnativeclient.feature.photos.ui.PhotosScreen
+import io.github.qwertyuiop1995.dsmnativeclient.feature.settings.AppSettingsStore
+import io.github.qwertyuiop1995.dsmnativeclient.feature.settings.SettingsScreen
+import io.github.qwertyuiop1995.dsmnativeclient.feature.shell.AdaptiveShellScreen
+import io.github.qwertyuiop1995.dsmnativeclient.feature.vms.ui.VmmScreen
 import io.github.qwertyuiop1995.dsmnativeclient.ui.theme.LanStashTheme
+import kotlinx.coroutines.launch
+
+class LanStashHostViewModel(
+    val sessionManager: SessionManager,
+    val settingsStore: AppSettingsStore,
+) : ViewModel()
 
 class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val appContext = applicationContext
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                LanStashHostViewModel(
+                    sessionManager = SessionManager(appContext),
+                    settingsStore = AppSettingsStore(appContext),
+                ) as T
+        }
         setContent {
-            LanStashTheme {
-                LanStashRootShell()
-            }
+            val host: LanStashHostViewModel = viewModel(factory = factory)
+            LanStashRootApp(host)
         }
     }
 }
 
 @Composable
-private fun LanStashRootShell() {
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = LanStashTheme.palette.content,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Image(
-                painter = painterResource(id = R.drawable.brand_logo),
-                contentDescription = stringResource(id = R.string.app_name),
-                modifier = Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(18.dp)),
+private fun LanStashRootApp(host: LanStashHostViewModel) {
+    val settings by host.settingsStore.state.collectAsState()
+    val uiState by host.sessionManager.state.collectAsState()
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        host.sessionManager.restoreInitialConnection()
+    }
+
+    LanStashTheme(mode = settings.appearanceMode) {
+        val activeWorkspace = uiState.activeWorkspace
+        if (activeWorkspace == null || uiState.showAddNasForm) {
+            LoginScreen(
+                sessionManager = host.sessionManager,
+                uiState = uiState,
+                canDismiss = activeWorkspace != null,
+                onDismiss = { host.sessionManager.closeAddNasForm() },
             )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = stringResource(id = R.string.app_name),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = stringResource(id = R.string.app_tagline),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+        } else {
+            AdaptiveShellScreen(
+                sessionManager = host.sessionManager,
+                uiState = uiState,
+                workspace = activeWorkspace,
+            ) { section, workspace ->
+                val otherWorkspaces = uiState.workspaces.values.filter { it.profile.id != workspace.profile.id }
+                when (section) {
+                    WorkspaceSection.FILES -> FilesScreen(
+                        workspace = workspace,
+                        otherWorkspaces = otherWorkspaces,
+                        taskCenter = host.sessionManager.taskCenter,
+                    )
+                    WorkspaceSection.PHOTOS -> PhotosScreen(
+                        workspace = workspace,
+                        taskCenter = host.sessionManager.taskCenter,
+                    )
+                    WorkspaceSection.CHAT -> ChatScreen(workspace = workspace)
+                    WorkspaceSection.DOWNLOADS -> DownloadsScreen(workspace = workspace)
+                    WorkspaceSection.CONTAINERS -> ContainersScreen(workspace = workspace)
+                    WorkspaceSection.VMS -> VmmScreen(workspace = workspace)
+                    WorkspaceSection.NAS_ADMIN -> NasAdminScreen(workspace = workspace)
+                    WorkspaceSection.SETTINGS -> SettingsScreen(
+                        settingsStore = host.settingsStore,
+                        workspace = workspace,
+                        onClearCache = { host.sessionManager.clearActiveWorkspaceCache() },
+                        onSignOut = { scope.launch { host.sessionManager.signOut(workspace.profile.id) } },
+                    )
+                }
+            }
         }
     }
 }
