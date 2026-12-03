@@ -1,9 +1,14 @@
 package io.github.qwertyuiop1995.dsmnativeclient.feature.photos.ui
 
 import android.app.Activity
+import android.content.ContentValues
+import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.LruCache
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,10 +19,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -53,12 +60,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.RotateRight
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MotionPhotosOn
 import androidx.compose.material.icons.outlined.Person
@@ -71,7 +80,6 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -79,7 +87,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -126,10 +133,15 @@ import androidx.core.view.WindowCompat
 import io.github.qwertyuiop1995.dsmnativeclient.R
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashCard
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDestructiveConfirmDialog
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDialogTextField
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownItem
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownMenu
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashModalDialog
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashPillBadge
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSearchBar
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashStateContainer
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashStatusBanner
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LocalToastController
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.PageLoadState
 import io.github.qwertyuiop1995.dsmnativeclient.core.media.DsmVideoPlayerView
 import io.github.qwertyuiop1995.dsmnativeclient.core.media.DsmVideoStreamSpec
@@ -274,7 +286,17 @@ fun PhotosScreen(
         wasTabActive = isTabActive
     }
 
-    val hasInnerBackTarget = selectedFolder != null ||
+    val toast = LocalToastController.current
+    val actionCompletedLabel = stringResource(R.string.action_completed)
+    val operationNotCompletedLabel = stringResource(R.string.operation_not_completed)
+    val noAlbumsLabel = stringResource(R.string.photos_no_albums_to_add)
+    var selectedPhotoKeys by remember(workspace.owner) { mutableStateOf<Set<String>>(emptySet()) }
+    var batchDeleteTargets by remember { mutableStateOf<List<PhotoItem>>(emptyList()) }
+    var batchAlbumTargets by remember { mutableStateOf<List<PhotoItem>>(emptyList()) }
+    var showGridSizeMenu by remember { mutableStateOf(false) }
+
+    val hasInnerBackTarget = selectedPhotoKeys.isNotEmpty() ||
+        selectedFolder != null ||
         selectedAlbum != null ||
         selectedPerson != null ||
         showSearchBar ||
@@ -282,6 +304,7 @@ fun PhotosScreen(
         activeTab != PhotosTab.TIMELINE
     BackHandler(enabled = isTabActive && hasInnerBackTarget) {
         when {
+            selectedPhotoKeys.isNotEmpty() -> selectedPhotoKeys = emptySet()
             showSearchBar || searchQuery.isNotBlank() -> {
                 val hadQuery = searchQuery.isNotBlank()
                 showSearchBar = false
@@ -329,6 +352,7 @@ fun PhotosScreen(
     }
 
     LaunchedEffect(workspace.owner, activeSpace, activeTab, selectedFolder?.id, selectedAlbum?.id, selectedPerson?.id) {
+        selectedPhotoKeys = emptySet()
         loadCurrent()
     }
 
@@ -560,26 +584,43 @@ fun PhotosScreen(
                             modifier = Modifier.size(20.dp),
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = LanStashTheme.palette.glassTint,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable {
-                                val nextCols = if (gridColumns >= 4) 2 else gridColumns + 1
-                                if (settingsStore != null) {
-                                    settingsStore.setPhotosGridColumns(nextCols)
-                                } else {
-                                    localGridColumns = nextCols
-                                }
-                            },
-                    ) {
-                        Text(
-                            text = "${gridColumns}×",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
+                    Box {
+                        IconButton(
+                            onClick = { showGridSizeMenu = true },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.GridView,
+                                contentDescription = stringResource(R.string.photos_grid_size_cd),
+                                tint = if (showGridSizeMenu) LanStashTheme.palette.accent else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        LanStashDropdownMenu(
+                            expanded = showGridSizeMenu,
+                            onDismissRequest = { showGridSizeMenu = false },
+                        ) {
+                            listOf(
+                                2 to R.string.photos_grid_2,
+                                3 to R.string.photos_grid_3,
+                                4 to R.string.photos_grid_4,
+                                5 to R.string.photos_grid_5,
+                            ).forEach { (cols, labelRes) ->
+                                LanStashDropdownItem(
+                                    text = stringResource(labelRes),
+                                    icon = Icons.Outlined.GridView,
+                                    selected = gridColumns == cols,
+                                    onClick = {
+                                        if (settingsStore != null) {
+                                            settingsStore.setPhotosGridColumns(cols)
+                                        } else {
+                                            localGridColumns = cols
+                                        }
+                                        showGridSizeMenu = false
+                                    },
+                                )
+                            }
+                        }
                     }
                     IconButton(
                         onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
@@ -747,7 +788,10 @@ fun PhotosScreen(
                                 }
                             }
                             items(groupItems, key = { "${it.space.name}:${it.unitId}" }) { item ->
-                                val flatIndex = indexByKey["${item.space.name}:${item.unitId}"] ?: 0
+                                val itemKey = "${item.space.name}:${item.unitId}"
+                                val flatIndex = indexByKey[itemKey] ?: 0
+                                val isSelectionMode = selectedPhotoKeys.isNotEmpty()
+                                val isSelected = itemKey in selectedPhotoKeys
                                 if (flatIndex >= items.lastIndex - 12) {
                                     LaunchedEffect(items.size) { loadNextPage() }
                                 }
@@ -756,7 +800,18 @@ fun PhotosScreen(
                                     gridColumns = gridColumns,
                                     repository = repository,
                                     thumbCache = thumbCache,
-                                    onClick = { previewIndex = flatIndex },
+                                    selectionMode = isSelectionMode,
+                                    selected = isSelected,
+                                    onClick = {
+                                        if (isSelectionMode) {
+                                            selectedPhotoKeys = if (isSelected) selectedPhotoKeys - itemKey else selectedPhotoKeys + itemKey
+                                        } else {
+                                            previewIndex = flatIndex
+                                        }
+                                    },
+                                    onLongClick = {
+                                        selectedPhotoKeys = if (isSelected) selectedPhotoKeys - itemKey else selectedPhotoKeys + itemKey
+                                    },
                                 )
                             }
                         }
@@ -869,6 +924,147 @@ fun PhotosScreen(
                 }
             }
         }
+
+        // 照片多选批量操作栏（长按照片触发，支持全选、批量保存、加入相册与删除）
+        if (selectedPhotoKeys.isNotEmpty() && activeTab == PhotosTab.TIMELINE) {
+            val selectedItems = items.filter { "${it.space.name}:${it.unitId}" in selectedPhotoKeys }
+            if (selectedItems.isNotEmpty()) {
+                val allSelected = items.isNotEmpty() && selectedItems.size == items.size
+                Surface(
+                    color = LanStashTheme.palette.surface,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 8.dp,
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(color = LanStashTheme.palette.separator)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = LanStashTheme.palette.accent.copy(alpha = 0.12f),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            selectedPhotoKeys = if (allSelected) {
+                                                emptySet()
+                                            } else {
+                                                items.map { "${it.space.name}:${it.unitId}" }.toSet()
+                                            }
+                                        },
+                                ) {
+                                    Text(
+                                        text = stringResource(if (allSelected) R.string.files_deselect_all else R.string.files_select_all),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = LanStashTheme.palette.accent,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(R.string.selected_count, selectedItems.size),
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                            }
+                            TextButton(
+                                onClick = { selectedPhotoKeys = emptySet() },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text(text = stringResource(R.string.action_cancel))
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp)
+                                .padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PhotoBatchActionTile(
+                                icon = Icons.Outlined.Download,
+                                label = stringResource(R.string.action_download),
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    val targets = selectedItems
+                                    selectedPhotoKeys = emptySet()
+                                    if (targets.size == 1) {
+                                        pendingSavePhoto = targets.first()
+                                        saveOriginalLauncher.launch(targets.first().filename)
+                                    } else {
+                                        scope.launch {
+                                            var savedCount = 0
+                                            targets.forEach { target ->
+                                                val taskId = taskCenter.register(
+                                                    WorkspaceTask(
+                                                        profileId = workspace.profile.id,
+                                                        profileName = workspace.profile.name,
+                                                        kind = WorkspaceTaskKind.PHOTO_EXPORT,
+                                                        title = target.filename,
+                                                        detail = workspace.profile.name,
+                                                        totalBytes = target.filesize.takeIf { it > 0L },
+                                                    ),
+                                                )
+                                                val ok = runCatching {
+                                                    savePhotoToMediaStore(context, repository, target) { done, total ->
+                                                        taskCenter.updateProgress(taskId, done, total)
+                                                    }
+                                                }.isSuccess
+                                                taskCenter.finish(
+                                                    taskId = taskId,
+                                                    status = if (ok) WorkspaceTaskStatus.COMPLETED else WorkspaceTaskStatus.FAILED,
+                                                )
+                                                if (ok) savedCount++
+                                            }
+                                            if (savedCount > 0) {
+                                                toast.showSuccess(context.resources.getString(R.string.photos_batch_saved_toast, savedCount))
+                                            } else {
+                                                toast.showError(operationNotCompletedLabel)
+                                            }
+                                        }
+                                    }
+                                },
+                            )
+                            PhotoBatchActionTile(
+                                icon = Icons.Outlined.PhotoAlbum,
+                                label = stringResource(R.string.photos_add_to_album),
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    val targets = selectedItems
+                                    scope.launch {
+                                        val loaded = albums.ifEmpty {
+                                            runCatching { repository.listAlbums() }.getOrDefault(emptyList()).also { albums = it }
+                                        }
+                                        val editable = loaded.filter { it.type.equals("normal", ignoreCase = true) || it.type.isBlank() }
+                                        if (editable.isEmpty()) {
+                                            toast.showInfo(noAlbumsLabel)
+                                        } else {
+                                            batchAlbumTargets = targets
+                                        }
+                                    }
+                                },
+                            )
+                            PhotoBatchActionTile(
+                                icon = Icons.Outlined.DeleteOutline,
+                                label = stringResource(R.string.action_delete),
+                                destructive = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    batchDeleteTargets = selectedItems
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     previewIndex?.let { index ->
@@ -931,42 +1127,129 @@ fun PhotosScreen(
         )
     }
 
+    if (batchDeleteTargets.isNotEmpty()) {
+        val targets = batchDeleteTargets
+        LanStashDestructiveConfirmDialog(
+            title = stringResource(R.string.action_delete),
+            message = stringResource(R.string.photos_batch_delete_confirm, targets.size),
+            confirmLabel = stringResource(R.string.action_delete),
+            onConfirm = {
+                batchDeleteTargets = emptyList()
+                selectedPhotoKeys = emptySet()
+                scope.launch {
+                    var allOk = true
+                    targets.groupBy { it.space }.forEach { (space, group) ->
+                        val res = repository.deleteItems(space, group.map { it.id })
+                        if (res !is MutationResult.ConfirmedSuccess) allOk = false
+                    }
+                    if (allOk) toast.showSuccess(actionCompletedLabel) else toast.showError(operationNotCompletedLabel)
+                    loadCurrent(silent = true)
+                }
+            },
+            onDismiss = { batchDeleteTargets = emptyList() },
+        )
+    }
+
+    if (batchAlbumTargets.isNotEmpty()) {
+        val targets = batchAlbumTargets
+        val normalAlbums = albums.filter { it.type.equals("normal", ignoreCase = true) || it.type.isBlank() }
+        LanStashModalDialog(
+            onDismiss = { batchAlbumTargets = emptyList() },
+            title = stringResource(R.string.photos_add_to_album),
+            subtitle = stringResource(R.string.selected_count, targets.size),
+        ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(normalAlbums, key = { it.id }) { album ->
+                    LanStashCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        onClick = {
+                            batchAlbumTargets = emptyList()
+                            selectedPhotoKeys = emptySet()
+                            scope.launch {
+                                val res = repository.addItemsToAlbum(album.id, targets.map { it.id })
+                                if (res is MutationResult.ConfirmedSuccess) {
+                                    toast.showSuccess(actionCompletedLabel)
+                                } else {
+                                    toast.showError(operationNotCompletedLabel)
+                                }
+                            }
+                        },
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(Icons.Outlined.PhotoAlbum, contentDescription = null, tint = LanStashTheme.palette.accent, modifier = Modifier.size(20.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(text = album.name, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = stringResource(R.string.photos_item_count, album.itemCount),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if (showCreateAlbumDialog) {
         var albumName by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showCreateAlbumDialog = false },
-            containerColor = LanStashTheme.palette.surface,
-            title = { Text(stringResource(R.string.photos_new_album)) },
-            text = {
-                OutlinedTextField(
-                    value = albumName,
-                    onValueChange = { albumName = it },
-                    label = { Text(stringResource(R.string.photos_album_name)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    showCreateAlbumDialog = false
-                    scope.launch {
-                        repository.createNormalAlbum(albumName.trim())
-                        loadCurrent()
-                    }
-                }) { Text(stringResource(R.string.action_confirm)) }
-            },
-            dismissButton = { TextButton(onClick = { showCreateAlbumDialog = false }) { Text(stringResource(R.string.action_cancel)) } },
-        )
+        LanStashModalDialog(
+            onDismiss = { showCreateAlbumDialog = false },
+            title = stringResource(R.string.photos_new_album),
+        ) {
+            LanStashDialogTextField(
+                value = albumName,
+                onValueChange = { albumName = it },
+                placeholder = stringResource(R.string.photos_album_name),
+                leadingIcon = Icons.Outlined.PhotoAlbum,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = { showCreateAlbumDialog = false },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).height(44.dp),
+                ) { Text(stringResource(R.string.action_cancel)) }
+                Button(
+                    enabled = albumName.isNotBlank(),
+                    onClick = {
+                        showCreateAlbumDialog = false
+                        scope.launch {
+                            repository.createNormalAlbum(albumName.trim())
+                            loadCurrent()
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1.4f).height(44.dp),
+                ) { Text(stringResource(R.string.action_confirm)) }
+            }
+        }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PhotoGridTile(
     item: PhotoItem,
     gridColumns: Int,
     repository: SynologyPhotosRepository,
     thumbCache: LruCache<String, Bitmap>,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
 ) {
     val cacheKey = "${item.space.name}:${item.unitId}:${item.cacheKey.orEmpty()}"
     var thumb by remember(cacheKey) { mutableStateOf(thumbCache.get(cacheKey)) }
@@ -986,7 +1269,14 @@ private fun PhotoGridTile(
             .aspectRatio(1f)
             .clip(RoundedCornerShape(2.dp))
             .background(LanStashTheme.palette.card)
-            .clickable(onClick = onClick),
+            .then(
+                if (selected) {
+                    Modifier.border(2.dp, LanStashTheme.palette.accent, RoundedCornerShape(2.dp))
+                } else {
+                    Modifier
+                },
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center,
     ) {
         if (thumb != null) {
@@ -998,6 +1288,31 @@ private fun PhotoGridTile(
             )
         } else {
             Icon(Icons.Outlined.Photo, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (selectionMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(5.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) LanStashTheme.palette.accent else Color.Black.copy(alpha = 0.28f))
+                    .border(
+                        width = 1.5.dp,
+                        color = if (selected) LanStashTheme.palette.accent else Color.White.copy(alpha = 0.92f),
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Outlined.Check,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
         }
         if (item.isVideo) {
             // 苹果相册风格：底部轻柔渐变 + 右下角纯白时长文字，无笨重黑框。
@@ -1736,12 +2051,11 @@ private fun PhotoInfoDialog(
                         }
                     }
                 }
-                OutlinedTextField(
+                LanStashDialogTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text(stringResource(R.string.photos_description_label)) },
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    label = stringResource(R.string.photos_description_label),
+                    singleLine = false,
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1773,6 +2087,77 @@ private fun groupPhotosByDate(items: List<PhotoItem>): List<Pair<String, List<Ph
         groups.getOrPut(label) { mutableListOf() }.add(item)
     }
     return groups.entries.map { it.key to it.value }
+}
+
+@Composable
+private fun PhotoBatchActionTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    destructive: Boolean = false,
+) {
+    val tint = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (destructive) MaterialTheme.colorScheme.error else LanStashTheme.palette.accent,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private suspend fun savePhotoToMediaStore(
+    context: Context,
+    repository: SynologyPhotosRepository,
+    item: PhotoItem,
+    onProgress: (Long, Long?) -> Unit,
+) = withContext(Dispatchers.IO) {
+    val resolver = context.applicationContext.contentResolver
+    val isVideo = item.isVideo
+    val collection = if (isVideo) {
+        MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+    } else {
+        MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+    }
+    val relPath = if (isVideo) "${Environment.DIRECTORY_MOVIES}/LanStash" else "${Environment.DIRECTORY_PICTURES}/LanStash"
+    val values = ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, item.filename)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+    }
+    val uri = resolver.insert(collection, values) ?: error("Cannot create media entry")
+    try {
+        resolver.openOutputStream(uri)?.use { out ->
+            repository.downloadOriginal(item, out, onProgress)
+            out.flush()
+        } ?: error("Cannot open output stream")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            values.clear()
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+        }
+    } catch (e: Throwable) {
+        runCatching { resolver.delete(uri, null, null) }
+        throw e
+    }
 }
 
 @Composable

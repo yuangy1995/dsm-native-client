@@ -37,4 +37,27 @@ class BottomNavResolutionTest {
             resolved,
         )
     }
+
+    @Test
+    fun `bottom nav caps custom tabs at 3 when overflow More tab is needed`() {
+        val allowed = listOf(
+            WorkspaceSection.FILES,
+            WorkspaceSection.PHOTOS,
+            WorkspaceSection.CHAT,
+            WorkspaceSection.DOWNLOADS,
+            WorkspaceSection.NAS_ADMIN,
+        )
+        val preferred = listOf(
+            WorkspaceSection.FILES,
+            WorkspaceSection.PHOTOS,
+            WorkspaceSection.CHAT,
+            WorkspaceSection.DOWNLOADS,
+        )
+        assertEquals(3, maxCustomBottomNavSlots(allowed.size))
+        assertEquals(
+            listOf(WorkspaceSection.FILES, WorkspaceSection.PHOTOS, WorkspaceSection.CHAT),
+            resolvePrimaryBottomTabs(preferred, allowed),
+        )
+        assertEquals(4, maxCustomBottomNavSlots(4))
+    }
 }

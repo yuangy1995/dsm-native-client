@@ -26,10 +26,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
@@ -43,9 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -73,6 +77,10 @@ import androidx.compose.ui.unit.dp
 import io.github.qwertyuiop1995.dsmnativeclient.R
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashCard
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDestructiveConfirmDialog
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashFormDivider
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashFormField
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashFormGroup
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashFormSwitchRow
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashPillBadge
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSectionHeader
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashStatusBanner
@@ -433,114 +441,103 @@ fun LoginScreen(
                     }
                 } else {
                     item {
-                        LanStashCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
                             Text(
                                 text = if (editingProfileId == null) {
                                     stringResource(R.string.auth_new_connection)
                                 } else {
                                     stringResource(R.string.auth_edit_connection)
                                 },
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            OutlinedTextField(
-                                value = displayName,
-                                onValueChange = { displayName = it },
-                                label = { Text(stringResource(R.string.auth_field_name)) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedTextField(
-                                value = address,
-                                onValueChange = { address = it },
-                                label = { Text(stringResource(R.string.auth_field_address)) },
-                                placeholder = { Text(stringResource(R.string.auth_field_address_hint)) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedTextField(
-                                value = portText,
-                                onValueChange = { value -> portText = value.filter(Char::isDigit).take(5) },
-                                label = { Text(stringResource(R.string.auth_field_port)) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedTextField(
-                                value = username,
-                                onValueChange = { username = it },
-                                label = { Text(stringResource(R.string.auth_field_account)) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedTextField(
-                                value = password,
-                                onValueChange = { password = it },
-                                label = { Text(stringResource(R.string.auth_field_password)) },
-                                singleLine = true,
-                                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                                trailingIcon = {
-                                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                                        Icon(
-                                            imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                            contentDescription = stringResource(R.string.auth_toggle_password),
-                                        )
-                                    }
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth(),
+                                style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.padding(horizontal = 4.dp),
                             )
 
-                            if (uiState.otpRequiredForProfileId != null || otpCode.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                OutlinedTextField(
-                                    value = otpCode,
-                                    onValueChange = { otpCode = it.filter(Char::isDigit).take(8) },
-                                    label = { Text(stringResource(R.string.auth_field_otp)) },
-                                    singleLine = true,
+                            LanStashFormGroup(title = stringResource(R.string.auth_section_server)) {
+                                LanStashFormField(
+                                    value = displayName,
+                                    onValueChange = { displayName = it },
+                                    label = stringResource(R.string.auth_field_name),
+                                    leadingIcon = Icons.Outlined.Badge,
+                                )
+                                LanStashFormDivider()
+                                LanStashFormField(
+                                    value = address,
+                                    onValueChange = { address = it },
+                                    label = stringResource(R.string.auth_field_address),
+                                    placeholder = stringResource(R.string.auth_field_address_hint),
+                                    leadingIcon = Icons.Outlined.Language,
+                                )
+                                LanStashFormDivider()
+                                LanStashFormField(
+                                    value = portText,
+                                    onValueChange = { value -> portText = value.filter(Char::isDigit).take(5) },
+                                    label = stringResource(R.string.auth_field_port),
+                                    leadingIcon = Icons.Outlined.Router,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(text = stringResource(R.string.auth_remember_password), style = MaterialTheme.typography.bodyMedium)
-                                Switch(
+                            LanStashFormGroup(title = stringResource(R.string.auth_section_account)) {
+                                LanStashFormField(
+                                    value = username,
+                                    onValueChange = { username = it },
+                                    label = stringResource(R.string.auth_field_account),
+                                    leadingIcon = Icons.Outlined.Person,
+                                )
+                                LanStashFormDivider()
+                                LanStashFormField(
+                                    value = password,
+                                    onValueChange = { password = it },
+                                    label = stringResource(R.string.auth_field_password),
+                                    leadingIcon = Icons.Outlined.Lock,
+                                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                    trailingContent = {
+                                        IconButton(
+                                            onClick = { passwordVisible = !passwordVisible },
+                                            modifier = Modifier.size(32.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                                contentDescription = stringResource(R.string.auth_toggle_password),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(19.dp),
+                                            )
+                                        }
+                                    },
+                                )
+                                if (uiState.otpRequiredForProfileId != null || otpCode.isNotEmpty()) {
+                                    LanStashFormDivider()
+                                    LanStashFormField(
+                                        value = otpCode,
+                                        onValueChange = { otpCode = it.filter(Char::isDigit).take(8) },
+                                        label = stringResource(R.string.auth_field_otp),
+                                        leadingIcon = Icons.Outlined.Key,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    )
+                                }
+                            }
+
+                            LanStashFormGroup {
+                                LanStashFormSwitchRow(
+                                    title = stringResource(R.string.auth_remember_password),
                                     checked = rememberPassword,
                                     onCheckedChange = { checked ->
                                         rememberPassword = checked
                                         if (!checked) autoLogin = false
                                     },
                                 )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(text = stringResource(R.string.auth_auto_login), style = MaterialTheme.typography.bodyMedium)
-                                Switch(
+                                LanStashFormDivider(indented = false)
+                                LanStashFormSwitchRow(
+                                    title = stringResource(R.string.auth_auto_login),
                                     checked = autoLogin,
                                     enabled = rememberPassword,
                                     onCheckedChange = { autoLogin = it },
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(14.dp))
                             Button(
                                 onClick = {
                                     val profile = NasProfile(
@@ -562,12 +559,15 @@ fun LoginScreen(
                                     }
                                 },
                                 enabled = !uiState.isConnecting,
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 48.dp),
+                                    .height(50.dp),
                             ) {
-                                Text(text = stringResource(R.string.auth_connect))
+                                Text(
+                                    text = stringResource(R.string.auth_connect),
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
                             }
                         }
                     }

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -65,19 +66,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -106,8 +101,12 @@ import io.github.qwertyuiop1995.dsmnativeclient.R
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashCard
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDestructiveConfirmDialog
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashPillBadge
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDialogTextField
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownItem
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownMenu
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSearchBar
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashStateContainer
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSubPage
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.ToastFeedbackBridge
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.PageLoadState
 import io.github.qwertyuiop1995.dsmnativeclient.core.model.MutationResult
@@ -149,7 +148,7 @@ private val QUICK_CHAT_EMOJIS = listOf(
     "🤝", "💪", "❤️", "💔", "🔥", "✨", "🎉",
 )
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChatScreen(
     workspace: ConnectedWorkspace,
@@ -779,20 +778,20 @@ fun ChatScreen(
                                                 }
                                             }
                                         }
-                                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                        LanStashDropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                                             if (post.hasAttachment) {
-                                                DropdownMenuItem(
-                                                    text = { Text(stringResource(R.string.action_download)) },
-                                                    leadingIcon = { Icon(Icons.Outlined.Download, contentDescription = null) },
+                                                LanStashDropdownItem(
+                                                    text = stringResource(R.string.action_download),
+                                                    icon = Icons.Outlined.Download,
                                                     onClick = {
                                                         menuExpanded = false
                                                         requestDownloadAttachment(post)
                                                     },
                                                 )
                                             }
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(R.string.chat_pin)) },
-                                                leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
+                                            LanStashDropdownItem(
+                                                text = stringResource(R.string.chat_pin),
+                                                icon = Icons.Outlined.PushPin,
                                                 onClick = {
                                                     menuExpanded = false
                                                     scope.launch {
@@ -802,28 +801,22 @@ fun ChatScreen(
                                                 },
                                             )
                                             if (isMine) {
-                                                DropdownMenuItem(
-                                                    text = { Text(stringResource(R.string.action_edit)) },
-                                                    leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                                                LanStashDropdownItem(
+                                                    text = stringResource(R.string.action_edit),
+                                                    icon = Icons.Outlined.Edit,
                                                     onClick = {
                                                         menuExpanded = false
                                                         editingPost = post
                                                     },
                                                 )
-                                                DropdownMenuItem(
-                                                    text = {
-                                                        Text(
-                                                            stringResource(R.string.action_delete),
-                                                            color = MaterialTheme.colorScheme.error,
-                                                        )
-                                                    },
-                                                    leadingIcon = {
-                                                        Icon(
-                                                            Icons.Outlined.DeleteOutline,
-                                                            contentDescription = null,
-                                                            tint = MaterialTheme.colorScheme.error,
-                                                        )
-                                                    },
+                                                HorizontalDivider(
+                                                    color = LanStashTheme.palette.separator.copy(alpha = 0.7f),
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                                )
+                                                LanStashDropdownItem(
+                                                    text = stringResource(R.string.action_delete),
+                                                    icon = Icons.Outlined.DeleteOutline,
+                                                    destructive = true,
                                                     onClick = {
                                                         menuExpanded = false
                                                         deletingPost = post
@@ -1204,28 +1197,17 @@ fun ChatScreen(
                 }
             }
         }
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            sheetState = sheetState,
-            onDismissRequest = { if (!submitting) showStartChatSheet = false },
-            containerColor = LanStashTheme.palette.surface,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        LanStashSubPage(
+            title = stringResource(R.string.chat_start_conversation),
+            subtitle = stringResource(R.string.chat_start_conversation_hint),
+            onBack = { if (!submitting) showStartChatSheet = false },
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.chat_start_conversation),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    text = stringResource(R.string.chat_start_conversation_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 LanStashSearchBar(
                     query = userQuery,
                     onQueryChange = { userQuery = it },
@@ -1234,19 +1216,17 @@ fun ChatScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (selectedUserIds.size >= 2) {
-                    OutlinedTextField(
+                    LanStashDialogTextField(
                         value = groupName,
                         onValueChange = { groupName = it },
-                        label = { Text(stringResource(R.string.chat_group_name_optional)) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = stringResource(R.string.chat_group_name_optional),
+                        leadingIcon = Icons.Outlined.Groups,
                     )
                 }
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 160.dp, max = 320.dp),
+                        .weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (filteredUsers.isEmpty()) {
@@ -1378,7 +1358,13 @@ fun ChatScreen(
             onDismissRequest = { editingPost = null },
             containerColor = LanStashTheme.palette.surface,
             title = { Text(stringResource(R.string.action_edit)) },
-            text = { OutlinedTextField(value = text, onValueChange = { text = it }, shape = RoundedCornerShape(10.dp)) },
+            text = {
+                LanStashDialogTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = false,
+                )
+            },
             confirmButton = {
                 Button(onClick = {
                     editingPost = null

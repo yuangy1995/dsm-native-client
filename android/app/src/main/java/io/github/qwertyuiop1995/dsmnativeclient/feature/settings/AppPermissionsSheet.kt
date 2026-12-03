@@ -34,16 +34,13 @@ import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +63,7 @@ import io.github.qwertyuiop1995.dsmnativeclient.R
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashCard
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashPillBadge
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSectionHeader
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSubPage
 import io.github.qwertyuiop1995.dsmnativeclient.core.notifications.AppNotificationCenter
 import io.github.qwertyuiop1995.dsmnativeclient.ui.theme.LanStashTheme
 
@@ -150,7 +148,6 @@ internal fun openPermissionSystemSettings(context: Context, id: ManagedPermissio
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppPermissionsSheet(
     onDismiss: () -> Unit,
@@ -186,34 +183,24 @@ fun AppPermissionsSheet(
 
     val managedEntries = remember(refreshTick) { inspectManagedPermissions(context) }
     val grantedCount = managedEntries.count { it.granted }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(
-        sheetState = sheetState,
-        onDismissRequest = onDismiss,
-        containerColor = LanStashTheme.palette.surface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+    LanStashSubPage(
+        title = stringResource(R.string.permissions_title),
+        onBack = onDismiss,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // 顶部标题与当前授权概览
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = stringResource(R.string.permissions_title),
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                Text(
-                    text = stringResource(R.string.permissions_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = stringResource(R.string.permissions_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
 
             LanStashCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -276,7 +263,7 @@ fun AppPermissionsSheet(
                 LanStashSectionHeader(title = stringResource(R.string.permissions_group_basic))
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = LanStashTheme.palette.content,
+                    color = LanStashTheme.palette.surface,
                     tonalElevation = 0.dp,
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -359,7 +346,7 @@ private fun ManagedPermissionCard(
 
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = LanStashTheme.palette.content,
+        color = LanStashTheme.palette.surface,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(

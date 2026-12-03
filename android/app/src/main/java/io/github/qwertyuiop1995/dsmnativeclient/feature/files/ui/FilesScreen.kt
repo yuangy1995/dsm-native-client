@@ -8,9 +8,11 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -35,6 +37,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.automirrored.outlined.List
@@ -43,6 +46,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -75,18 +79,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -116,6 +115,10 @@ import androidx.compose.ui.unit.dp
 import io.github.qwertyuiop1995.dsmnativeclient.R
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashCard
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDestructiveConfirmDialog
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDialogTextField
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownItem
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownMenu
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashModalDialog
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashPillBadge
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSearchBar
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSectionHeader
@@ -153,7 +156,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FilesScreen(
     workspace: ConnectedWorkspace,
@@ -171,6 +174,7 @@ fun FilesScreen(
     val scope = rememberCoroutineScope()
     val repository = remember(workspace.owner) { FileStationRepository(workspace) }
     val appSettings = settingsStore?.state?.collectAsState()?.value
+    val actionCompletedLabel = stringResource(R.string.action_completed)
     val actionSavedLabel = stringResource(R.string.action_saved)
     val operationNotCompletedLabel = stringResource(R.string.operation_not_completed)
     val addedToTasksLabel = stringResource(R.string.tasks_added_feedback)
@@ -323,6 +327,7 @@ fun FilesScreen(
     }
 
     LaunchedEffect(workspace.owner, activeTab, currentPath, sortField, sortAscending, isSearchActive) {
+        selectedPaths = emptySet()
         loadCurrent()
     }
 
@@ -533,28 +538,12 @@ fun FilesScreen(
                             )
                         }
                     }
-                    DropdownMenu(expanded = showTabMenu, onDismissRequest = { showTabMenu = false }) {
+                    LanStashDropdownMenu(expanded = showTabMenu, onDismissRequest = { showTabMenu = false }) {
                         FileBrowserTab.entries.forEach { tab ->
-                            DropdownMenuItem(
-                                text = { Text(fileTabLabel(tab)) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = fileTabIcon(tab),
-                                        contentDescription = null,
-                                        tint = if (activeTab == tab) LanStashTheme.palette.accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                },
-                                trailingIcon = if (activeTab == tab) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Check,
-                                            contentDescription = null,
-                                            tint = LanStashTheme.palette.accent,
-                                        )
-                                    }
-                                } else {
-                                    null
-                                },
+                            LanStashDropdownItem(
+                                text = fileTabLabel(tab),
+                                icon = fileTabIcon(tab),
+                                selected = activeTab == tab,
                                 onClick = {
                                     activeTab = tab
                                     selectedPaths = emptySet()
@@ -604,21 +593,11 @@ fun FilesScreen(
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
-                            DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                            LanStashDropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                                 FileSortField.entries.forEach { field ->
-                                    DropdownMenuItem(
-                                        text = { Text(fileSortLabel(field)) },
-                                        trailingIcon = if (sortField == field) {
-                                            {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.Check,
-                                                    contentDescription = null,
-                                                    tint = LanStashTheme.palette.accent,
-                                                )
-                                            }
-                                        } else {
-                                            null
-                                        },
+                                    LanStashDropdownItem(
+                                        text = fileSortLabel(field),
+                                        selected = sortField == field,
                                         onClick = {
                                             val nextField = field
                                             val nextAsc = if (sortField == field) !sortAscending else true
@@ -649,21 +628,11 @@ fun FilesScreen(
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
-                            DropdownMenu(expanded = showGridSizeMenu, onDismissRequest = { showGridSizeMenu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.files_view_list)) },
-                                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.List, contentDescription = null) },
-                                    trailingIcon = if (viewMode == FileViewMode.LIST) {
-                                        {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Check,
-                                                contentDescription = null,
-                                                tint = LanStashTheme.palette.accent,
-                                            )
-                                        }
-                                    } else {
-                                        null
-                                    },
+                            LanStashDropdownMenu(expanded = showGridSizeMenu, onDismissRequest = { showGridSizeMenu = false }) {
+                                LanStashDropdownItem(
+                                    text = stringResource(R.string.files_view_list),
+                                    icon = Icons.AutoMirrored.Outlined.List,
+                                    selected = viewMode == FileViewMode.LIST,
                                     onClick = {
                                         if (settingsStore != null) {
                                             settingsStore.setFileViewMode(FileViewMode.LIST)
@@ -673,26 +642,20 @@ fun FilesScreen(
                                         showGridSizeMenu = false
                                     },
                                 )
+                                HorizontalDivider(
+                                    color = LanStashTheme.palette.separator.copy(alpha = 0.7f),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                )
                                 listOf(
                                     2 to R.string.files_grid_size_large,
                                     3 to R.string.files_grid_size_medium,
                                     4 to R.string.files_grid_size_small,
                                 ).forEach { (cols, labelRes) ->
                                     val isSelected = viewMode == FileViewMode.GRID && gridColumns == cols
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(labelRes)) },
-                                        leadingIcon = { Icon(Icons.Outlined.ViewModule, contentDescription = null) },
-                                        trailingIcon = if (isSelected) {
-                                            {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.Check,
-                                                    contentDescription = null,
-                                                    tint = LanStashTheme.palette.accent,
-                                                )
-                                            }
-                                        } else {
-                                            null
-                                        },
+                                    LanStashDropdownItem(
+                                        text = stringResource(labelRes),
+                                        icon = Icons.Outlined.ViewModule,
+                                        selected = isSelected,
                                         onClick = {
                                             if (settingsStore != null) {
                                                 settingsStore.setFileViewMode(FileViewMode.GRID)
@@ -1008,13 +971,16 @@ fun FilesScreen(
                         ) {
                             items(items, key = { it.path }) { item ->
                                 val isSelected = item.path in selectedPaths
+                                val isSelectionMode = selectedPaths.isNotEmpty()
                                 val hasMediaPreview = !item.isDir && (item.isImage || item.isVideo)
                                 LanStashCard(
                                     selected = isSelected,
                                     contentPadding = PaddingValues(cardPadding),
                                     modifier = Modifier.combinedClickable(
                                         onClick = {
-                                            if (item.isDir) {
+                                            if (isSelectionMode) {
+                                                selectedPaths = if (isSelected) selectedPaths - item.path else selectedPaths + item.path
+                                            } else if (item.isDir) {
                                                 currentPath = item.path
                                                 isSearchActive = false
                                                 bannerMessage = null
@@ -1047,7 +1013,7 @@ fun FilesScreen(
                                                     gridIconSize = iconSize,
                                                     modifier = Modifier.fillMaxSize(),
                                                 )
-                                                if (hasMediaPreview) {
+                                                if (hasMediaPreview && !isSelectionMode) {
                                                     // 不使用 IconButton（会强制撑大到 48dp 深色圆遮挡图片），改用按列数自适应的小巧柔和角标。
                                                     Box(
                                                         modifier = Modifier
@@ -1090,7 +1056,33 @@ fun FilesScreen(
                                                 )
                                             }
                                         }
-                                        if (!hasMediaPreview) {
+                                        if (isSelectionMode) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(2.dp)
+                                                    .size(22.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (isSelected) LanStashTheme.palette.accent else LanStashTheme.palette.surface.copy(alpha = 0.9f),
+                                                    )
+                                                    .border(
+                                                        width = 1.5.dp,
+                                                        color = if (isSelected) LanStashTheme.palette.accent else LanStashTheme.palette.edge,
+                                                        shape = CircleShape,
+                                                    ),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                if (isSelected) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.Check,
+                                                        contentDescription = null,
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(14.dp),
+                                                    )
+                                                }
+                                            }
+                                        } else if (!hasMediaPreview) {
                                             Box(
                                                 modifier = Modifier
                                                     .align(Alignment.TopEnd)
@@ -1577,39 +1569,131 @@ fun FilesScreen(
 
         if (selectedPaths.isNotEmpty() && activeTab == FileBrowserTab.BROWSE) {
             val selectedItems = items.filter { it.path in selectedPaths }
-            Surface(color = LanStashTheme.palette.surface, shadowElevation = 4.dp) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+            if (selectedItems.isNotEmpty()) {
+                val allSelected = items.isNotEmpty() && selectedItems.size == items.size
+                Surface(
+                    color = LanStashTheme.palette.surface,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 8.dp,
                 ) {
-                    Text(text = stringResource(R.string.selected_count, selectedItems.size), style = MaterialTheme.typography.titleSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        IconButton(onClick = {
-                            copyMoveTargets = selectedItems to false
-                            selectedPaths = emptySet()
-                        }) {
-                            Icon(
-                                Icons.Outlined.ContentCopy,
-                                contentDescription = stringResource(R.string.files_copy_to),
-                                tint = LanStashTheme.palette.accent,
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(color = LanStashTheme.palette.separator)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = LanStashTheme.palette.accent.copy(alpha = 0.12f),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            selectedPaths = if (allSelected) {
+                                                emptySet()
+                                            } else {
+                                                items.map { it.path }.toSet()
+                                            }
+                                        },
+                                ) {
+                                    Text(
+                                        text = stringResource(if (allSelected) R.string.files_deselect_all else R.string.files_select_all),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = LanStashTheme.palette.accent,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(R.string.selected_count, selectedItems.size),
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                            }
+                            TextButton(
+                                onClick = { selectedPaths = emptySet() },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text(text = stringResource(R.string.action_cancel))
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp)
+                                .padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            BatchActionTile(
+                                icon = Icons.Outlined.ContentCopy,
+                                label = stringResource(R.string.files_action_copy_short),
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    copyMoveTargets = selectedItems to false
+                                    selectedPaths = emptySet()
+                                },
                             )
-                        }
-                        IconButton(onClick = {
-                            pendingDownloadItems = selectedItems
-                            downloadLauncher.launch(if (selectedItems.size == 1) selectedItems.first().name else "archive.zip")
-                        }) {
-                            Icon(Icons.Outlined.Download, contentDescription = stringResource(R.string.action_download))
-                        }
-                        IconButton(onClick = {
-                            deleteTargets = selectedItems
-                        }) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = stringResource(R.string.action_delete), tint = MaterialTheme.colorScheme.error)
-                        }
-                        TextButton(onClick = { selectedPaths = emptySet() }) {
-                            Text(text = stringResource(R.string.action_cancel))
+                            BatchActionTile(
+                                icon = Icons.AutoMirrored.Outlined.DriveFileMove,
+                                label = stringResource(R.string.files_action_move_short),
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    copyMoveTargets = selectedItems to true
+                                    selectedPaths = emptySet()
+                                },
+                            )
+                            if (currentPath.isNotEmpty()) {
+                                BatchActionTile(
+                                    icon = Icons.Outlined.Archive,
+                                    label = stringResource(R.string.files_action_compress_short),
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        val targets = selectedItems
+                                        selectedPaths = emptySet()
+                                        val baseName = if (targets.size == 1) targets.first().name else "archive_${targets.size}"
+                                        val destZip = "${currentPath.trimEnd('/')}/$baseName.zip"
+                                        scope.launch {
+                                            val res = repository.compress(targets.map { it.path }, destZip)
+                                            when (res) {
+                                                is MutationResult.ConfirmedSuccess -> {
+                                                    bannerIsError = false
+                                                    bannerMessage = actionCompletedLabel
+                                                }
+                                                else -> {
+                                                    bannerIsError = true
+                                                    bannerMessage = operationNotCompletedLabel
+                                                }
+                                            }
+                                            loadCurrent(forceSpinner = false)
+                                        }
+                                    },
+                                )
+                            }
+                            BatchActionTile(
+                                icon = Icons.Outlined.Download,
+                                label = stringResource(R.string.action_download),
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    val targets = selectedItems
+                                    selectedPaths = emptySet()
+                                    pendingDownloadItems = targets
+                                    downloadLauncher.launch(if (targets.size == 1) targets.first().name else "archive.zip")
+                                },
+                            )
+                            BatchActionTile(
+                                icon = Icons.Outlined.DeleteOutline,
+                                label = stringResource(R.string.action_delete),
+                                destructive = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    deleteTargets = selectedItems
+                                },
+                            )
                         }
                     }
                 }
@@ -1634,18 +1718,18 @@ fun FilesScreen(
                         contentDescription = stringResource(R.string.files_upload),
                     )
                 }
-                DropdownMenu(expanded = showFabMenu, onDismissRequest = { showFabMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.files_upload)) },
-                        leadingIcon = { Icon(Icons.Outlined.CloudUpload, contentDescription = null, tint = LanStashTheme.palette.accent) },
+                LanStashDropdownMenu(expanded = showFabMenu, onDismissRequest = { showFabMenu = false }) {
+                    LanStashDropdownItem(
+                        text = stringResource(R.string.files_upload),
+                        icon = Icons.Outlined.CloudUpload,
                         onClick = {
                             showFabMenu = false
                             uploadLauncher.launch(arrayOf("*/*"))
                         },
                     )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.files_new_folder)) },
-                        leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, contentDescription = null, tint = LanStashTheme.palette.accent) },
+                    LanStashDropdownItem(
+                        text = stringResource(R.string.files_new_folder),
+                        icon = Icons.Outlined.CreateNewFolder,
                         onClick = {
                             showFabMenu = false
                             createFolderDialog = true
@@ -1657,31 +1741,21 @@ fun FilesScreen(
     }
 
     contextItem?.let { item ->
-        ModalBottomSheet(
-            onDismissRequest = { contextItem = null },
-            containerColor = LanStashTheme.palette.surface,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(text = item.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!item.isDir) {
-                    SheetActionRow(Icons.Outlined.Download, stringResource(R.string.action_download)) {
-                        contextItem = null
-                        pendingDownloadItems = listOf(item)
-                        downloadLauncher.launch(item.name)
-                    }
-                }
-                SheetActionRow(Icons.Outlined.Info, stringResource(R.string.files_details)) {
+        val subtitleText = if (item.isDir) {
+            stringResource(R.string.files_folder_label)
+        } else {
+            formatByteSize(item.size)
+        }
+        val secondaryActions = buildList<Triple<androidx.compose.ui.graphics.vector.ImageVector, String, () -> Unit>> {
+            add(
+                Triple(Icons.Outlined.Info, stringResource(R.string.files_details)) {
                     contextItem = null
                     detailsItem = item
-                }
-                if (item.isRecycleEntry) {
-                    SheetActionRow(Icons.Outlined.RestoreFromTrash, stringResource(R.string.files_restore_recycle)) {
+                },
+            )
+            if (item.isRecycleEntry) {
+                add(
+                    Triple(Icons.Outlined.RestoreFromTrash, stringResource(R.string.files_restore_recycle)) {
                         contextItem = null
                         val originalDir = item.path.substringBefore("/#recycle").ifEmpty { "/" }
                         scope.launch {
@@ -1694,17 +1768,11 @@ fun FilesScreen(
                             )
                             loadCurrent()
                         }
-                    }
-                }
-                SheetActionRow(Icons.Outlined.ContentCopy, stringResource(R.string.files_copy_to)) {
-                    contextItem = null
-                    copyMoveTargets = listOf(item) to false
-                }
-                SheetActionRow(Icons.AutoMirrored.Outlined.DriveFileMove, stringResource(R.string.files_move_to)) {
-                    contextItem = null
-                    copyMoveTargets = listOf(item) to true
-                }
-                SheetActionRow(Icons.Outlined.Link, stringResource(R.string.files_create_share)) {
+                    },
+                )
+            }
+            add(
+                Triple(Icons.Outlined.Link, stringResource(R.string.files_create_share)) {
                     contextItem = null
                     scope.launch {
                         val res = repository.createShareLink(item.path)
@@ -1712,106 +1780,260 @@ fun FilesScreen(
                             qrShareLink = res.value
                         }
                     }
-                }
-                SheetActionRow(Icons.Outlined.StarBorder, stringResource(R.string.files_add_favorite)) {
+                },
+            )
+            add(
+                Triple(Icons.Outlined.StarBorder, stringResource(R.string.files_add_favorite)) {
                     contextItem = null
-                    scope.launch { repository.setFavorite(item.path, item.name, add = true) }
-                }
-                SheetActionRow(Icons.Outlined.DriveFileRenameOutline, stringResource(R.string.action_rename)) {
-                    contextItem = null
-                    renameTarget = item
-                }
-                if (item.isArchive) {
-                    SheetActionRow(Icons.Outlined.Archive, stringResource(R.string.files_browse_archive)) {
+                    scope.launch {
+                        repository.setFavorite(item.path, item.name, add = true)
+                        bannerIsError = false
+                        bannerMessage = actionCompletedLabel
+                    }
+                },
+            )
+            if (item.isArchive) {
+                add(
+                    Triple(Icons.Outlined.Archive, stringResource(R.string.files_browse_archive)) {
                         contextItem = null
                         scope.launch {
                             runCatching { repository.listArchive(item.path) }.onSuccess { entries ->
                                 archiveEntries = item to entries
                             }
                         }
-                    }
-                } else if (currentPath.isNotEmpty()) {
-                    SheetActionRow(Icons.Outlined.Archive, stringResource(R.string.files_compress_zip)) {
+                    },
+                )
+            } else if (currentPath.isNotEmpty()) {
+                add(
+                    Triple(Icons.Outlined.Archive, stringResource(R.string.files_compress_zip)) {
                         contextItem = null
                         val destZip = "${currentPath.trimEnd('/')}/${item.name}.zip"
                         scope.launch {
                             repository.compress(listOf(item.path), destZip)
                             loadCurrent()
                         }
-                    }
-                }
-                if (!item.realPath.isNullOrBlank()) {
-                    SheetActionRow(Icons.Outlined.Lock, stringResource(R.string.files_permissions)) {
+                    },
+                )
+            }
+            if (!item.realPath.isNullOrBlank()) {
+                add(
+                    Triple(Icons.Outlined.Lock, stringResource(R.string.files_permissions)) {
                         contextItem = null
                         scope.launch {
                             runCatching { repository.getPermissions(item.realPath) }.onSuccess {
                                 permissionSummary = it
                             }
                         }
+                    },
+                )
+            }
+        }
+
+        LanStashModalDialog(
+            onDismiss = { contextItem = null },
+            title = item.name,
+            subtitle = subtitleText,
+            headerLeading = {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (item.isDir) {
+                        LanStashTheme.palette.folderIcon.copy(alpha = 0.12f)
+                    } else {
+                        LanStashTheme.palette.accent.copy(alpha = 0.12f)
+                    },
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = fileItemIcon(item),
+                            contentDescription = null,
+                            tint = if (item.isDir) LanStashTheme.palette.folderIcon else LanStashTheme.palette.accent,
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
                 }
-                SheetActionRow(Icons.Outlined.DeleteOutline, stringResource(R.string.action_delete), destructive = true) {
-                    contextItem = null
-                    deleteTargets = listOf(item)
+            },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // 高频核心操作横排快捷卡片（下载 / 复制 / 移动 / 重命名）
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (!item.isDir) {
+                        QuickMenuTile(
+                            icon = Icons.Outlined.Download,
+                            label = stringResource(R.string.action_download),
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                contextItem = null
+                                pendingDownloadItems = listOf(item)
+                                downloadLauncher.launch(item.name)
+                            },
+                        )
+                    }
+                    QuickMenuTile(
+                        icon = Icons.Outlined.ContentCopy,
+                        label = stringResource(R.string.files_action_copy_short),
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            contextItem = null
+                            copyMoveTargets = listOf(item) to false
+                        },
+                    )
+                    QuickMenuTile(
+                        icon = Icons.AutoMirrored.Outlined.DriveFileMove,
+                        label = stringResource(R.string.files_action_move_short),
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            contextItem = null
+                            copyMoveTargets = listOf(item) to true
+                        },
+                    )
+                    QuickMenuTile(
+                        icon = Icons.Outlined.DriveFileRenameOutline,
+                        label = stringResource(R.string.action_rename),
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            contextItem = null
+                            renameTarget = item
+                        },
+                    )
                 }
-                Spacer(modifier = Modifier.height(16.dp))
+
+                // 次级功能收拢至一张精致分组卡片，层次清晰不冗长
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = LanStashTheme.palette.card,
+                    border = BorderStroke(1.dp, LanStashTheme.palette.edge.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        secondaryActions.forEachIndexed { idx, (icon, label, action) ->
+                            SheetActionRow(icon = icon, label = label, onClick = action)
+                            if (idx < secondaryActions.lastIndex) {
+                                HorizontalDivider(
+                                    color = LanStashTheme.palette.separator,
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 危险删除独立淡红按钮区，防误触
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.09f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable {
+                            contextItem = null
+                            deleteTargets = listOf(item)
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(
+                            text = stringResource(R.string.action_delete),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
             }
         }
     }
 
     if (createFolderDialog) {
         var folderName by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { createFolderDialog = false },
-            containerColor = LanStashTheme.palette.surface,
-            title = { Text(stringResource(R.string.files_new_folder)) },
-            text = {
-                OutlinedTextField(
-                    value = folderName,
-                    onValueChange = { folderName = it },
-                    label = { Text(stringResource(R.string.files_folder_name)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    createFolderDialog = false
-                    scope.launch {
-                        repository.createFolder(currentPath, folderName)
-                        loadCurrent()
-                    }
-                }) { Text(stringResource(R.string.action_confirm)) }
-            },
-            dismissButton = { TextButton(onClick = { createFolderDialog = false }) { Text(stringResource(R.string.action_cancel)) } },
-        )
+        LanStashModalDialog(
+            onDismiss = { createFolderDialog = false },
+            title = stringResource(R.string.files_new_folder),
+        ) {
+            LanStashDialogTextField(
+                value = folderName,
+                onValueChange = { folderName = it },
+                placeholder = stringResource(R.string.files_folder_name),
+                leadingIcon = Icons.Outlined.CreateNewFolder,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = { createFolderDialog = false },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).height(44.dp),
+                ) { Text(stringResource(R.string.action_cancel)) }
+                Button(
+                    enabled = folderName.isNotBlank(),
+                    onClick = {
+                        createFolderDialog = false
+                        scope.launch {
+                            repository.createFolder(currentPath, folderName)
+                            loadCurrent()
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1.4f).height(44.dp),
+                ) { Text(stringResource(R.string.action_confirm)) }
+            }
+        }
     }
 
     renameTarget?.let { target ->
         var newName by remember(target.path) { mutableStateOf(target.name) }
-        AlertDialog(
-            onDismissRequest = { renameTarget = null },
-            containerColor = LanStashTheme.palette.surface,
-            title = { Text(stringResource(R.string.action_rename)) },
-            text = {
-                OutlinedTextField(
-                    value = newName,
-                    onValueChange = { newName = it },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    renameTarget = null
-                    scope.launch {
-                        repository.rename(target.path, newName)
-                        loadCurrent()
-                    }
-                }) { Text(stringResource(R.string.action_save)) }
-            },
-            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text(stringResource(R.string.action_cancel)) } },
-        )
+        LanStashModalDialog(
+            onDismiss = { renameTarget = null },
+            title = stringResource(R.string.action_rename),
+        ) {
+            LanStashDialogTextField(
+                value = newName,
+                onValueChange = { newName = it },
+                leadingIcon = Icons.Outlined.DriveFileRenameOutline,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = { renameTarget = null },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).height(44.dp),
+                ) { Text(stringResource(R.string.action_cancel)) }
+                Button(
+                    enabled = newName.isNotBlank(),
+                    onClick = {
+                        renameTarget = null
+                        scope.launch {
+                            repository.rename(target.path, newName)
+                            loadCurrent()
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1.4f).height(44.dp),
+                ) { Text(stringResource(R.string.action_save)) }
+            }
+        }
     }
 
     if (deleteTargets.isNotEmpty()) {
@@ -2107,8 +2329,10 @@ private fun FileItemRow(
                     )
                 }
             }
-            IconButton(onClick = onMore) {
-                Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.action_more))
+            if (!selectionMode) {
+                IconButton(onClick = onMore) {
+                    Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.action_more))
+                }
             }
         }
     }
@@ -2253,25 +2477,112 @@ private fun fileSortLabel(field: FileSortField): String = when (field) {
 }
 
 @Composable
+private fun QuickMenuTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = LanStashTheme.palette.card,
+        border = BorderStroke(1.dp, LanStashTheme.palette.edge.copy(alpha = 0.6f)),
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 11.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = LanStashTheme.palette.accent,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BatchActionTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    destructive: Boolean = false,
+) {
+    val tint = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (destructive) MaterialTheme.colorScheme.error else LanStashTheme.palette.accent,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 private fun SheetActionRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     destructive: Boolean = false,
     onClick: () -> Unit,
 ) {
-    TextButton(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+    val contentColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    val iconTint = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            val color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-            Icon(icon, contentDescription = null, tint = color)
-            Text(text = label, color = color, style = MaterialTheme.typography.bodyLarge)
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(19.dp),
+        )
+        Text(
+            text = label,
+            color = contentColor,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            imageVector = Icons.Outlined.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            modifier = Modifier.size(16.dp),
+        )
     }
 }
 

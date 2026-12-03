@@ -44,14 +44,23 @@ val DEFAULT_BOTTOM_NAV_TABS: List<WorkspaceSection> = listOf(
     WorkspaceSection.FILES,
 )
 
-/** 按当前账号权限列表解析底部可自定义项（不含固定末尾的“设置”，默认仅显示“文件”）。 */
+/**
+ * 底部导航栏最多允许自定义固定的项数：
+ * - 当账号可用模块不超过 4 项时，全部均可直接放进底栏（加上末尾“设置”最多 5 项，无需“更多”入口）；
+ * - 当可用模块超过 4 项时，底栏预留“更多”与“设置”两个固定位置，最多可自定义 3 项，确保底栏所见即所得。
+ */
+fun maxCustomBottomNavSlots(allowedModuleCount: Int): Int =
+    if (allowedModuleCount > 4) 3 else allowedModuleCount.coerceAtLeast(1)
+
+/** 按当前账号权限列表解析底部可自定义项（不含固定末尾的“更多”与“设置”，默认仅显示“文件”）。 */
 fun resolvePrimaryBottomTabs(
     preferred: List<WorkspaceSection>,
     allowedModules: List<WorkspaceSection>,
 ): List<WorkspaceSection> {
     val allowedSet = allowedModules.filter { it != WorkspaceSection.SETTINGS }
     if (allowedSet.isEmpty()) return emptyList()
-    val kept = preferred.filter { it in allowedSet }.distinct().take(4)
+    val maxSlots = maxCustomBottomNavSlots(allowedSet.size)
+    val kept = preferred.filter { it in allowedSet }.distinct().take(maxSlots)
     if (kept.isNotEmpty()) return kept
     return listOf(allowedSet.first())
 }
@@ -104,7 +113,7 @@ class AppSettingsStore internal constructor(
     }
 
     fun setPhotosGridColumns(columns: Int) {
-        val clamped = columns.coerceIn(2, 4)
+        val clamped = columns.coerceIn(2, 5)
         preferences.edit().putInt(KEY_PHOTOS_GRID_COLUMNS, clamped).apply()
         _state.value = _state.value.copy(photosGridColumns = clamped)
     }
@@ -143,7 +152,7 @@ class AppSettingsStore internal constructor(
             ?.let { raw -> FileSortField.entries.firstOrNull { it.name == raw } }
             ?: FileSortField.NAME
         val sortAsc = preferences.getBoolean(KEY_FILE_SORT_ASC, true)
-        val photoCols = preferences.getInt(KEY_PHOTOS_GRID_COLUMNS, 3).coerceIn(2, 4)
+        val photoCols = preferences.getInt(KEY_PHOTOS_GRID_COLUMNS, 3).coerceIn(2, 5)
         val bottomTabs = preferences.getString(KEY_BOTTOM_NAV_TABS, null)
             ?.split(",")
             ?.mapNotNull { raw -> CONFIGURABLE_WORKSPACE_SECTIONS.firstOrNull { it.name == raw.trim() } }

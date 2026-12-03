@@ -2,6 +2,7 @@ package io.github.qwertyuiop1995.dsmnativeclient.feature.nas.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,19 +39,13 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,8 +65,17 @@ import androidx.compose.ui.unit.dp
 import io.github.qwertyuiop1995.dsmnativeclient.R
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashCard
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDestructiveConfirmDialog
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDialogTextField
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownItem
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownMenu
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashFormDivider
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashFormField
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashFormGroup
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashFormSwitchRow
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashModalDialog
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashPillBadge
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSearchBar
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSubPage
 import io.github.qwertyuiop1995.dsmnativeclient.core.model.MutationResult
 import io.github.qwertyuiop1995.dsmnativeclient.core.ui.LocalTabActive
 import io.github.qwertyuiop1995.dsmnativeclient.feature.nas.data.NasAdminRepository
@@ -91,7 +95,6 @@ private val UserAvatarPalette = listOf(
     Color(0xFFAF52DE),
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NasUsersTab(
     currentUsername: String,
@@ -291,38 +294,29 @@ internal fun NasUsersTab(
                                 ) {
                                     Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.action_more))
                                 }
-                                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.nas_user_edit)) },
-                                        leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                                LanStashDropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                    LanStashDropdownItem(
+                                        text = stringResource(R.string.nas_user_edit),
+                                        icon = Icons.Outlined.Edit,
                                         onClick = {
                                             menuExpanded = false
                                             editingUser = user
                                         },
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.nas_user_reset_password)) },
-                                        leadingIcon = { Icon(Icons.Outlined.Key, contentDescription = null) },
+                                    LanStashDropdownItem(
+                                        text = stringResource(R.string.nas_user_reset_password),
+                                        icon = Icons.Outlined.Key,
                                         onClick = {
                                             menuExpanded = false
                                             resetPasswordUser = user
                                         },
                                     )
                                     if (!isCurrent) {
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    stringResource(
-                                                        if (user.isDisabled) R.string.nas_user_enable else R.string.nas_user_disable,
-                                                    ),
-                                                )
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = if (user.isDisabled) Icons.Outlined.CheckCircleOutline else Icons.Outlined.Block,
-                                                    contentDescription = null,
-                                                )
-                                            },
+                                        LanStashDropdownItem(
+                                            text = stringResource(
+                                                if (user.isDisabled) R.string.nas_user_enable else R.string.nas_user_disable,
+                                            ),
+                                            icon = if (user.isDisabled) Icons.Outlined.CheckCircleOutline else Icons.Outlined.Block,
                                             onClick = {
                                                 menuExpanded = false
                                                 scope.launch {
@@ -340,20 +334,14 @@ internal fun NasUsersTab(
                                         )
                                     }
                                     if (canDelete) {
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    stringResource(R.string.action_delete),
-                                                    color = MaterialTheme.colorScheme.error,
-                                                )
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    Icons.Outlined.DeleteOutline,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.error,
-                                                )
-                                            },
+                                        HorizontalDivider(
+                                            color = LanStashTheme.palette.separator.copy(alpha = 0.7f),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                        )
+                                        LanStashDropdownItem(
+                                            text = stringResource(R.string.action_delete),
+                                            icon = Icons.Outlined.DeleteOutline,
+                                            destructive = true,
                                             onClick = {
                                                 menuExpanded = false
                                                 deleteCandidate = user
@@ -379,136 +367,73 @@ internal fun NasUsersTab(
         var passwordVisible by remember { mutableStateOf(false) }
         val mismatch = confirmPassword.isNotEmpty() && password != confirmPassword
         val canSubmit = name.isNotBlank() && password.isNotEmpty() && password == confirmPassword
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-        ModalBottomSheet(
-            sheetState = sheetState,
-            onDismissRequest = { showCreateSheet = false },
-            containerColor = LanStashTheme.palette.surface,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        LanStashSubPage(
+            title = stringResource(R.string.nas_user_add),
+            subtitle = stringResource(R.string.nas_user_add_subtitle),
+            onBack = { showCreateSheet = false },
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(LanStashTheme.palette.accent.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.PersonAdd,
-                            contentDescription = null,
-                            tint = LanStashTheme.palette.accent,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                    Column {
-                        Text(text = stringResource(R.string.nas_user_add), style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = stringResource(R.string.nas_user_add_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                LanStashFormGroup(title = stringResource(R.string.nas_user_section_profile)) {
+                    LanStashFormField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = stringResource(R.string.auth_field_account),
+                        leadingIcon = Icons.Outlined.Person,
+                    )
+                    LanStashFormDivider()
+                    LanStashFormField(
+                        value = description,
+                        onValueChange = { description = it },
+                        label = stringResource(R.string.nas_user_field_desc),
+                        leadingIcon = Icons.Outlined.Badge,
+                    )
+                    LanStashFormDivider()
+                    LanStashFormField(
+                        value = email,
+                        onValueChange = { email = it },
+                        label = stringResource(R.string.nas_user_field_email),
+                        leadingIcon = Icons.Outlined.Email,
+                    )
                 }
 
-                LanStashCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(14.dp),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = stringResource(R.string.nas_user_section_profile),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        OutlinedTextField(
-                            value = name,
-                            onValueChange = { name = it },
-                            label = { Text(stringResource(R.string.auth_field_account)) },
-                            leadingIcon = { Icon(Icons.Outlined.Person, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = description,
-                            onValueChange = { description = it },
-                            label = { Text(stringResource(R.string.nas_user_field_desc)) },
-                            leadingIcon = { Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = email,
-                            onValueChange = { email = it },
-                            label = { Text(stringResource(R.string.nas_user_field_email)) },
-                            leadingIcon = { Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-
-                LanStashCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(14.dp),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = stringResource(R.string.nas_user_section_security),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it },
-                            label = { Text(stringResource(R.string.auth_field_password)) },
-                            leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            singleLine = true,
-                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            trailingIcon = {
-                                IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                                    Icon(
-                                        imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                        contentDescription = stringResource(R.string.auth_toggle_password),
-                                    )
-                                }
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = confirmPassword,
-                            onValueChange = { confirmPassword = it },
-                            label = { Text(stringResource(R.string.nas_user_field_confirm_password)) },
-                            leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            singleLine = true,
-                            isError = mismatch,
-                            supportingText = if (mismatch) {
-                                { Text(stringResource(R.string.nas_user_password_mismatch)) }
-                            } else {
-                                null
-                            },
-                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+                LanStashFormGroup(title = stringResource(R.string.nas_user_section_security)) {
+                    LanStashFormField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = stringResource(R.string.auth_field_password),
+                        leadingIcon = Icons.Outlined.Lock,
+                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingContent = {
+                            IconButton(
+                                onClick = { passwordVisible = !passwordVisible },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                    contentDescription = stringResource(R.string.auth_toggle_password),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                        },
+                    )
+                    LanStashFormDivider()
+                    LanStashFormField(
+                        value = confirmPassword,
+                        onValueChange = { confirmPassword = it },
+                        label = stringResource(R.string.nas_user_field_confirm_password),
+                        leadingIcon = Icons.Outlined.Lock,
+                        isError = mismatch,
+                        errorText = if (mismatch) stringResource(R.string.nas_user_password_mismatch) else null,
+                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    )
                 }
 
                 Row(
@@ -519,8 +444,8 @@ internal fun NasUsersTab(
                 ) {
                     OutlinedButton(
                         onClick = { showCreateSheet = false },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).height(46.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).height(48.dp),
                     ) { Text(stringResource(R.string.action_cancel)) }
                     Button(
                         enabled = canSubmit,
@@ -533,127 +458,86 @@ internal fun NasUsersTab(
                                 handleResult(res)
                             }
                         },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1.5f).height(46.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1.6f).height(48.dp),
                     ) { Text(stringResource(R.string.action_confirm)) }
                 }
             }
         }
     }
 
-    // 宽敞分组底部抽屉：编辑用户资料与启停状态
+    // 编辑用户全屏子页面
     editingUser?.let { target ->
         val isCurrent = target.name.equals(currentUsername, ignoreCase = true)
-        val avatarTint = UserAvatarPalette[kotlin.math.abs(target.name.hashCode()) % UserAvatarPalette.size]
-        val initial = target.name.firstOrNull()?.uppercaseChar()?.toString() ?: "U"
         var description by remember(target.name) { mutableStateOf(target.description) }
         var email by remember(target.name) { mutableStateOf(target.email) }
         var disabled by remember(target.name) { mutableStateOf(target.isDisabled) }
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-        ModalBottomSheet(
-            sheetState = sheetState,
-            onDismissRequest = { editingUser = null },
-            containerColor = LanStashTheme.palette.surface,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        LanStashSubPage(
+            title = target.name,
+            subtitle = stringResource(R.string.nas_user_edit_subtitle),
+            onBack = { editingUser = null },
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(
+                LanStashFormGroup(title = stringResource(R.string.nas_user_section_profile)) {
+                    LanStashFormField(
+                        value = description,
+                        onValueChange = { description = it },
+                        label = stringResource(R.string.nas_user_field_desc),
+                        leadingIcon = Icons.Outlined.Badge,
+                    )
+                    LanStashFormDivider()
+                    LanStashFormField(
+                        value = email,
+                        onValueChange = { email = it },
+                        label = stringResource(R.string.nas_user_field_email),
+                        leadingIcon = Icons.Outlined.Email,
+                    )
+                }
+
+                LanStashFormGroup(title = stringResource(R.string.nas_user_section_security)) {
+                    if (!isCurrent) {
+                        LanStashFormSwitchRow(
+                            title = stringResource(R.string.nas_user_account_enabled),
+                            subtitle = stringResource(if (disabled) R.string.status_disabled else R.string.status_enabled),
+                            checked = !disabled,
+                            onCheckedChange = { enabled -> disabled = !enabled },
+                        )
+                        LanStashFormDivider(indented = false)
+                    }
+                    Surface(
+                        color = LanStashTheme.palette.surface,
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(avatarTint.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(text = initial, style = MaterialTheme.typography.titleMedium, color = avatarTint)
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(text = target.name, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = stringResource(R.string.nas_user_edit_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-
-                LanStashCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(14.dp),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = stringResource(R.string.nas_user_section_profile),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        OutlinedTextField(
-                            value = description,
-                            onValueChange = { description = it },
-                            label = { Text(stringResource(R.string.nas_user_field_desc)) },
-                            leadingIcon = { Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = email,
-                            onValueChange = { email = it },
-                            label = { Text(stringResource(R.string.nas_user_field_email)) },
-                            leadingIcon = { Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-
-                LanStashCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!isCurrent) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(text = stringResource(R.string.nas_user_account_enabled), style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        text = stringResource(if (disabled) R.string.status_disabled else R.string.status_enabled),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Switch(checked = !disabled, onCheckedChange = { enabled -> disabled = !enabled })
-                            }
-                            HorizontalDivider(color = LanStashTheme.palette.separator)
-                        }
-                        OutlinedButton(
-                            onClick = {
+                            .fillMaxWidth()
+                            .clickable {
                                 editingUser = null
                                 resetPasswordUser = target
                             },
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(modifier = Modifier.size(6.dp))
-                            Text(stringResource(R.string.nas_user_reset_password))
+                            Icon(
+                                imageVector = Icons.Outlined.Key,
+                                contentDescription = null,
+                                tint = LanStashTheme.palette.accent,
+                                modifier = Modifier.size(19.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.nas_user_reset_password),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = LanStashTheme.palette.accent,
+                            )
                         }
                     }
                 }
@@ -666,8 +550,8 @@ internal fun NasUsersTab(
                 ) {
                     OutlinedButton(
                         onClick = { editingUser = null },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).height(46.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).height(48.dp),
                     ) { Text(stringResource(R.string.action_cancel)) }
                     Button(
                         onClick = {
@@ -679,96 +563,72 @@ internal fun NasUsersTab(
                                 handleResult(res)
                             }
                         },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1.5f).height(46.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1.6f).height(48.dp),
                     ) { Text(stringResource(R.string.action_save)) }
                 }
             }
         }
     }
 
-    // 宽敞底部抽屉：重置密码
+    // 重置密码弹窗
     resetPasswordUser?.let { target ->
         var newPassword by remember(target.name) { mutableStateOf("") }
         var confirmPassword by remember(target.name) { mutableStateOf("") }
         var visible by remember(target.name) { mutableStateOf(false) }
         val mismatch = confirmPassword.isNotEmpty() && newPassword != confirmPassword
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-        ModalBottomSheet(
-            sheetState = sheetState,
-            onDismissRequest = { resetPasswordUser = null },
-            containerColor = LanStashTheme.palette.surface,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        LanStashModalDialog(
+            onDismiss = { resetPasswordUser = null },
+            title = stringResource(R.string.nas_user_reset_password_title, target.name),
+            headerLeading = {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(LanStashTheme.palette.accent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Outlined.Key, contentDescription = null, tint = LanStashTheme.palette.accent, modifier = Modifier.size(18.dp))
+                }
+            },
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(LanStashTheme.palette.accent.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Outlined.Key, contentDescription = null, tint = LanStashTheme.palette.accent, modifier = Modifier.size(22.dp))
-                    }
-                    Text(
-                        text = stringResource(R.string.nas_user_reset_password_title, target.name),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
 
-                LanStashCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(14.dp),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = newPassword,
-                            onValueChange = { newPassword = it },
-                            label = { Text(stringResource(R.string.nas_user_field_new_password)) },
-                            leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            singleLine = true,
-                            visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-                            trailingIcon = {
-                                IconButton(onClick = { visible = !visible }) {
-                                    Icon(
-                                        imageVector = if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                        contentDescription = stringResource(R.string.auth_toggle_password),
-                                    )
-                                }
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = confirmPassword,
-                            onValueChange = { confirmPassword = it },
-                            label = { Text(stringResource(R.string.nas_user_field_confirm_password)) },
-                            leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            singleLine = true,
-                            isError = mismatch,
-                            supportingText = if (mismatch) {
-                                { Text(stringResource(R.string.nas_user_password_mismatch)) }
-                            } else {
-                                null
-                            },
-                            visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
+                LanStashDialogTextField(
+                    value = newPassword,
+                    onValueChange = { newPassword = it },
+                    label = stringResource(R.string.nas_user_field_new_password),
+                    leadingIcon = Icons.Outlined.Lock,
+                    visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingContent = {
+                        IconButton(
+                            onClick = { visible = !visible },
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = stringResource(R.string.auth_toggle_password),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    },
+                )
+                LanStashDialogTextField(
+                    value = confirmPassword,
+                    onValueChange = { confirmPassword = it },
+                    label = stringResource(R.string.nas_user_field_confirm_password),
+                    leadingIcon = Icons.Outlined.Lock,
+                    isError = mismatch,
+                    errorText = if (mismatch) stringResource(R.string.nas_user_password_mismatch) else null,
+                    visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+                )
 
                 Row(
                     modifier = Modifier

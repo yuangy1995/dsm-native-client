@@ -29,7 +29,6 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -37,7 +36,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import io.github.qwertyuiop1995.dsmnativeclient.R
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashCard
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDialogTextField
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashModalDialog
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashStatusBanner
 import io.github.qwertyuiop1995.dsmnativeclient.core.session.ConnectedWorkspace
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmFailure
@@ -524,35 +524,42 @@ fun NasFolderPickerDialog(
 
     if (showCreateFolder && currentPath.isNotEmpty() && repository != null) {
         var newName by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showCreateFolder = false },
-            containerColor = LanStashTheme.palette.surface,
-            title = { Text(stringResource(R.string.files_new_folder)) },
-            text = {
-                OutlinedTextField(
-                    value = newName,
-                    onValueChange = { newName = it },
-                    label = { Text(stringResource(R.string.files_folder_name)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    val trimmed = newName.trim()
-                    showCreateFolder = false
-                    if (trimmed.isNotEmpty()) {
-                        scope.launch {
-                            repository.createFolder(currentPath, trimmed)
-                            loadFoldersFor(repository, currentPath)
+        LanStashModalDialog(
+            onDismiss = { showCreateFolder = false },
+            title = stringResource(R.string.files_new_folder),
+        ) {
+            LanStashDialogTextField(
+                value = newName,
+                onValueChange = { newName = it },
+                placeholder = stringResource(R.string.files_folder_name),
+                leadingIcon = Icons.Outlined.CreateNewFolder,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = { showCreateFolder = false },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).height(44.dp),
+                ) { Text(stringResource(R.string.action_cancel)) }
+                Button(
+                    enabled = newName.isNotBlank(),
+                    onClick = {
+                        val trimmed = newName.trim()
+                        showCreateFolder = false
+                        if (trimmed.isNotEmpty()) {
+                            scope.launch {
+                                repository.createFolder(currentPath, trimmed)
+                                loadFoldersFor(repository, currentPath)
+                            }
                         }
-                    }
-                }) { Text(stringResource(R.string.action_confirm)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreateFolder = false }) { Text(stringResource(R.string.action_cancel)) }
-            },
-        )
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1.4f).height(44.dp),
+                ) { Text(stringResource(R.string.action_confirm)) }
+            }
+        }
     }
 }
 

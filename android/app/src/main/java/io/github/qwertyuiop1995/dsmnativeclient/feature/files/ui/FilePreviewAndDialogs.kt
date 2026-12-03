@@ -157,7 +157,6 @@ fun FilePreviewDialog(
     var pdfPageCount by remember { mutableIntStateOf(0) }
     var textContent by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
-    var saveFeedback by remember { mutableStateOf<String?>(null) }
     var scale by remember { mutableFloatStateOf(1f) }
 
     DisposableEffect(item.path) {

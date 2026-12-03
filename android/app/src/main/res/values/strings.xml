@@ -151,6 +151,8 @@
     <string name="auth_field_password">Password</string>
     <string name="auth_toggle_password">Show or hide password</string>
     <string name="auth_field_otp">Two-factor code</string>
+    <string name="auth_section_server">Server</string>
+    <string name="auth_section_account">Account</string>
     <string name="auth_remember_password">Remember password</string>
     <string name="auth_auto_login">Sign in automatically</string>
     <string name="auth_connect">Connect</string>
@@ -491,7 +493,6 @@
     <string name="settings_downloads_desc">Download tasks, BT search, and RSS</string>
     <string name="settings_nav_section_title">Navigation</string>
     <string name="settings_nav_customize_title">Customize bottom bar</string>
-    <string name="settings_nav_customize_hint">Only Files and Settings appear by default. Add up to 4 tabs based on your NAS permissions; Settings stays pinned last.</string>
     <string name="settings_nav_reset">Reset</string>
     <string name="settings_nav_active_header">Bottom bar (%1$d / %2$d)</string>
     <string name="settings_nav_available_header">Available modules (in More)</string>
@@ -658,8 +659,6 @@
 
     <string name="auth_connecting_short">Connecting…</string>
     <string name="auth_connecting_badge">Connecting</string>
-    <string name="shell_module_switcher_title">All features</string>
-    <string name="shell_module_switcher_subtitle">%1$d features available for this account</string>
     <string name="shell_customize_bar_short">Customize bar</string>
     <string name="shell_connected_count_badge">%1$d online</string>
     <string name="shell_multi_nas_short_badge">%1$d</string>
@@ -680,7 +679,6 @@
     <string name="transfer_warn_relay_cross_nas">One of the NAS devices is connected via relay. Cross-NAS copy may be slower than on local Wi-Fi. Continue?</string>
     <string name="transfer_warn_continue">Continue</string>
 
-    <string name="settings_manage_devices">Add NAS</string>
     <string name="settings_group_display">Display &amp; navigation</string>
     <string name="settings_group_transfer_storage">Network &amp; storage</string>
     <string name="settings_group_app">App &amp; updates</string>
@@ -754,4 +752,26 @@
     <string name="perm_network_desc">Connects to your NAS, detects Wi-Fi and mobile data switches to pick the best route, and protects mobile data traffic.</string>
     <string name="perm_background_transfer_title">Background transfer keep-alive</string>
     <string name="perm_background_transfer_desc">Keeps uploads, downloads, and cross-NAS copies running when the app moves to the background or the screen turns off.</string>
+
+    <string name="files_select_all">Select all</string>
+    <string name="files_deselect_all">Clear</string>
+    <string name="files_action_copy_short">Copy</string>
+    <string name="files_action_move_short">Move</string>
+    <string name="files_action_compress_short">Zip</string>
+    <string name="files_folder_label">Folder</string>
+    <string name="nav_more_tab">More</string>
+    <string name="settings_nav_customize_hint_dynamic">Pin up to %1$d frequently used tabs to the bottom bar. Remaining items appear in More, and Settings stays last.</string>
+    <string name="settings_nav_auto_more">Auto-grouped</string>
+    <string name="update_current_version_pill">v%1$s Release</string>
+    <string name="update_checking_subtitle">Automatically checks for the latest stable Android release.</string>
+    <string name="update_release_notes_title">What\'s new</string>
+    <string name="photos_grid_size_cd">Grid size</string>
+    <string name="photos_grid_2">Large (2 columns)</string>
+    <string name="photos_grid_3">Medium (3 columns)</string>
+    <string name="photos_grid_4">Compact (4 columns)</string>
+    <string name="photos_grid_5">Dense (5 columns)</string>
+    <string name="photos_add_to_album">Add to album</string>
+    <string name="photos_batch_delete_confirm">Delete %1$d selected photo(s)/video(s)?</string>
+    <string name="photos_batch_saved_toast">Saved %1$d item(s) to device</string>
+    <string name="photos_no_albums_to_add">No editable albums available yet. Create an album first.</string>
 </resources>

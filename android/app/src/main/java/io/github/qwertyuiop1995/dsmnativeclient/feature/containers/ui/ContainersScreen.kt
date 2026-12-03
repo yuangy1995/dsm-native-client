@@ -23,8 +23,6 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import io.github.qwertyuiop1995.dsmnativeclient.R
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashCard
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDestructiveConfirmDialog
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownItem
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownMenu
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashPillBadge
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSearchBar
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashStateContainer
@@ -293,10 +293,10 @@ fun ContainersScreen(
                                         IconButton(enabled = busyContainerId == null, onClick = { menuExpanded = true }) {
                                             Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.action_more))
                                         }
-                                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(R.string.action_restart)) },
-                                                leadingIcon = { Icon(Icons.Outlined.RestartAlt, contentDescription = null) },
+                                        LanStashDropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                            LanStashDropdownItem(
+                                                text = stringResource(R.string.action_restart),
+                                                icon = Icons.Outlined.RestartAlt,
                                                 onClick = {
                                                     menuExpanded = false
                                                     scope.launch {
@@ -315,20 +315,10 @@ fun ContainersScreen(
                                                     }
                                                 },
                                             )
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        stringResource(R.string.action_delete),
-                                                        color = MaterialTheme.colorScheme.error,
-                                                    )
-                                                },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        Icons.Outlined.DeleteOutline,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.error,
-                                                    )
-                                                },
+                                            LanStashDropdownItem(
+                                                text = stringResource(R.string.action_delete),
+                                                icon = Icons.Outlined.DeleteOutline,
+                                                destructive = true,
                                                 onClick = {
                                                     menuExpanded = false
                                                     deleteContainer = item

@@ -5,11 +5,21 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,18 +31,24 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Computer
@@ -51,12 +67,10 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -65,7 +79,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -79,6 +92,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -87,8 +101,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.qwertyuiop1995.dsmnativeclient.R
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashCard
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashModalDialog
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashPillBadge
-import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashProgressCard
 import io.github.qwertyuiop1995.dsmnativeclient.core.model.ConnectionRoute
 import io.github.qwertyuiop1995.dsmnativeclient.core.model.WorkspaceSection
 import io.github.qwertyuiop1995.dsmnativeclient.core.session.ConnectedWorkspace
@@ -96,6 +110,7 @@ import io.github.qwertyuiop1995.dsmnativeclient.core.session.SessionManager
 import io.github.qwertyuiop1995.dsmnativeclient.core.session.SessionUiState
 import io.github.qwertyuiop1995.dsmnativeclient.core.update.AppUpdateManager
 import io.github.qwertyuiop1995.dsmnativeclient.feature.settings.AppSettingsStore
+import io.github.qwertyuiop1995.dsmnativeclient.feature.settings.BottomNavCustomizeSubPage
 import io.github.qwertyuiop1995.dsmnativeclient.feature.settings.CONFIGURABLE_WORKSPACE_SECTIONS
 import io.github.qwertyuiop1995.dsmnativeclient.feature.settings.DEFAULT_BOTTOM_NAV_TABS
 import io.github.qwertyuiop1995.dsmnativeclient.feature.settings.resolvePrimaryBottomTabs
@@ -103,7 +118,6 @@ import io.github.qwertyuiop1995.dsmnativeclient.feature.tasks.ui.TaskCenterScree
 import io.github.qwertyuiop1995.dsmnativeclient.ui.theme.LanStashTheme
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdaptiveShellScreen(
     sessionManager: SessionManager,
@@ -125,6 +139,7 @@ fun AdaptiveShellScreen(
 
     var showNasSwitcher by remember { mutableStateOf(false) }
     var showModuleLauncher by remember { mutableStateOf(false) }
+    var showNavEditor by remember { mutableStateOf(false) }
     var showTaskCenter by remember { mutableStateOf(false) }
     var lastBackPressMillis by remember { mutableLongStateOf(0L) }
 
@@ -141,9 +156,6 @@ fun AdaptiveShellScreen(
     val primaryTabs = remember(preferredTabs, allowedModules) {
         resolvePrimaryBottomTabs(preferredTabs, allowedModules)
     }
-    val overflowSections = remember(allowedModules, primaryTabs) {
-        allowedModules.filter { it !in primaryTabs }.toSet()
-    }
     val homeSection = primaryTabs.firstOrNull() ?: WorkspaceSection.FILES
 
     BoxWithConstraints(
@@ -152,9 +164,20 @@ fun AdaptiveShellScreen(
             .background(LanStashTheme.palette.glassTint),
     ) {
         val isExpanded = maxWidth >= 600.dp
-        val isCompactSettingsSubSection = !isExpanded && uiState.selectedSection in overflowSections
+        val overflowList = remember(allowedModules, primaryTabs) {
+            allowedModules.filter { it !in primaryTabs }
+        }
+        val hasOverflowModules = overflowList.isNotEmpty()
+        val isOverflowActive = hasOverflowModules &&
+            uiState.selectedSection != WorkspaceSection.SETTINGS &&
+            uiState.selectedSection !in primaryTabs
+        val isCompactSettingsSubSection = !isExpanded && isOverflowActive
+
+        BackHandler(enabled = showModuleLauncher) {
+            showModuleLauncher = false
+        }
         // 最外层返回拦截：先逐级退回，已在主标签根页时提示“再按一次返回桌面”。
-        BackHandler(enabled = !showTaskCenter && !showNasSwitcher && !showModuleLauncher) {
+        BackHandler(enabled = !showTaskCenter && !showNasSwitcher && !showModuleLauncher && !showNavEditor) {
             when {
                 uiState.selectedSection != homeSection -> sessionManager.selectSection(homeSection)
                 else -> {
@@ -208,7 +231,7 @@ fun AdaptiveShellScreen(
                         }
                     },
                 ) {
-                    val railSections = (primaryTabs + overflowSections + WorkspaceSection.SETTINGS).distinct()
+                    val railSections = (primaryTabs + overflowList + WorkspaceSection.SETTINGS).distinct()
                     railSections.forEach { section ->
                         NavigationRailItem(
                             selected = uiState.selectedSection == section,
@@ -234,11 +257,9 @@ fun AdaptiveShellScreen(
                             connectedCount = uiState.workspaces.size,
                             currentSection = uiState.selectedSection,
                             isOverflowSection = false,
-                            showModuleLauncherButton = false,
                             activeTaskCount = activeTaskCount,
                             onNavigateBack = null,
                             onOpenNasSwitcher = { showNasSwitcher = true },
-                            onOpenModuleLauncher = { showModuleLauncher = true },
                             onOpenTasks = { showTaskCenter = true },
                         )
                         HorizontalDivider(color = LanStashTheme.palette.separator)
@@ -250,172 +271,254 @@ fun AdaptiveShellScreen(
             }
         } else {
             val isSettingsSelected = uiState.selectedSection == WorkspaceSection.SETTINGS
-            Scaffold(
-                containerColor = LanStashTheme.palette.content,
-                topBar = {
-                    Surface(color = LanStashTheme.palette.surface) {
-                        Column(modifier = Modifier.statusBarsPadding()) {
-                            TopWorkspaceHeader(
-                                workspace = workspace,
-                                route = workspace.route,
-                                connectedCount = uiState.workspaces.size,
-                                currentSection = uiState.selectedSection,
-                                isOverflowSection = isCompactSettingsSubSection,
-                                showModuleLauncherButton = allowedModules.size > 1,
-                                activeTaskCount = activeTaskCount,
-                                onNavigateBack = null,
-                                onOpenNasSwitcher = { showNasSwitcher = true },
-                                onOpenModuleLauncher = { showModuleLauncher = true },
-                                onOpenTasks = { showTaskCenter = true },
-                            )
+            Box(modifier = Modifier.fillMaxSize()) {
+                Scaffold(
+                    containerColor = LanStashTheme.palette.content,
+                    topBar = {
+                        Surface(color = LanStashTheme.palette.surface) {
+                            Column(modifier = Modifier.statusBarsPadding()) {
+                                TopWorkspaceHeader(
+                                    workspace = workspace,
+                                    route = workspace.route,
+                                    connectedCount = uiState.workspaces.size,
+                                    currentSection = uiState.selectedSection,
+                                    isOverflowSection = isCompactSettingsSubSection,
+                                    activeTaskCount = activeTaskCount,
+                                    onNavigateBack = null,
+                                    onOpenNasSwitcher = {
+                                        showModuleLauncher = false
+                                        showNasSwitcher = true
+                                    },
+                                    onOpenTasks = {
+                                        showModuleLauncher = false
+                                        showTaskCenter = true
+                                    },
+                                )
+                                HorizontalDivider(color = LanStashTheme.palette.separator)
+                            }
+                        }
+                    },
+                    bottomBar = {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             HorizontalDivider(color = LanStashTheme.palette.separator)
-                        }
-                    }
-                },
-                bottomBar = {
-                    NavigationBar(containerColor = LanStashTheme.palette.surface) {
-                        primaryTabs.forEach { section ->
-                            NavigationBarItem(
-                                selected = uiState.selectedSection == section,
-                                onClick = { sessionManager.selectSection(section) },
-                                icon = { Icon(sectionIcon(section), contentDescription = sectionTitle(section)) },
-                                label = { Text(sectionTitle(section), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            )
-                        }
-                        NavigationBarItem(
-                            selected = isSettingsSelected,
-                            onClick = { sessionManager.selectSection(WorkspaceSection.SETTINGS) },
-                            icon = {
-                                BadgedBox(
-                                    badge = {
-                                        if (updateState.hasAvailableUpdate) {
-                                            Badge()
+                            NavigationBar(
+                                containerColor = LanStashTheme.palette.surface,
+                                tonalElevation = 0.dp,
+                            ) {
+                                primaryTabs.forEach { section ->
+                                    NavigationBarItem(
+                                        selected = !showModuleLauncher && uiState.selectedSection == section,
+                                        onClick = {
+                                            showModuleLauncher = false
+                                            sessionManager.selectSection(section)
+                                        },
+                                        icon = { Icon(sectionIcon(section), contentDescription = sectionTitle(section)) },
+                                        label = { Text(sectionTitle(section), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    )
+                                }
+                                if (hasOverflowModules) {
+                                    val moreLabel = if (isOverflowActive) {
+                                        sectionTitle(uiState.selectedSection)
+                                    } else {
+                                        stringResource(R.string.nav_more_tab)
+                                    }
+                                    val moreIcon = if (isOverflowActive) {
+                                        sectionIcon(uiState.selectedSection)
+                                    } else {
+                                        Icons.Outlined.GridView
+                                    }
+                                    NavigationBarItem(
+                                        selected = showModuleLauncher || isOverflowActive,
+                                        onClick = { showModuleLauncher = !showModuleLauncher },
+                                        icon = { Icon(moreIcon, contentDescription = moreLabel) },
+                                        label = { Text(moreLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    )
+                                }
+                                NavigationBarItem(
+                                    selected = !showModuleLauncher && isSettingsSelected,
+                                    onClick = {
+                                        showModuleLauncher = false
+                                        sessionManager.selectSection(WorkspaceSection.SETTINGS)
+                                    },
+                                    icon = {
+                                        BadgedBox(
+                                            badge = {
+                                                if (updateState.hasAvailableUpdate) {
+                                                    Badge()
+                                                }
+                                            },
+                                        ) {
+                                            Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.nav_settings))
                                         }
                                     },
-                                ) {
-                                    Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.nav_settings))
-                                }
-                            },
-                            label = { Text(stringResource(R.string.nav_settings), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        )
+                                    label = { Text(stringResource(R.string.nav_settings), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                )
+                            }
+                        }
+                    },
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                    ) {
+                        renderSection(uiState.selectedSection, workspace)
                     }
-                },
-            ) { innerPadding ->
-                Box(
+                }
+
+                // 贴靠“更多”按钮正上方的精致紧凑悬浮气泡菜单：仅收纳未固定到底栏的其余页面，清爽无重复、无空洞
+                AnimatedVisibility(
+                    visible = showModuleLauncher,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.22f))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { showModuleLauncher = false },
+                            ),
+                    )
+                }
+                AnimatedVisibility(
+                    visible = showModuleLauncher,
+                    enter = fadeIn() +
+                        scaleIn(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium,
+                            ),
+                            initialScale = 0.88f,
+                            transformOrigin = TransformOrigin(0.8f, 1f),
+                        ) +
+                        slideInVertically(initialOffsetY = { it / 6 }),
+                    exit = fadeOut() +
+                        scaleOut(targetScale = 0.92f, transformOrigin = TransformOrigin(0.8f, 1f)) +
+                        slideOutVertically(targetOffsetY = { it / 8 }),
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 20.dp, bottom = 88.dp),
                 ) {
-                    renderSection(uiState.selectedSection, workspace)
-                }
-            }
-        }
-    }
-
-    if (showModuleLauncher) {
-        val launcherSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            sheetState = launcherSheetState,
-            onDismissRequest = { showModuleLauncher = false },
-            containerColor = LanStashTheme.palette.surface,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column {
-                        Text(
-                            text = stringResource(R.string.shell_module_switcher_title),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(
-                            text = stringResource(R.string.shell_module_switcher_subtitle, allowedModules.size),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    TextButton(
-                        onClick = {
-                            showModuleLauncher = false
-                            sessionManager.selectSection(WorkspaceSection.SETTINGS)
-                        },
+                    Surface(
+                        modifier = Modifier.width(224.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        color = LanStashTheme.palette.surface,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 22.dp,
+                        border = BorderStroke(1.dp, LanStashTheme.palette.edge.copy(alpha = 0.75f)),
                     ) {
-                        Icon(Icons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.size(4.dp))
-                        Text(text = stringResource(R.string.shell_customize_bar_short))
-                    }
-                }
-
-                // 3 列苹果风功能宫格：一键直达当前 NAS 已授权的所有模块，无需绕路设置页。
-                allowedModules.chunked(3).forEach { rowModules ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        rowModules.forEach { section ->
-                            val isSelected = uiState.selectedSection == section
-                            val tintColor = sectionAccentColor(section)
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (isSelected) {
-                                    LanStashTheme.palette.accent.copy(alpha = 0.10f)
-                                } else {
-                                    LanStashTheme.palette.card
-                                },
-                                border = BorderStroke(
-                                    width = if (isSelected) 1.5.dp else 1.dp,
-                                    color = if (isSelected) LanStashTheme.palette.accent else LanStashTheme.palette.edge,
-                                ),
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                        ) {
+                            Column(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable {
-                                        showModuleLauncher = false
-                                        sessionManager.selectSection(section)
-                                    },
+                                    .fillMaxWidth()
+                                    .heightIn(max = 320.dp)
+                                    .verticalScroll(rememberScrollState()),
                             ) {
-                                Column(
+                                overflowList.forEachIndexed { idx, section ->
+                                    val isSelected = uiState.selectedSection == section
+                                    val tintColor = sectionAccentColor(section)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                showModuleLauncher = false
+                                                sessionManager.selectSection(section)
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = tintColor.copy(alpha = 0.14f),
+                                            modifier = Modifier.size(32.dp),
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = sectionIcon(section),
+                                                    contentDescription = null,
+                                                    tint = tintColor,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = sectionTitle(section),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (isSelected) LanStashTheme.palette.accent else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Check,
+                                                contentDescription = null,
+                                                tint = LanStashTheme.palette.accent,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                    if (idx < overflowList.lastIndex) {
+                                        HorizontalDivider(
+                                            color = LanStashTheme.palette.separator.copy(alpha = 0.65f),
+                                            modifier = Modifier.padding(start = 58.dp, end = 14.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            if (settingsStore != null) {
+                                HorizontalDivider(
+                                    color = LanStashTheme.palette.separator,
+                                    modifier = Modifier.padding(vertical = 4.dp),
+                                )
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(vertical = 14.dp, horizontal = 8.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        .clickable {
+                                            showModuleLauncher = false
+                                            showNavEditor = true
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = tintColor.copy(alpha = 0.14f),
-                                        modifier = Modifier.size(44.dp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = LanStashTheme.palette.glassTint,
+                                        modifier = Modifier.size(32.dp),
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
-                                                imageVector = sectionIcon(section),
+                                                imageVector = Icons.Outlined.Tune,
                                                 contentDescription = null,
-                                                tint = tintColor,
-                                                modifier = Modifier.size(22.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(17.dp),
                                             )
                                         }
                                     }
                                     Text(
-                                        text = sectionTitle(section),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (isSelected) LanStashTheme.palette.accent else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        text = stringResource(R.string.shell_customize_bar_short),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Outlined.ChevronRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                        modifier = Modifier.size(16.dp),
                                     )
                                 }
                             }
-                        }
-                        repeat(3 - rowModules.size) {
-                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -423,57 +526,43 @@ fun AdaptiveShellScreen(
         }
     }
 
+    if (showNavEditor && settingsStore != null) {
+        BottomNavCustomizeSubPage(
+            settingsStore = settingsStore,
+            allowedModules = allowedModules,
+            onBack = { showNavEditor = false },
+        )
+    }
+
     if (showNasSwitcher) {
-        val switcherSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            sheetState = switcherSheetState,
-            onDismissRequest = { showNasSwitcher = false },
-            containerColor = LanStashTheme.palette.surface,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        LanStashModalDialog(
+            onDismiss = { showNasSwitcher = false },
+            title = stringResource(R.string.shell_switch_nas),
+            subtitle = stringResource(
+                if (uiState.workspaces.size > 1) {
+                    R.string.shell_multi_nas_active_hint
+                } else {
+                    R.string.shell_multi_nas_connect_hint
+                },
+            ),
+            headerAction = {
+                TextButton(
+                    onClick = {
+                        showNasSwitcher = false
+                        sessionManager.openAddNasForm()
+                    },
+                ) {
+                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text(text = stringResource(R.string.auth_add_nas))
+                }
+            },
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(text = stringResource(R.string.shell_switch_nas), style = MaterialTheme.typography.titleMedium)
-                        LanStashPillBadge(
-                            label = stringResource(R.string.shell_connected_count_badge, uiState.workspaces.size),
-                            color = Color(0xFF1E8E4E).copy(alpha = 0.15f),
-                            textColor = Color(0xFF1F7A44),
-                        )
-                    }
-                    TextButton(
-                        onClick = {
-                            showNasSwitcher = false
-                            sessionManager.openAddNasForm()
-                        },
-                    ) {
-                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(text = stringResource(R.string.auth_add_nas))
-                    }
-                }
-                Text(
-                    text = stringResource(
-                        if (uiState.workspaces.size > 1) {
-                            R.string.shell_multi_nas_active_hint
-                        } else {
-                            R.string.shell_multi_nas_connect_hint
-                        },
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 uiState.profiles.forEach { profile ->
                     val connectedWs = uiState.workspaces[profile.id]
                     val isCurrent = profile.id == workspace.profile.id
@@ -585,7 +674,6 @@ fun AdaptiveShellScreen(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
@@ -613,11 +701,9 @@ private fun TopWorkspaceHeader(
     connectedCount: Int,
     currentSection: WorkspaceSection,
     isOverflowSection: Boolean,
-    showModuleLauncherButton: Boolean,
     activeTaskCount: Int,
     onNavigateBack: (() -> Unit)?,
     onOpenNasSwitcher: () -> Unit,
-    onOpenModuleLauncher: () -> Unit,
     onOpenTasks: () -> Unit,
 ) {
     val routeLabel = connectionRouteLabel(route)
@@ -726,32 +812,6 @@ private fun TopWorkspaceHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (showModuleLauncherButton) {
-                IconButton(onClick = onOpenModuleLauncher) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isOverflowSection) {
-                            LanStashTheme.palette.accent.copy(alpha = 0.16f)
-                        } else {
-                            LanStashTheme.palette.glassTint
-                        },
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.GridView,
-                                contentDescription = stringResource(R.string.shell_module_switcher_title),
-                                tint = if (isOverflowSection) {
-                                    LanStashTheme.palette.accent
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                    }
-                }
-            }
             Box(
                 modifier = Modifier.size(44.dp),
                 contentAlignment = Alignment.Center,
