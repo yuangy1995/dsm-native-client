@@ -1,5 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.ui.theme
 
+import android.app.Activity
+import android.content.ContextWrapper
+import android.graphics.drawable.ColorDrawable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -10,12 +13,16 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 
 enum class LanStashAppearanceMode {
     SYSTEM,
@@ -165,6 +172,20 @@ fun LanStashTheme(
     }
     val palette = if (darkTheme) InkPalette else FogPalette
     val colorScheme = if (darkTheme) InkColorScheme else FogColorScheme
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            var ctx = view.context
+            while (ctx is ContextWrapper && ctx !is Activity) {
+                ctx = ctx.baseContext
+            }
+            val window = (ctx as? Activity)?.window ?: return@SideEffect
+            window.setBackgroundDrawable(ColorDrawable(palette.content.toArgb()))
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !darkTheme
+            controller.isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
     CompositionLocalProvider(LocalLanStashPalette provides palette) {
         MaterialTheme(
             colorScheme = colorScheme,

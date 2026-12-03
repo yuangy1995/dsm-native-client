@@ -7,9 +7,11 @@ import io.github.qwertyuiop1995.dsmnativeclient.domain.ApiCapability
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmErrorKind
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmFailure
 import io.github.qwertyuiop1995.dsmnativeclient.network.arrayValue
+import io.github.qwertyuiop1995.dsmnativeclient.network.bool
 import io.github.qwertyuiop1995.dsmnativeclient.network.encodeParameter
 import io.github.qwertyuiop1995.dsmnativeclient.network.int
 import io.github.qwertyuiop1995.dsmnativeclient.network.long
+import io.github.qwertyuiop1995.dsmnativeclient.network.objectValue
 import io.github.qwertyuiop1995.dsmnativeclient.network.string
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -72,12 +74,25 @@ class ContainerRepository(
         )
         return data.arrayValue("containers").mapNotNull { entry ->
             val obj = entry as? JsonObject ?: return@mapNotNull null
+            val stateObj = obj.objectValue("State") ?: obj.objectValue("state")
+            val resolvedState = obj.string("State")
+                ?: obj.string("state")
+                ?: stateObj?.string("Status")
+                ?: stateObj?.string("status")
+                ?: when (stateObj?.bool("Running") ?: obj.bool("running")) {
+                    true -> "running"
+                    false -> "stopped"
+                    null -> ""
+                }
+            val resolvedStatus = obj.string("Status")
+                ?: obj.string("status")
+                ?: resolvedState
             DockerContainerItem(
-                id = obj.string("Id") ?: obj.string("id") ?: return@mapNotNull null,
+                id = obj.string("Id") ?: obj.string("id") ?: obj.string("name") ?: return@mapNotNull null,
                 name = (obj.string("Name") ?: obj.string("name").orEmpty()).trimStart('/'),
                 image = obj.string("Image") ?: obj.string("image").orEmpty(),
-                state = obj.string("State") ?: obj.string("state").orEmpty(),
-                status = obj.string("Status") ?: obj.string("status").orEmpty(),
+                state = resolvedState,
+                status = resolvedStatus,
             )
         }
     }

@@ -1,6 +1,9 @@
 package io.github.qwertyuiop1995.dsmnativeclient.feature.auth
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -20,16 +24,21 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +49,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,30 +59,41 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.qwertyuiop1995.dsmnativeclient.R
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashCard
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDestructiveConfirmDialog
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashPillBadge
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSectionHeader
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashStatusBanner
 import io.github.qwertyuiop1995.dsmnativeclient.core.session.CertificatePromptState
 import io.github.qwertyuiop1995.dsmnativeclient.core.session.SessionManager
 import io.github.qwertyuiop1995.dsmnativeclient.core.session.SessionUiState
 import io.github.qwertyuiop1995.dsmnativeclient.domain.NasProfile
+import io.github.qwertyuiop1995.dsmnativeclient.feature.settings.AppLanguage
+import io.github.qwertyuiop1995.dsmnativeclient.feature.settings.AppSettingsStore
 import io.github.qwertyuiop1995.dsmnativeclient.localization.localize
 import io.github.qwertyuiop1995.dsmnativeclient.network.ConnectionStatus
+import io.github.qwertyuiop1995.dsmnativeclient.ui.theme.LanStashAppearanceMode
 import io.github.qwertyuiop1995.dsmnativeclient.ui.theme.LanStashTheme
 import java.util.UUID
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
 fun LoginScreen(
     sessionManager: SessionManager,
+    settingsStore: AppSettingsStore,
     uiState: SessionUiState,
     canDismiss: Boolean,
     onDismiss: () -> Unit,
@@ -79,6 +101,16 @@ fun LoginScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val settings by settingsStore.state.collectAsState()
+
+    // 已有保存设备且不是从工作区点“添加 NAS”进来时，只显示设备列表；点击“添加 NAS”或“编辑”再进入独立表单页。
+    var showFormPage by remember(canDismiss, uiState.profiles.isEmpty()) {
+        mutableStateOf(canDismiss || uiState.profiles.isEmpty())
+    }
+    var connectingProfileId by remember { mutableStateOf<String?>(null) }
+    var activeConnectJob by remember { mutableStateOf<Job?>(null) }
+    var deleteCandidate by remember { mutableStateOf<NasProfile?>(null) }
+    var showPreferencesDialog by remember { mutableStateOf(false) }
 
     var editingProfileId by remember { mutableStateOf<String?>(null) }
     var displayName by remember { mutableStateOf("") }
@@ -91,7 +123,26 @@ fun LoginScreen(
     var autoLogin by remember { mutableStateOf(false) }
     var otpCode by remember { mutableStateOf("") }
 
-    fun populateForm(profile: NasProfile) {
+    // 若重连某台已保存设备时服务端要求输入 OTP，自动带入该设备切入表单输入验证码。
+    LaunchedEffect(uiState.otpRequiredForProfileId) {
+        val otpProfileId = uiState.otpRequiredForProfileId ?: return@LaunchedEffect
+        val profile = uiState.profiles.firstOrNull { it.id == otpProfileId } ?: return@LaunchedEffect
+        editingProfileId = profile.id
+        displayName = profile.name
+        address = profile.address
+        portText = profile.port?.toString().orEmpty()
+        username = profile.username
+        password = sessionManager.savedPassword(profile.id).orEmpty()
+        rememberPassword = password.isNotEmpty()
+        autoLogin = sessionManager.isAutoLoginEnabled(profile.id)
+        showFormPage = true
+    }
+
+    LaunchedEffect(uiState.isConnecting) {
+        if (!uiState.isConnecting) connectingProfileId = null
+    }
+
+    fun openEditForm(profile: NasProfile) {
         editingProfileId = profile.id
         displayName = profile.name
         address = profile.address
@@ -102,9 +153,10 @@ fun LoginScreen(
         autoLogin = sessionManager.isAutoLoginEnabled(profile.id)
         otpCode = ""
         sessionManager.clearFailure()
+        showFormPage = true
     }
 
-    fun resetForm() {
+    fun openAddForm() {
         editingProfileId = null
         displayName = ""
         address = ""
@@ -115,6 +167,32 @@ fun LoginScreen(
         autoLogin = false
         otpCode = ""
         sessionManager.clearFailure()
+        showFormPage = true
+    }
+
+    fun connectSavedProfile(profile: NasProfile) {
+        if (uiState.isConnecting) return
+        val canDirectRestore = sessionManager.hasSavedSession(profile.id) ||
+            !sessionManager.savedPassword(profile.id).isNullOrEmpty()
+        if (canDirectRestore) {
+            connectingProfileId = profile.id
+            activeConnectJob = scope.launch {
+                sessionManager.restoreSavedConnection(profile, allowSavedPasswordFallback = true)
+            }
+        } else {
+            openEditForm(profile)
+        }
+    }
+
+    val showingListOnly = !showFormPage && uiState.profiles.isNotEmpty()
+    BackHandler(enabled = uiState.isConnecting) {
+        activeConnectJob?.cancel()
+        activeConnectJob = null
+        sessionManager.cancelConnectingState()
+    }
+    BackHandler(enabled = !uiState.isConnecting && !showingListOnly && uiState.profiles.isNotEmpty() && !canDismiss) {
+        sessionManager.clearFailure()
+        showFormPage = false
     }
 
     Surface(
@@ -124,117 +202,79 @@ fun LoginScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding(),
+                .statusBarsPadding()
+                .navigationBarsPadding(),
             contentAlignment = Alignment.TopCenter,
         ) {
             LazyColumn(
                 modifier = Modifier
                     .widthIn(max = 560.dp)
                     .fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 item {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (canDismiss) {
-                            Row(modifier = Modifier.fillMaxWidth()) {
-                                IconButton(onClick = onDismiss) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.ArrowBack,
-                                        contentDescription = stringResource(R.string.action_back),
-                                    )
-                                }
-                            }
-                        }
-                        Image(
-                            painter = painterResource(id = R.drawable.brand_logo),
-                            contentDescription = stringResource(id = R.string.app_name),
-                            modifier = Modifier
-                                .size(68.dp)
-                                .clip(RoundedCornerShape(18.dp)),
-                        )
-                        Text(
-                            text = stringResource(id = R.string.app_name),
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                        Text(
-                            text = stringResource(id = R.string.app_tagline),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-
-                if (uiState.profiles.isNotEmpty()) {
-                    item {
-                        LanStashSectionHeader(
-                            title = stringResource(R.string.auth_saved_devices),
-                            action = {
-                                TextButton(onClick = { resetForm() }) {
-                                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Text(text = stringResource(R.string.auth_add_nas))
-                                }
-                            },
-                        )
-                    }
-                    items(uiState.profiles, key = { it.id }) { profile ->
-                        LanStashCard(
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            selected = editingProfileId == profile.id,
-                            onClick = {
-                                if (sessionManager.hasSavedSession(profile.id) || sessionManager.isAutoLoginEnabled(profile.id)) {
-                                    scope.launch { sessionManager.restoreSavedConnection(profile) }
-                                } else {
-                                    populateForm(profile)
-                                }
-                            },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Dns,
-                                        contentDescription = null,
-                                        tint = LanStashTheme.palette.folderIcon,
-                                    )
-                                    Column {
-                                        Text(text = profile.name, style = MaterialTheme.typography.titleSmall)
-                                        Text(
-                                            text = "${profile.username} · ${profile.address}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            when {
+                                !showingListOnly && uiState.profiles.isNotEmpty() && !canDismiss -> {
+                                    TextButton(onClick = {
+                                        sessionManager.clearFailure()
+                                        showFormPage = false
+                                    }) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(modifier = Modifier.size(4.dp))
+                                        Text(text = stringResource(R.string.auth_saved_devices))
+                                    }
+                                }
+                                canDismiss -> {
+                                    IconButton(onClick = onDismiss) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                            contentDescription = stringResource(R.string.action_back),
                                         )
                                     }
                                 }
-                                TextButton(onClick = { populateForm(profile) }) {
-                                    Text(text = stringResource(R.string.action_edit))
-                                }
-                                IconButton(onClick = { scope.launch { sessionManager.removeProfile(profile.id) } }) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.DeleteOutline,
-                                        contentDescription = stringResource(R.string.action_delete),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                                else -> Spacer(modifier = Modifier.size(48.dp))
+                            }
+                            IconButton(onClick = { showPreferencesDialog = true }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Tune,
+                                    contentDescription = stringResource(R.string.auth_appearance_language),
+                                )
                             }
                         }
-                    }
-                }
 
-                uiState.connectionStatus?.let { status ->
-                    item {
-                        LanStashStatusBanner(message = connectionStatusLabel(status))
+                        if (showingListOnly || uiState.profiles.isEmpty()) {
+                            Image(
+                                painter = painterResource(id = R.drawable.brand_logo),
+                                contentDescription = stringResource(id = R.string.app_name),
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(RoundedCornerShape(16.dp)),
+                            )
+                            Text(
+                                text = stringResource(id = R.string.app_name),
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                            Text(
+                                text = stringResource(id = R.string.app_tagline),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
 
@@ -249,149 +289,357 @@ fun LoginScreen(
                     }
                 }
 
-                item {
-                    LanStashCard(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = if (editingProfileId == null) {
-                                stringResource(R.string.auth_new_connection)
-                            } else {
-                                stringResource(R.string.auth_edit_connection)
-                            },
-                            style = MaterialTheme.typography.titleMedium,
+                if (showingListOnly) {
+                    item {
+                        LanStashSectionHeader(
+                            title = stringResource(R.string.auth_saved_devices),
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedTextField(
-                            value = displayName,
-                            onValueChange = { displayName = it },
-                            label = { Text(stringResource(R.string.auth_field_name)) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(10.dp),
+                    }
+                    val activeConnectingId = uiState.connectingProfileId ?: connectingProfileId
+                    items(uiState.profiles, key = { it.id }) { profile ->
+                        val isBusy = uiState.isConnecting && activeConnectingId == profile.id
+                        val isAlreadyConnected = uiState.workspaces.containsKey(profile.id)
+                        val hasCredentials = sessionManager.hasSavedSession(profile.id) ||
+                            !sessionManager.savedPassword(profile.id).isNullOrEmpty()
+                        val subtitle = listOfNotNull(
+                            profile.username.takeUnless { it.equals(profile.name, ignoreCase = true) },
+                            profile.address.takeUnless { it.equals(profile.name, ignoreCase = true) || it.equals(profile.username, ignoreCase = true) },
+                        ).joinToString(" · ").ifBlank { profile.address }
+
+                        LanStashCard(
                             modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = address,
-                            onValueChange = { address = it },
-                            label = { Text(stringResource(R.string.auth_field_address)) },
-                            placeholder = { Text(stringResource(R.string.auth_field_address_hint)) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = portText,
-                            onValueChange = { value -> portText = value.filter(Char::isDigit).take(5) },
-                            label = { Text(stringResource(R.string.auth_field_port)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = username,
-                            onValueChange = { username = it },
-                            label = { Text(stringResource(R.string.auth_field_account)) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it },
-                            label = { Text(stringResource(R.string.auth_field_password)) },
-                            singleLine = true,
-                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            trailingIcon = {
-                                IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                                    Icon(
-                                        imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                        contentDescription = stringResource(R.string.auth_toggle_password),
+                            selected = isBusy || isAlreadyConnected,
+                            contentPadding = PaddingValues(16.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isBusy) {
+                                        LanStashTheme.palette.accent.copy(alpha = 0.14f)
+                                    } else {
+                                        LanStashTheme.palette.glassTint
+                                    },
+                                    modifier = Modifier.size(44.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        if (isBusy) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(22.dp),
+                                                strokeWidth = 2.5.dp,
+                                                color = LanStashTheme.palette.accent,
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Dns,
+                                                contentDescription = null,
+                                                tint = LanStashTheme.palette.accent,
+                                            )
+                                        }
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = profile.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = if (isBusy) {
+                                            uiState.connectionStatus?.let { connectionStatusLabel(it) }
+                                                ?: stringResource(R.string.auth_connecting_short)
+                                        } else {
+                                            subtitle
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (isBusy) {
+                                            LanStashTheme.palette.accent
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-
-                        if (uiState.otpRequiredForProfileId != null || otpCode.isNotEmpty()) {
+                                when {
+                                    isBusy -> LanStashPillBadge(
+                                        label = stringResource(R.string.auth_connecting_badge),
+                                        color = LanStashTheme.palette.accent.copy(alpha = 0.16f),
+                                        textColor = LanStashTheme.palette.accent,
+                                    )
+                                    isAlreadyConnected -> LanStashPillBadge(
+                                        label = stringResource(R.string.shell_connected),
+                                    )
+                                    hasCredentials -> LanStashPillBadge(label = stringResource(R.string.auth_saved_badge))
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            HorizontalDivider(color = LanStashTheme.palette.separator.copy(alpha = 0.6f))
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Button(
+                                    onClick = { connectSavedProfile(profile) },
+                                    enabled = !uiState.isConnecting,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.Outlined.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.size(6.dp))
+                                    Text(text = stringResource(R.string.auth_connect))
+                                }
+                                OutlinedButton(
+                                    onClick = { openEditForm(profile) },
+                                    enabled = !uiState.isConnecting,
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.size(4.dp))
+                                    Text(text = stringResource(R.string.action_edit))
+                                }
+                                IconButton(
+                                    onClick = { deleteCandidate = profile },
+                                    enabled = !uiState.isConnecting,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = stringResource(R.string.action_delete),
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        OutlinedButton(
+                            onClick = { openAddForm() },
+                            enabled = !uiState.isConnecting,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.size(6.dp))
+                            Text(text = stringResource(R.string.auth_add_nas))
+                        }
+                    }
+                } else {
+                    item {
+                        LanStashCard(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = if (editingProfileId == null) {
+                                    stringResource(R.string.auth_new_connection)
+                                } else {
+                                    stringResource(R.string.auth_edit_connection)
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            OutlinedTextField(
+                                value = displayName,
+                                onValueChange = { displayName = it },
+                                label = { Text(stringResource(R.string.auth_field_name)) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                             Spacer(modifier = Modifier.height(10.dp))
                             OutlinedTextField(
-                                value = otpCode,
-                                onValueChange = { otpCode = it.filter(Char::isDigit).take(8) },
-                                label = { Text(stringResource(R.string.auth_field_otp)) },
+                                value = address,
+                                onValueChange = { address = it },
+                                label = { Text(stringResource(R.string.auth_field_address)) },
+                                placeholder = { Text(stringResource(R.string.auth_field_address_hint)) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = portText,
+                                onValueChange = { value -> portText = value.filter(Char::isDigit).take(5) },
+                                label = { Text(stringResource(R.string.auth_field_port)) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(text = stringResource(R.string.auth_remember_password), style = MaterialTheme.typography.bodyMedium)
-                            Switch(
-                                checked = rememberPassword,
-                                onCheckedChange = { checked ->
-                                    rememberPassword = checked
-                                    if (!checked) autoLogin = false
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = username,
+                                onValueChange = { username = it },
+                                label = { Text(stringResource(R.string.auth_field_account)) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = password,
+                                onValueChange = { password = it },
+                                label = { Text(stringResource(R.string.auth_field_password)) },
+                                singleLine = true,
+                                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                        Icon(
+                                            imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                            contentDescription = stringResource(R.string.auth_toggle_password),
+                                        )
+                                    }
                                 },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth(),
                             )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(text = stringResource(R.string.auth_auto_login), style = MaterialTheme.typography.bodyMedium)
-                            Switch(
-                                checked = autoLogin,
-                                enabled = rememberPassword,
-                                onCheckedChange = { autoLogin = it },
-                            )
-                        }
 
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Button(
-                            onClick = {
-                                val profile = NasProfile(
-                                    id = editingProfileId ?: UUID.randomUUID().toString(),
-                                    name = displayName.trim().ifBlank { address.trim() },
-                                    address = address.trim(),
-                                    username = username.trim(),
-                                    port = portText.toIntOrNull(),
-                                    rememberSession = rememberPassword,
+                            if (uiState.otpRequiredForProfileId != null || otpCode.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                OutlinedTextField(
+                                    value = otpCode,
+                                    onValueChange = { otpCode = it.filter(Char::isDigit).take(8) },
+                                    label = { Text(stringResource(R.string.auth_field_otp)) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
-                                scope.launch {
-                                    sessionManager.connect(
-                                        profile = profile,
-                                        password = password,
-                                        otp = otpCode.takeIf { it.isNotBlank() },
-                                        rememberPassword = rememberPassword,
-                                        autoLogin = autoLogin,
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(text = stringResource(R.string.auth_remember_password), style = MaterialTheme.typography.bodyMedium)
+                                Switch(
+                                    checked = rememberPassword,
+                                    onCheckedChange = { checked ->
+                                        rememberPassword = checked
+                                        if (!checked) autoLogin = false
+                                    },
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(text = stringResource(R.string.auth_auto_login), style = MaterialTheme.typography.bodyMedium)
+                                Switch(
+                                    checked = autoLogin,
+                                    enabled = rememberPassword,
+                                    onCheckedChange = { autoLogin = it },
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Button(
+                                onClick = {
+                                    val profile = NasProfile(
+                                        id = editingProfileId ?: UUID.randomUUID().toString(),
+                                        name = displayName.trim().ifBlank { address.trim() },
+                                        address = address.trim(),
+                                        username = username.trim(),
+                                        port = portText.toIntOrNull(),
+                                        rememberSession = rememberPassword,
                                     )
+                                    activeConnectJob = scope.launch {
+                                        sessionManager.connect(
+                                            profile = profile,
+                                            password = password,
+                                            otp = otpCode.takeIf { it.isNotBlank() },
+                                            rememberPassword = rememberPassword,
+                                            autoLogin = autoLogin,
+                                        )
+                                    }
+                                },
+                                enabled = !uiState.isConnecting,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                            ) {
+                                Text(text = stringResource(R.string.auth_connect))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 全屏阻塞式连接加载动效：设备列表与表单登录统一生效，显示具体目标 NAS 名称并拦截底层一切误触。
+            if (uiState.isConnecting) {
+                val targetName = uiState.connectingProfileName
+                    ?: uiState.profiles.firstOrNull { it.id == (uiState.connectingProfileId ?: connectingProfileId) }?.name
+                    ?: displayName.trim().ifBlank { address.trim() }
+                val statusText = uiState.connectionStatus?.let { connectionStatusLabel(it) }
+                    ?: stringResource(R.string.auth_connecting_short)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.44f))
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent().changes.forEach { it.consume() }
                                 }
-                            },
-                            enabled = !uiState.isConnecting,
-                            shape = RoundedCornerShape(10.dp),
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = LanStashTheme.palette.surface,
+                        border = BorderStroke(1.dp, LanStashTheme.palette.separator),
+                        shadowElevation = 12.dp,
+                        modifier = Modifier
+                            .padding(horizontal = 36.dp)
+                            .widthIn(min = 240.dp, max = 320.dp),
+                    ) {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp),
+                                .padding(horizontal = 24.dp, vertical = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            if (uiState.isConnecting) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                )
-                            } else {
-                                Text(text = stringResource(R.string.auth_connect))
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(40.dp),
+                                strokeWidth = 3.5.dp,
+                                color = LanStashTheme.palette.accent,
+                            )
+                            Text(
+                                text = if (targetName.isNotBlank()) {
+                                    stringResource(R.string.auth_connecting_device_title, targetName)
+                                } else {
+                                    stringResource(R.string.auth_connecting_short)
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                            TextButton(
+                                onClick = {
+                                    activeConnectJob?.cancel()
+                                    activeConnectJob = null
+                                    sessionManager.cancelConnectingState()
+                                },
+                            ) {
+                                Text(text = stringResource(R.string.action_cancel))
                             }
                         }
                     }
@@ -400,11 +648,83 @@ fun LoginScreen(
         }
     }
 
+    deleteCandidate?.let { target ->
+        LanStashDestructiveConfirmDialog(
+            title = stringResource(R.string.action_delete),
+            message = stringResource(R.string.auth_delete_device_confirm, target.name),
+            confirmLabel = stringResource(R.string.action_delete),
+            onConfirm = {
+                deleteCandidate = null
+                scope.launch { sessionManager.removeProfile(target.id) }
+            },
+            onDismiss = { deleteCandidate = null },
+        )
+    }
+
     uiState.certificatePrompt?.let { prompt ->
         CertificateReviewDialog(
             prompt = prompt,
             onTrust = { scope.launch { sessionManager.approveCertificateAndRetry() } },
             onDismiss = { sessionManager.dismissCertificatePrompt() },
+        )
+    }
+
+    if (showPreferencesDialog) {
+        AlertDialog(
+            onDismissRequest = { showPreferencesDialog = false },
+            containerColor = LanStashTheme.palette.surface,
+            title = { Text(stringResource(R.string.auth_appearance_language)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_appearance_title),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = settings.appearanceMode == LanStashAppearanceMode.SYSTEM,
+                            onClick = { settingsStore.setAppearanceMode(LanStashAppearanceMode.SYSTEM) },
+                            label = { Text(stringResource(R.string.appearance_system)) },
+                        )
+                        FilterChip(
+                            selected = settings.appearanceMode == LanStashAppearanceMode.FOG,
+                            onClick = { settingsStore.setAppearanceMode(LanStashAppearanceMode.FOG) },
+                            label = { Text(stringResource(R.string.appearance_fog)) },
+                        )
+                        FilterChip(
+                            selected = settings.appearanceMode == LanStashAppearanceMode.INK,
+                            onClick = { settingsStore.setAppearanceMode(LanStashAppearanceMode.INK) },
+                            label = { Text(stringResource(R.string.appearance_ink)) },
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_language_title),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = settings.language == AppLanguage.SYSTEM,
+                            onClick = { settingsStore.setLanguage(AppLanguage.SYSTEM) },
+                            label = { Text(stringResource(R.string.language_system)) },
+                        )
+                        FilterChip(
+                            selected = settings.language == AppLanguage.SIMPLIFIED_CHINESE,
+                            onClick = { settingsStore.setLanguage(AppLanguage.SIMPLIFIED_CHINESE) },
+                            label = { Text(stringResource(R.string.language_chinese)) },
+                        )
+                        FilterChip(
+                            selected = settings.language == AppLanguage.ENGLISH,
+                            onClick = { settingsStore.setLanguage(AppLanguage.ENGLISH) },
+                            label = { Text(stringResource(R.string.language_english)) },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPreferencesDialog = false }) {
+                    Text(stringResource(R.string.action_close))
+                }
+            },
         )
     }
 }

@@ -165,6 +165,7 @@ final class AppModel {
         DesktopSecureStoreRollbackMigrator?
     private let desktopDriveStore: DesktopDriveConfigurationStore
     private let autoLoginRetryDelays: [Duration]
+    private let routeSessionValidator: (@Sendable (NasProfile, CapabilitySet, AuthSession) async throws -> Bool)?
     private var selectedProfile: NasProfile?
     private var activeConnectionProfile: NasProfile?
     private var capabilities: CapabilitySet?
@@ -178,6 +179,9 @@ final class AppModel {
     @ObservationIgnored private var loginTask: Task<Void, Never>?
     @ObservationIgnored private var autoLoginTask: Task<Void, Never>?
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
+    @ObservationIgnored private var routeReevaluationTask: Task<Void, Never>?
+    @ObservationIgnored private var lastNetworkPathSignature: String?
+    @ObservationIgnored private var isReevaluatingRoutes = false
     @ObservationIgnored private var connectionGeneration = 0
 
     var connectedWorkspaces: [WorkspaceModel] {
@@ -204,7 +208,8 @@ final class AppModel {
             .seconds(4),
             .seconds(8),
             .seconds(15)
-        ]
+        ],
+        routeSessionValidator: (@Sendable (NasProfile, CapabilitySet, AuthSession) async throws -> Bool)? = nil
     ) {
         let usesProductionSecureStore = authRepository == nil && passwordStore == nil
         let localSecureStore = LocalFileSecureStore()
@@ -227,6 +232,7 @@ final class AppModel {
                 : nil)
         self.desktopDriveStore = desktopDriveStore
         self.autoLoginRetryDelays = autoLoginRetryDelays
+        self.routeSessionValidator = routeSessionValidator
     }
 
     func load() {
@@ -253,13 +259,213 @@ final class AppModel {
         }
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
-            guard path.status == .satisfied else { return }
+            let isSatisfied = path.status == .satisfied
+            let signature = Self.networkPathSignature(for: path)
             Task { @MainActor [weak self] in
-                self?.retryAutoLoginIfNeeded()
+                self?.handleNetworkPathUpdate(isSatisfied: isSatisfied, signature: signature)
             }
         }
         monitor.start(queue: DispatchQueue(label: "com.lanstash.network-monitor"))
         pathMonitor = monitor
+    }
+
+    nonisolated private static func networkPathSignature(for path: NWPath) -> String {
+        guard path.status == .satisfied else {
+            return "unsatisfied"
+        }
+        let interfaces = path.availableInterfaces
+            .map { "\($0.name):\(String(describing: $0.type))" }
+            .sorted()
+            .joined(separator: ",")
+        let gateways = path.gateways
+            .map { String(describing: $0) }
+            .sorted()
+            .joined(separator: ",")
+        return "satisfied|\(interfaces)|\(gateways)|exp:\(path.isExpensive)|con:\(path.isConstrained)"
+    }
+
+    func handleNetworkPathUpdate(isSatisfied: Bool, signature: String) {
+        let previous = lastNetworkPathSignature
+        if previous == nil {
+            lastNetworkPathSignature = signature
+            if isSatisfied {
+                retryAutoLoginIfNeeded()
+            }
+            return
+        }
+        guard signature != previous else {
+            return
+        }
+        lastNetworkPathSignature = signature
+        routeReevaluationTask?.cancel()
+        routeReevaluationTask = nil
+        guard isSatisfied else {
+            return
+        }
+        retryAutoLoginIfNeeded()
+        guard !workspacesByProfileID.isEmpty else {
+            return
+        }
+        routeReevaluationTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(1_500))
+            } catch {
+                return
+            }
+            await self?.reevaluateConnectedRoutes()
+        }
+    }
+
+    /// 当系统网络路径变化（如切换不同 Wi-Fi 或重新连回 NAS 所在局域网）时，
+    /// 静默复查已连接的 QuickConnect 工作区：
+    /// - 当前处于公网/中继且无活跃传输时，优先探测局域网候选并自动切回 `.local` 局域网直连；
+    /// - 当前路由已不可达时（如离开局域网切至其他 Wi-Fi/热点），自动切换至可用远程或新局域网路由。
+    func reevaluateConnectedRoutes() async {
+        guard !isReevaluatingRoutes,
+              !isBusy,
+              pendingCertificate == nil,
+              !requiresOTP else {
+            return
+        }
+        isReevaluatingRoutes = true
+        defer { isReevaluatingRoutes = false }
+
+        let connectedProfileIDs = Array(workspacesByProfileID.keys)
+        for profileID in connectedProfileIDs {
+            guard !Task.isCancelled,
+                  let profile = profiles.first(where: { $0.id == profileID }),
+                  let existingWorkspace = workspacesByProfileID[profileID],
+                  let context = connectionContextsByProfileID[profileID],
+                  let parsed = try? NasAddressParser.parse(profile.host, defaultPort: profile.port),
+                  parsed.kind == .quickConnect else {
+                continue
+            }
+
+            let hasActiveTransfers = existingWorkspace.transfers.contains {
+                $0.state == .running || $0.state == .queued
+            }
+
+            let candidate: DiscoveredConnection?
+            if context.route != .local {
+                // 切回同局域网 Wi-Fi 时，优先静默探测局域网直连并升级。
+                if !hasActiveTransfers,
+                   let localConnection = await probeLocalRouteQuietly(for: profile, quickConnectID: parsed.host) {
+                    candidate = localConnection
+                } else if await isConnectionReachable(context.connectionProfile) {
+                    candidate = nil
+                } else {
+                    candidate = await discoverRouteQuietly(for: profile, quickConnectID: parsed.host)
+                }
+            } else {
+                // 当前为局域网直连：先确认原局域网地址仍可达，仅失效时重寻远程或其他局域网路径。
+                if await isConnectionReachable(context.connectionProfile) {
+                    candidate = nil
+                } else {
+                    candidate = await discoverRouteQuietly(for: profile, quickConnectID: parsed.host)
+                }
+            }
+
+            guard let candidate,
+                  (candidate.route != context.route
+                      || candidate.profile.host != context.connectionProfile.host
+                      || candidate.profile.port != context.connectionProfile.port) else {
+                continue
+            }
+
+            let sessionValid: Bool
+            if let validator = routeSessionValidator {
+                sessionValid = (try? await validator(candidate.profile, candidate.capabilities, context.session)) ?? false
+            } else {
+                sessionValid = (try? await validateRestoredSession(
+                    profile: candidate.profile,
+                    capabilities: candidate.capabilities,
+                    session: context.session
+                )) ?? false
+            }
+            guard sessionValid,
+                  workspacesByProfileID[profileID] === existingWorkspace else {
+                continue
+            }
+
+            let preservedSection: WorkspaceSection?
+            if case .files = existingWorkspace.section, !existingWorkspace.currentPath.isEmpty {
+                preservedSection = .files(existingWorkspace.currentPath)
+            } else {
+                preservedSection = existingWorkspace.section
+            }
+            let wasSelected = selectedProfileID == profileID
+            existingWorkspace.cancelAllWork()
+            try? await openWorkspace(
+                profile: profile,
+                connectionProfile: candidate.profile,
+                capabilities: candidate.capabilities,
+                session: context.session,
+                route: candidate.route,
+                initialSection: preservedSection,
+                makeActive: wasSelected
+            )
+        }
+    }
+
+    private func isConnectionReachable(_ connectionProfile: NasProfile) async -> Bool {
+        (try? await authRepository.discover(profile: connectionProfile)) != nil
+    }
+
+    private func probeLocalRouteQuietly(
+        for profile: NasProfile,
+        quickConnectID: String
+    ) async -> DiscoveredConnection? {
+        guard let endpoints = try? await quickConnectResolver.resolve(id: quickConnectID) else {
+            return nil
+        }
+        let localEndpoints = endpoints.filter { $0.kind == .local }
+        for endpoint in localEndpoints {
+            guard !Task.isCancelled else { return nil }
+            let endpointPort = profile.portOverride ?? endpoint.port
+            guard let connectionProfile = try? profile.updating(host: endpoint.host, port: endpointPort) else {
+                continue
+            }
+            if let discovered = try? await authRepository.discover(profile: connectionProfile) {
+                return DiscoveredConnection(
+                    profile: connectionProfile,
+                    capabilities: discovered,
+                    route: .local
+                )
+            }
+        }
+        return nil
+    }
+
+    private func discoverRouteQuietly(
+        for profile: NasProfile,
+        quickConnectID: String
+    ) async -> DiscoveredConnection? {
+        let endpoints = (try? await quickConnectResolver.resolve(id: quickConnectID)) ?? []
+        for endpoint in endpoints {
+            guard !Task.isCancelled else { return nil }
+            let endpointPort = profile.portOverride ?? endpoint.port
+            guard let connectionProfile = try? profile.updating(host: endpoint.host, port: endpointPort) else {
+                continue
+            }
+            if let discovered = try? await authRepository.discover(profile: connectionProfile) {
+                return DiscoveredConnection(
+                    profile: connectionProfile,
+                    capabilities: discovered,
+                    route: endpoint.kind == .local ? .local : .external
+                )
+            }
+        }
+        guard !Task.isCancelled,
+              let relay = try? await quickConnectResolver.requestRelay(id: quickConnectID),
+              let relayProfile = try? profile.updating(host: relay.host, port: relay.port, clearCertificatePin: true),
+              let discovered = try? await authRepository.discover(profile: relayProfile) else {
+            return nil
+        }
+        return DiscoveredConnection(
+            profile: relayProfile,
+            capabilities: discovered,
+            route: .quickConnect
+        )
     }
 
     func retryAutoLoginIfNeeded() {
@@ -1044,7 +1250,9 @@ final class AppModel {
         connectionProfile: NasProfile,
         capabilities: CapabilitySet,
         session: AuthSession,
-        route: ConnectionRoute
+        route: ConnectionRoute,
+        initialSection: WorkspaceSection? = nil,
+        makeActive: Bool = true
     ) async throws {
         let desktopDriveSessionBridge: DesktopDriveSessionBridge?
         if DesktopCloudDriveAvailability.isAvailable {
@@ -1099,7 +1307,9 @@ final class AppModel {
                 _ = try await SynologyPhotosRepository(profile: connectionProfile, capabilities: capabilities, session: session).access()
             }
         )
-        activeConnectionProfile = connectionProfile
+        if makeActive {
+            activeConnectionProfile = connectionProfile
+        }
         let desktopDriveStore = self.desktopDriveStore
         let desktopDriveBootstrap: (@MainActor () async -> Void)? = if let bridge = desktopDriveSessionBridge {
             { @MainActor in
@@ -1128,6 +1338,9 @@ final class AppModel {
             desktopDriveBootstrap: desktopDriveBootstrap,
             moduleAccessLoader: { await accessReader.read() }
         )
+        if let initialSection {
+            openedWorkspace.section = initialSection
+        }
         workspacesByProfileID[profile.id] = openedWorkspace
         connectionContextsByProfileID[profile.id] = ConnectionContext(
             connectionProfile: connectionProfile,
@@ -1135,11 +1348,13 @@ final class AppModel {
             session: session,
             route: route
         )
-        workspace = openedWorkspace
-        needsAutoLoginRetryOnNetworkReady = false
-        lastConnectFailedWithRetryableError = false
-        statusIsError = false
-        statusMessage = L10n.string("ui.49263fcae6b8dce3", String(describing: profile.displayName))
+        if makeActive {
+            workspace = openedWorkspace
+            needsAutoLoginRetryOnNetworkReady = false
+            lastConnectFailedWithRetryableError = false
+            statusIsError = false
+            statusMessage = L10n.string("ui.49263fcae6b8dce3", String(describing: profile.displayName))
+        }
         openedWorkspace.scheduleBackgroundStartup()
     }
 

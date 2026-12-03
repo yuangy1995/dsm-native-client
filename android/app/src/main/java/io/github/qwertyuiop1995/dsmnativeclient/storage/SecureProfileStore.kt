@@ -164,8 +164,8 @@ class SecureProfileStore internal constructor(
 
     internal fun signOut(owner: WorkspaceOwner): Boolean = synchronized(workspaceStoreLock) {
         if (identityRecord(owner.profileId)?.owner != owner) return@synchronized false
+        // 退出登录只撤销当前会话令牌，保留用户的“自动登录”偏好（仅在应用冷启动初始化时触发自动登录）。
         clearSession(owner.profileId)
-        preferences.edit().putBoolean(autoLoginKey(owner.profileId), false).apply()
         true
     }
 

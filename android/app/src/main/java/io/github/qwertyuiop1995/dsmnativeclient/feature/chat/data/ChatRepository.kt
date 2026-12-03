@@ -1,5 +1,6 @@
 package io.github.qwertyuiop1995.dsmnativeclient.feature.chat.data
 
+import io.github.qwertyuiop1995.dsmnativeclient.core.media.DsmVideoStreamSpec
 import io.github.qwertyuiop1995.dsmnativeclient.core.model.MutationResult
 import io.github.qwertyuiop1995.dsmnativeclient.core.model.toMutationResult
 import io.github.qwertyuiop1995.dsmnativeclient.core.session.ConnectedWorkspace
@@ -14,6 +15,7 @@ import io.github.qwertyuiop1995.dsmnativeclient.network.long
 import io.github.qwertyuiop1995.dsmnativeclient.network.objectValue
 import io.github.qwertyuiop1995.dsmnativeclient.network.string
 import java.io.InputStream
+import java.io.OutputStream
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -58,13 +60,44 @@ class ChatRepository(
         }
     }
 
-    suspend fun listChannels(): List<ChatChannel> {
+    suspend fun listChannels(knownUsers: Map<Int, ChatUser> = emptyMap()): List<ChatChannel> {
         val cap = requireCap("SYNO.Chat.Channel")
         val data = workspace.api.call(
             workspace.resolvedProfile, workspace.session, cap, "list", preferredVersion = 5,
         )
-        return data.arrayValue("channels").mapNotNull { (it as? JsonObject)?.toChannel() }
-            .sortedByDescending { it.lastPostAt }
+        val usersById = if (knownUsers.isNotEmpty()) {
+            knownUsers
+        } else {
+            runCatching { listUsers().associateBy { it.userId } }.getOrDefault(emptyMap())
+        }
+        val currentUserId = usersById.values
+            .firstOrNull { it.username.equals(workspace.profile.username, ignoreCase = true) }
+            ?.userId
+        val memberCap = workspace.capability("SYNO.Chat.Channel.Member")
+        return data.arrayValue("channels").mapNotNull { entry ->
+            val obj = entry as? JsonObject ?: return@mapNotNull null
+            val raw = obj.toChannel() ?: return@mapNotNull null
+            var resolvedMembers = raw.memberIds
+            if (raw.name.isBlank() && resolvedMembers.isEmpty() && memberCap != null) {
+                resolvedMembers = runCatching {
+                    val mData = workspace.api.call(
+                        workspace.resolvedProfile, workspace.session, memberCap, "get", preferredVersion = 1,
+                        parameters = mapOf("channel_id" to memberCap.encodeParameter(raw.channelId)),
+                    )
+                    mData.arrayValue("user_ids").mapNotNull { it.jsonPrimitive.content.toIntOrNull() }
+                }.getOrDefault(emptyList())
+            }
+            val resolvedName = if (raw.name.isNotBlank() && !raw.isDirect) {
+                raw.name
+            } else {
+                val others = resolvedMembers.filter { it != currentUserId }
+                val visible = others.ifEmpty { resolvedMembers }
+                visible.mapNotNull { usersById[it]?.displayName?.takeIf(String::isNotBlank) }
+                    .joinToString("、")
+                    .ifBlank { raw.name }
+            }
+            raw.copy(name = resolvedName, memberIds = resolvedMembers)
+        }.sortedByDescending { it.lastPostAt }
     }
 
     suspend fun getAdminPolicy(): ChatAdminPolicy {
@@ -290,6 +323,45 @@ class ChatRepository(
         }
     }
 
+    suspend fun startDirectConversation(
+        targetUserId: Int,
+        existingChannels: List<ChatChannel> = emptyList(),
+    ): MutationResult<String> {
+        val existing = existingChannels.firstOrNull { ch ->
+            ch.isDirect && targetUserId in ch.memberIds
+        }
+        if (existing != null) {
+            return MutationResult.ConfirmedSuccess(existing.channelId)
+        }
+        var submitted = false
+        return try {
+            val cap = requireCap("SYNO.Chat.Channel.Anonymous")
+            val version = minOf(2, cap.maxVersion).coerceAtLeast(cap.minVersion)
+            submitted = true
+            val created = workspace.api.call(
+                workspace.resolvedProfile, workspace.session, cap, "initiate",
+                preferredVersion = version,
+                oneShot = true,
+                parameters = mapOf(
+                    "user_ids" to json.encodeToString(listOf(targetUserId.toString())),
+                    "encrypted" to "false",
+                    "channel_key_encs" to "[]",
+                ),
+            )
+            val directId = created.string("channel_id")
+                ?: created.objectValue("channel")?.string("channel_id")
+                ?: runCatching {
+                    listChannels().firstOrNull { it.isDirect && targetUserId in it.memberIds }?.channelId
+                }.getOrNull()
+                ?: return MutationResult.SubmittedButUnverified(
+                    DsmFailure(null, "Direct chat unverified", "Refresh conversations.", kind = DsmErrorKind.CHANGE_NOT_CONFIRMED),
+                )
+            MutationResult.ConfirmedSuccess(directId)
+        } catch (error: DsmFailure) {
+            error.toMutationResult(submitted)
+        }
+    }
+
     suspend fun createPrivateGroup(name: String, memberUserIds: List<String>): MutationResult<String> {
         var submitted = false
         return try {
@@ -303,6 +375,13 @@ class ChatRepository(
                 ?: return MutationResult.SubmittedButUnverified(
                     DsmFailure(null, "Group creation unverified", "Refresh conversations.", kind = DsmErrorKind.CHANGE_NOT_CONFIRMED),
                 )
+            // 与 macOS 端一致：创建后先确保创建者已加入（117 表示已在群内），再邀请成员。
+            runCatching {
+                workspace.api.call(
+                    workspace.resolvedProfile, workspace.session, cap, "join", preferredVersion = 1, oneShot = true,
+                    parameters = mapOf("channel_id" to cap.encodeParameter(channelId)),
+                )
+            }
             if (memberUserIds.isNotEmpty()) {
                 runCatching {
                     workspace.api.call(
@@ -310,7 +389,7 @@ class ChatRepository(
                         parameters = mapOf(
                             "channel_id" to cap.encodeParameter(channelId),
                             "user_ids" to json.encodeToString(memberUserIds),
-                            "channel_key_encs" to json.encodeToString(memberUserIds.map { "" }),
+                            "channel_key_encs" to "[]",
                         ),
                     )
                 }
@@ -319,6 +398,73 @@ class ChatRepository(
         } catch (error: DsmFailure) {
             error.toMutationResult(submitted)
         }
+    }
+
+    suspend fun loadAttachmentThumbnail(postId: String, size: String = "lg"): ByteArray? {
+        val cap = workspace.capability("SYNO.Chat.Post.File") ?: return null
+        val version = minOf(2, cap.maxVersion).coerceAtLeast(cap.minVersion)
+        return runCatching {
+            workspace.api.readBinary(
+                profile = workspace.resolvedProfile,
+                session = workspace.session,
+                capability = cap,
+                preferredVersion = version,
+                method = "thumbnail",
+                parameters = mapOf(
+                    "post_id" to cap.encodeParameter(postId),
+                    "type" to cap.encodeParameter(size),
+                ),
+                maximumBytes = 8L * 1024L * 1024L,
+            )
+        }.getOrNull()
+    }
+
+    suspend fun loadAttachmentBytes(postId: String, maxBytes: Long = 24L * 1024L * 1024L): ByteArray {
+        val cap = requireCap("SYNO.Chat.Post.File")
+        val version = minOf(2, cap.maxVersion).coerceAtLeast(cap.minVersion)
+        return workspace.api.readBinary(
+            profile = workspace.resolvedProfile,
+            session = workspace.session,
+            capability = cap,
+            preferredVersion = version,
+            method = "get",
+            parameters = mapOf("post_id" to cap.encodeParameter(postId)),
+            maximumBytes = maxBytes,
+        )
+    }
+
+    suspend fun downloadAttachmentToOutput(
+        postId: String,
+        output: OutputStream,
+        expectedBytes: Long? = null,
+        onProgress: (Long, Long?) -> Unit = { _, _ -> },
+    ): Long {
+        val cap = requireCap("SYNO.Chat.Post.File")
+        val version = minOf(2, cap.maxVersion).coerceAtLeast(cap.minVersion)
+        return workspace.api.downloadBinaryToOutput(
+            profile = workspace.resolvedProfile,
+            session = workspace.session,
+            capability = cap,
+            preferredVersion = version,
+            method = "get",
+            parameters = mapOf("post_id" to cap.encodeParameter(postId)),
+            output = output,
+            expectedBytes = expectedBytes,
+            onProgress = onProgress,
+        )
+    }
+
+    fun videoStreamSpec(postId: String, expectedBytes: Long? = null): DsmVideoStreamSpec? {
+        val cap = workspace.capability("SYNO.Chat.Post.File") ?: return null
+        val version = minOf(2, cap.maxVersion).coerceAtLeast(cap.minVersion)
+        return DsmVideoStreamSpec(
+            capability = cap,
+            preferredVersion = version,
+            method = "get",
+            parameters = mapOf("post_id" to cap.encodeParameter(postId)),
+            expectedTotalBytes = expectedBytes,
+            preferLocalTempFile = true,
+        )
     }
 
     /** 前台实时通道：仅触发 HTTP 回读，单帧上限 1 MiB，凭据仅放 Header。 */
@@ -361,33 +507,144 @@ class ChatRepository(
 
         fun JsonObject.toChannel(): ChatChannel? {
             val id = string("channel_id") ?: return null
+            val rawMembers = arrayValue("members").ifEmpty { arrayValue("member_ids") }
+            val memberIds = rawMembers.mapNotNull { el ->
+                (el as? JsonObject)?.let { it.int("user_id") ?: it.int("member_id") ?: it.int("id") }
+                    ?: runCatching { el.jsonPrimitive.content.toIntOrNull() }.getOrNull()
+            }
+            val lastPost = objectValue("last_post")
+            val summary = lastPost?.string("message")
+                ?: string("last_message")
+                ?: string("last_post_message")
+                ?: ""
+            val lastAt = lastPost?.long("create_at") ?: long("last_post_at") ?: long("update_at") ?: 0L
             return ChatChannel(
                 channelId = id,
                 name = string("name").orEmpty(),
                 purpose = string("purpose").orEmpty(),
                 type = string("type") ?: "channel",
                 encrypted = this["encrypted"]?.jsonPrimitive?.booleanOrNull == true,
-                unreadCount = int("unread") ?: 0,
-                lastPostAt = long("last_post_at") ?: 0L,
-                totalMemberCount = int("total_member_count") ?: 0,
+                unreadCount = int("unread") ?: int("unread_count") ?: 0,
+                lastPostAt = lastAt,
+                totalMemberCount = int("total_member_count") ?: int("member_count") ?: memberIds.size,
+                memberIds = memberIds,
+                lastMessageSummary = summary,
             )
         }
 
+        private val lenientJson = Json { ignoreUnknownKeys = true }
+
+        private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "gif", "heic", "heif", "webp", "tif", "tiff", "bmp")
+        private val VIDEO_EXTENSIONS = setOf("mov", "mp4", "m4v", "avi", "mkv", "3gp", "webm")
+        private val AUDIO_EXTENSIONS = setOf("aac", "mp3", "m4a", "wav", "aiff", "aif", "caf", "flac", "ogg")
+
+        fun resolveAttachmentKind(
+            fileName: String,
+            mediaType: String? = null,
+            extensionName: String? = null,
+        ): ChatAttachmentKind {
+            val mime = mediaType?.trim()?.lowercase().orEmpty()
+            val ext = extensionName?.trim()?.lowercase()?.takeIf(String::isNotBlank)
+                ?: fileName.substringAfterLast('.', "").lowercase()
+            return when {
+                mime.startsWith("image/") || ext in IMAGE_EXTENSIONS -> ChatAttachmentKind.IMAGE
+                mime.startsWith("video/") || ext in VIDEO_EXTENSIONS -> ChatAttachmentKind.VIDEO
+                mime.startsWith("audio/") || ext in AUDIO_EXTENSIONS -> ChatAttachmentKind.AUDIO
+                else -> ChatAttachmentKind.FILE
+            }
+        }
+
+        private fun JsonObject.parseFilePropsObject(): JsonObject? {
+            objectValue("file_props")?.let { return it }
+            val encoded = string("file_props")?.takeIf(String::isNotBlank) ?: return null
+            return runCatching { lenientJson.parseToJsonElement(encoded) as? JsonObject }.getOrNull()
+        }
+
         fun JsonObject.toPost(fallbackChannelId: String): ChatPost? {
-            val id = string("post_id") ?: return null
-            val fileProps = objectValue("file_props")
+            val id = string("post_id") ?: string("id") ?: return null
+            val deleteAt = long("delete_at") ?: 0L
+            if (deleteAt > 0L || this["deleted"]?.jsonPrimitive?.booleanOrNull == true) {
+                return null
+            }
+            val postType = string("type") ?: string("post_type") ?: "normal"
+            val fileProps = parseFilePropsObject()
+            val firstFileObj = arrayValue("files").firstOrNull() as? JsonObject
+            val attachmentObjects = arrayValue("attachments").mapNotNull { it as? JsonObject }
+            val fileLikeAttachment = attachmentObjects.firstOrNull { att ->
+                att.string("file_name") != null ||
+                    att.string("filename") != null ||
+                    att.string("file_id") != null ||
+                    att.long("size") != null
+            }
+            val sourceFileObj = fileProps
+                ?: firstFileObj
+                ?: fileLikeAttachment
+                ?: if (postType.lowercase() in setOf("file", "image", "video")) this else null
+            val fileName = sourceFileObj?.let { obj ->
+                obj.string("name")?.takeIf(String::isNotBlank)
+                    ?: obj.string("file_name")?.takeIf(String::isNotBlank)
+                    ?: obj.string("filename")?.takeIf(String::isNotBlank)
+            } ?: string("file_name")?.takeIf(String::isNotBlank)
+                ?: string("filename")?.takeIf(String::isNotBlank)
+            val fileMediaType = sourceFileObj?.let { obj ->
+                obj.string("content_type")?.takeIf(String::isNotBlank)
+                    ?: obj.string("mime_type")?.takeIf(String::isNotBlank)
+                    ?: obj.string("media_type")?.takeIf(String::isNotBlank)
+            }
+            val fileExtension = sourceFileObj?.let { obj ->
+                obj.string("extension")?.takeIf(String::isNotBlank)
+                    ?: obj.string("type")?.takeIf { it.isNotBlank() && it.length <= 8 && !it.equals("file", true) }
+            }
+            val fileSizeBytes = sourceFileObj?.let { obj ->
+                obj.long("size") ?: obj.long("file_size") ?: obj.long("bytes")
+            }
+            val hasThumbnail = sourceFileObj?.let { obj ->
+                obj["has_thumbnail"]?.jsonPrimitive?.booleanOrNull
+                    ?: obj["thumbnail_available"]?.jsonPrimitive?.booleanOrNull
+            } == true
+            val attachmentKind = fileName?.let { resolveAttachmentKind(it, fileMediaType, fileExtension) }
+
+            val rawMessage = (string("message") ?: string("text") ?: string("content")).orEmpty()
+            val attachmentFallback = if (rawMessage.isBlank() && fileName.isNullOrBlank()) {
+                attachmentObjects.mapNotNull { att ->
+                    listOfNotNull(
+                        att.string("title")?.takeIf(String::isNotBlank),
+                        att.string("text")?.takeIf(String::isNotBlank),
+                        att.string("fallback")?.takeIf(String::isNotBlank),
+                    ).distinct().joinToString("\n").takeIf(String::isNotBlank)
+                }.joinToString("\n")
+            } else {
+                ""
+            }
+            val resolvedMessage = rawMessage.ifBlank { attachmentFallback }
+            val isEncrypted = this["encrypted"]?.jsonPrimitive?.booleanOrNull == true ||
+                this["is_encrypted"]?.jsonPrimitive?.booleanOrNull == true
+            val hasPoll = objectValue("poll") != null || objectValue("vote") != null
+            val hasVisibleText = resolvedMessage.isNotBlank()
+            val hasAttachment = !fileName.isNullOrBlank()
+
+            // 与 macOS 端对齐：过滤服务端返回且无正文、无附件、无投票且未加密的辅助记录，避免生成空白占位气泡。
+            if (!hasVisibleText && !hasAttachment && !hasPoll && !isEncrypted) {
+                return null
+            }
+
             return ChatPost(
                 postId = id,
                 channelId = string("channel_id") ?: fallbackChannelId,
                 creatorId = int("creator_id") ?: 0,
-                message = string("message").orEmpty(),
-                type = string("type") ?: "normal",
+                message = resolvedMessage,
+                type = postType,
                 createAt = long("create_at") ?: 0L,
                 editAt = long("edit_at"),
                 isSticky = this["is_sticky"]?.jsonPrimitive?.booleanOrNull == true,
                 commentCount = int("comment_count") ?: 0,
                 threadId = string("thread_id")?.takeIf { it != "0" && it.isNotBlank() },
-                fileName = fileProps?.string("name"),
+                fileName = fileName,
+                fileMediaType = fileMediaType,
+                fileSizeBytes = fileSizeBytes,
+                hasThumbnail = hasThumbnail,
+                attachmentKind = attachmentKind,
+                encrypted = isEncrypted,
             )
         }
     }
