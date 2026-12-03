@@ -29,8 +29,6 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,6 +55,8 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.qwertyuiop1995.dsmnativeclient.R
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashCard
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDestructiveConfirmDialog
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownItem
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownMenu
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashPillBadge
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashStateContainer
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.ToastFeedbackBridge
@@ -282,39 +282,29 @@ fun VmmScreen(
                                         IconButton(enabled = busyVmId == null, onClick = { menuExpanded = true }) {
                                             Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.action_more))
                                         }
-                                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                        LanStashDropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                                             if (vm.isRunning) {
-                                                DropdownMenuItem(
-                                                    text = { Text(stringResource(R.string.action_restart)) },
-                                                    leadingIcon = { Icon(Icons.Outlined.RestartAlt, contentDescription = null) },
+                                                LanStashDropdownItem(
+                                                    text = stringResource(R.string.action_restart),
+                                                    icon = Icons.Outlined.RestartAlt,
                                                     onClick = {
                                                         menuExpanded = false
                                                         runVmPower("reboot")
                                                     },
                                                 )
-                                                DropdownMenuItem(
-                                                    text = { Text(stringResource(R.string.nas_shutdown)) },
-                                                    leadingIcon = { Icon(Icons.Outlined.PowerSettingsNew, contentDescription = null) },
+                                                LanStashDropdownItem(
+                                                    text = stringResource(R.string.nas_shutdown),
+                                                    icon = Icons.Outlined.PowerSettingsNew,
                                                     onClick = {
                                                         menuExpanded = false
                                                         runVmPower("shutdown")
                                                     },
                                                 )
                                             }
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        stringResource(R.string.action_delete),
-                                                        color = MaterialTheme.colorScheme.error,
-                                                    )
-                                                },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        Icons.Outlined.DeleteOutline,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.error,
-                                                    )
-                                                },
+                                            LanStashDropdownItem(
+                                                text = stringResource(R.string.action_delete),
+                                                icon = Icons.Outlined.DeleteOutline,
+                                                destructive = true,
                                                 onClick = {
                                                     menuExpanded = false
                                                     deleteGuest = vm

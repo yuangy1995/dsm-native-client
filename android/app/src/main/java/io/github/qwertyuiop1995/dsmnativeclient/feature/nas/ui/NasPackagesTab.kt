@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
@@ -39,15 +41,11 @@ import androidx.compose.material.icons.outlined.SystemUpdateAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -74,6 +72,9 @@ import androidx.compose.ui.unit.dp
 import io.github.qwertyuiop1995.dsmnativeclient.R
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashCard
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDestructiveConfirmDialog
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownItem
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownMenu
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashModalDialog
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashPillBadge
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSearchBar
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashStateContainer
@@ -105,7 +106,6 @@ private val PkgHealthyText = Color(0xFF1F7A44)
 private val PkgUpdateBg = Color(0xFF0A84FF).copy(alpha = 0.16f)
 private val PkgUpdateText = Color(0xFF0A66C2)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NasPackagesTab(
     ownerKey: String,
@@ -294,28 +294,12 @@ internal fun NasPackagesTab(
                         )
                     }
                 }
-                DropdownMenu(expanded = showSubTabMenu, onDismissRequest = { showSubTabMenu = false }) {
+                LanStashDropdownMenu(expanded = showSubTabMenu, onDismissRequest = { showSubTabMenu = false }) {
                     PackageSubTab.entries.forEach { tab ->
-                        DropdownMenuItem(
-                            text = { Text(subTabLabel(tab)) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = subTabIcon(tab),
-                                    contentDescription = null,
-                                    tint = if (subTab == tab) LanStashTheme.palette.accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            },
-                            trailingIcon = if (subTab == tab) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Check,
-                                        contentDescription = null,
-                                        tint = LanStashTheme.palette.accent,
-                                    )
-                                }
-                            } else {
-                                null
-                            },
+                        LanStashDropdownItem(
+                            text = subTabLabel(tab),
+                            icon = subTabIcon(tab),
+                            selected = subTab == tab,
                             onClick = {
                                 subTab = tab
                                 showSubTabMenu = false
@@ -742,45 +726,34 @@ internal fun NasPackagesTab(
                 installTypeInt = it.upgradeTypeInt,
             )
         }
-        ModalBottomSheet(
-            onDismissRequest = { selectedInstalled = null },
-            containerColor = LanStashTheme.palette.surface,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        LanStashModalDialog(
+            onDismiss = { selectedInstalled = null },
+            title = pkg.name,
+            subtitle = stringResource(R.string.pkg_detail_version, pkg.version),
+            headerLeading = {
+                PackageLogoAvatar(
+                    packageId = pkg.id,
+                    version = pkg.version,
+                    name = pkg.name,
+                    repository = repository,
+                    iconCache = iconCache,
+                    semaphore = iconSemaphore,
+                    size = 44.dp,
+                )
+            },
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    PackageLogoAvatar(
-                        packageId = pkg.id,
-                        version = pkg.version,
-                        name = pkg.name,
-                        repository = repository,
-                        iconCache = iconCache,
-                        semaphore = iconSemaphore,
-                        size = 56.dp,
+                catalogMatch?.publisher?.takeIf(String::isNotBlank)?.let { pub ->
+                    Text(
+                        text = stringResource(R.string.pkg_detail_publisher, pub),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(text = pkg.name, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = stringResource(R.string.pkg_detail_version, pkg.version),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        catalogMatch?.publisher?.takeIf(String::isNotBlank)?.let { pub ->
-                            Text(
-                                text = stringResource(R.string.pkg_detail_publisher, pub),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
                 }
                 if (pkg.description.isNotBlank()) {
                     HorizontalDivider(color = LanStashTheme.palette.separator.copy(alpha = 0.6f))
@@ -856,50 +829,39 @@ internal fun NasPackagesTab(
     // 套件商店详情弹窗
     selectedCatalog?.let { entry ->
         val installedMatch = installedById[entry.id]
-        ModalBottomSheet(
-            onDismissRequest = { selectedCatalog = null },
-            containerColor = LanStashTheme.palette.surface,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        val verText = if (entry.isUpdateAvailable && !entry.installedVersion.isNullOrBlank()) {
+            "${entry.installedVersion} → ${entry.version}"
+        } else {
+            entry.version
+        }
+        LanStashModalDialog(
+            onDismiss = { selectedCatalog = null },
+            title = entry.name,
+            subtitle = stringResource(R.string.pkg_detail_version, verText),
+            headerLeading = {
+                PackageLogoAvatar(
+                    packageId = entry.id,
+                    version = entry.installedVersion ?: entry.version,
+                    name = entry.name,
+                    repository = repository,
+                    iconCache = iconCache,
+                    semaphore = iconSemaphore,
+                    size = 44.dp,
+                )
+            },
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    PackageLogoAvatar(
-                        packageId = entry.id,
-                        version = entry.installedVersion ?: entry.version,
-                        name = entry.name,
-                        repository = repository,
-                        iconCache = iconCache,
-                        semaphore = iconSemaphore,
-                        size = 56.dp,
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LanStashPillBadge(
+                        label = stringResource(if (entry.isOfficial) R.string.pkg_source_official else R.string.pkg_source_third_party),
                     )
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(text = entry.name, style = MaterialTheme.typography.titleMedium)
-                        val verText = if (entry.isUpdateAvailable && !entry.installedVersion.isNullOrBlank()) {
-                            "${entry.installedVersion} → ${entry.version}"
-                        } else {
-                            entry.version
-                        }
-                        Text(
-                            text = stringResource(R.string.pkg_detail_version, verText),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            LanStashPillBadge(
-                                label = stringResource(if (entry.isOfficial) R.string.pkg_source_official else R.string.pkg_source_third_party),
-                            )
-                            entry.sizeBytes?.takeIf { it > 0 }?.let { sz ->
-                                LanStashPillBadge(label = formatByteSize(sz))
-                            }
-                        }
+                    entry.sizeBytes?.takeIf { it > 0 }?.let { sz ->
+                        LanStashPillBadge(label = formatByteSize(sz))
                     }
                 }
                 if (entry.publisher.isNotBlank()) {

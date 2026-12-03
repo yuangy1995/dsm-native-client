@@ -151,6 +151,8 @@
     <string name="auth_field_password">密码</string>
     <string name="auth_toggle_password">显示或隐藏密码</string>
     <string name="auth_field_otp">双重验证码</string>
+    <string name="auth_section_server">服务器信息</string>
+    <string name="auth_section_account">账号凭据</string>
     <string name="auth_remember_password">记住密码</string>
     <string name="auth_auto_login">自动登录</string>
     <string name="auth_connect">连接</string>
@@ -491,7 +493,6 @@
     <string name="settings_downloads_desc">下载任务、BT 搜索与 RSS 订阅</string>
     <string name="settings_nav_section_title">导航栏</string>
     <string name="settings_nav_customize_title">自定义底部菜单</string>
-    <string name="settings_nav_customize_hint">默认仅显示文件与设置，可按当前 NAS 权限自由添加（最多 4 项）并排序，设置固定在末尾。</string>
     <string name="settings_nav_reset">恢复默认</string>
     <string name="settings_nav_active_header">底部菜单（%1$d / %2$d）</string>
     <string name="settings_nav_available_header">可选模块（当前收纳在“更多”中）</string>
@@ -658,8 +659,6 @@
 
     <string name="auth_connecting_short">正在连接…</string>
     <string name="auth_connecting_badge">连接中</string>
-    <string name="shell_module_switcher_title">全部功能</string>
-    <string name="shell_module_switcher_subtitle">当前账号可用 %1$d 项功能</string>
     <string name="shell_customize_bar_short">自定义底栏</string>
     <string name="shell_connected_count_badge">已连 %1$d 台</string>
     <string name="shell_multi_nas_short_badge">%1$d 台</string>
@@ -680,7 +679,6 @@
     <string name="transfer_warn_relay_cross_nas">源设备或目标设备当前通过中转线路连接，跨设备复制速度可能较慢，是否继续？</string>
     <string name="transfer_warn_continue">继续传输</string>
 
-    <string name="settings_manage_devices">添加设备</string>
     <string name="settings_group_display">显示与导航</string>
     <string name="settings_group_transfer_storage">网络与存储</string>
     <string name="settings_group_app">应用与更新</string>
@@ -754,4 +752,26 @@
     <string name="perm_network_desc">用于连接您的 NAS、浏览和传输文件，并在 Wi-Fi 与移动网络切换时自动切换最优连接及提醒流量消耗。</string>
     <string name="perm_background_transfer_title">后台传输运行</string>
     <string name="perm_background_transfer_desc">用于在切到后台或锁屏时保持文件上传、下载与跨设备复制继续进行，并在状态栏展示进度。</string>
+
+    <string name="files_select_all">全选</string>
+    <string name="files_deselect_all">全不选</string>
+    <string name="files_action_copy_short">复制</string>
+    <string name="files_action_move_short">移动</string>
+    <string name="files_action_compress_short">压缩</string>
+    <string name="files_folder_label">文件夹</string>
+    <string name="nav_more_tab">更多</string>
+    <string name="settings_nav_customize_hint_dynamic">最多可固定 %1$d 项常用页面到底部栏，其余模块自动收纳在“更多”中，设置固定在末尾。</string>
+    <string name="settings_nav_auto_more">自动收纳</string>
+    <string name="update_current_version_pill">v%1$s 正式版</string>
+    <string name="update_checking_subtitle">将自动检查并匹配最新可用正式版本。</string>
+    <string name="update_release_notes_title">更新内容</string>
+    <string name="photos_grid_size_cd">调整缩略图大小</string>
+    <string name="photos_grid_2">大图（2 列）</string>
+    <string name="photos_grid_3">适中（3 列）</string>
+    <string name="photos_grid_4">紧凑（4 列）</string>
+    <string name="photos_grid_5">极密（5 列）</string>
+    <string name="photos_add_to_album">加入相册</string>
+    <string name="photos_batch_delete_confirm">确定删除已选中的 %1$d 张照片/视频吗？</string>
+    <string name="photos_batch_saved_toast">已保存 %1$d 项到本机</string>
+    <string name="photos_no_albums_to_add">暂无可加入的普通相册，请先新建一个相册。</string>
 </resources>

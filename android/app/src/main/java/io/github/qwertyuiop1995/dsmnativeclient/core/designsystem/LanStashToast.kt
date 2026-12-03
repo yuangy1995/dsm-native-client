@@ -194,9 +194,9 @@ fun LanStashToastPill(
             .clip(RoundedCornerShape(24.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(24.dp),
-        color = palette.surface.copy(alpha = 0.96f),
-        shadowElevation = 10.dp,
-        tonalElevation = 4.dp,
+        color = palette.surface.copy(alpha = 0.98f),
+        shadowElevation = 12.dp,
+        tonalElevation = 0.dp,
         border = BorderStroke(
             width = 1.dp,
             color = if (style == LanStashToastStyle.ERROR) {

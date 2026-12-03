@@ -39,21 +39,16 @@ import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,6 +71,9 @@ import androidx.compose.ui.unit.dp
 import io.github.qwertyuiop1995.dsmnativeclient.R
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashCard
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDestructiveConfirmDialog
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownItem
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownMenu
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashModalDialog
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashPillBadge
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSearchBar
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSectionHeader
@@ -107,7 +105,6 @@ private val ErrorRedText = Color(0xFFC5221F)
 private val InfoBlueBg = Color(0xFF0A84FF).copy(alpha = 0.15f)
 private val InfoBlueText = Color(0xFF0A66C2)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NasAdminScreen(
     workspace: ConnectedWorkspace,
@@ -1247,24 +1244,14 @@ fun NasAdminScreen(
                                             )
                                         }
                                     }
-                                    DropdownMenu(
+                                    LanStashDropdownMenu(
                                         expanded = showLogTimeMenu,
                                         onDismissRequest = { showLogTimeMenu = false },
                                     ) {
                                         NasLogTimeRange.entries.forEach { range ->
-                                            DropdownMenuItem(
-                                                text = { Text(logTimeRangeLabel(range)) },
-                                                trailingIcon = if (logTimeRange == range) {
-                                                    {
-                                                        Icon(
-                                                            imageVector = Icons.Outlined.Check,
-                                                            contentDescription = null,
-                                                            tint = LanStashTheme.palette.accent,
-                                                        )
-                                                    }
-                                                } else {
-                                                    null
-                                                },
+                                            LanStashDropdownItem(
+                                                text = logTimeRangeLabel(range),
+                                                selected = logTimeRange == range,
                                                 onClick = {
                                                     logTimeRange = range
                                                     showLogTimeMenu = false
@@ -1461,46 +1448,33 @@ fun NasAdminScreen(
         )
     }
 
-    // 硬盘详情与健康检测底部面板
+    // 硬盘详情与健康检测弹窗
     selectedDiskDetail?.let { disk ->
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val isHealthy = disk.smartStatus.equals("normal", ignoreCase = true) ||
             disk.status.equals("normal", ignoreCase = true)
-        ModalBottomSheet(
-            onDismissRequest = { selectedDiskDetail = null },
-            sheetState = sheetState,
-            containerColor = LanStashTheme.palette.surface,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        LanStashModalDialog(
+            onDismiss = { selectedDiskDetail = null },
+            title = localizeDriveName(disk.name),
+            headerAction = {
+                LanStashPillBadge(
+                    label = localizeStorageStatus(disk.smartStatus.ifBlank { disk.status }),
+                    color = if (isHealthy) HealthyGreenBg else WarningAmberBg,
+                    textColor = if (isHealthy) HealthyGreenText else WarningAmberText,
+                )
+            },
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = localizeDriveName(disk.name),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        LanStashPillBadge(
-                            label = stringResource(if (disk.isSsd) R.string.nas_disk_type_ssd else R.string.nas_disk_type_hdd),
-                        )
-                    }
                     LanStashPillBadge(
-                        label = localizeStorageStatus(disk.smartStatus.ifBlank { disk.status }),
-                        color = if (isHealthy) HealthyGreenBg else WarningAmberBg,
-                        textColor = if (isHealthy) HealthyGreenText else WarningAmberText,
+                        label = stringResource(if (disk.isSsd) R.string.nas_disk_type_ssd else R.string.nas_disk_type_hdd),
                     )
                 }
 

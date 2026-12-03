@@ -32,14 +32,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,6 +56,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.qwertyuiop1995.dsmnativeclient.R
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashCard
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDialogTextField
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownItem
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownMenu
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashProgressCard
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSearchBar
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashStateContainer
@@ -314,29 +314,19 @@ fun DownloadsScreen(
                                         IconButton(onClick = { menuExpanded = true }) {
                                             Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.action_more))
                                         }
-                                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(R.string.downloads_edit_destination)) },
-                                                leadingIcon = { Icon(Icons.Outlined.Folder, contentDescription = null) },
+                                        LanStashDropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                            LanStashDropdownItem(
+                                                text = stringResource(R.string.downloads_edit_destination),
+                                                icon = Icons.Outlined.Folder,
                                                 onClick = {
                                                     menuExpanded = false
                                                     editDestTask = task
                                                 },
                                             )
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        stringResource(R.string.action_delete),
-                                                        color = MaterialTheme.colorScheme.error,
-                                                    )
-                                                },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        Icons.Outlined.DeleteOutline,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.error,
-                                                    )
-                                                },
+                                            LanStashDropdownItem(
+                                                text = stringResource(R.string.action_delete),
+                                                icon = Icons.Outlined.DeleteOutline,
+                                                destructive = true,
                                                 onClick = {
                                                     menuExpanded = false
                                                     deleteTask = task
@@ -420,11 +410,11 @@ fun DownloadsScreen(
             title = { Text(stringResource(R.string.downloads_add_link)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
+                    LanStashDialogTextField(
                         value = urlText,
                         onValueChange = { urlText = it },
-                        label = { Text(stringResource(R.string.downloads_link_label)) },
-                        shape = RoundedCornerShape(10.dp),
+                        label = stringResource(R.string.downloads_link_label),
+                        singleLine = false,
                     )
                     LanStashCard(
                         modifier = Modifier.fillMaxWidth(),
