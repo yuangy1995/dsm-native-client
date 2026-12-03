@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -66,22 +67,28 @@ enum class PageLoadState {
 fun LanStashCard(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
+    contentPadding: PaddingValues = PaddingValues(14.dp),
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = LanStashTheme.palette
-    val background = if (selected) palette.selection else palette.card
-    val borderColor = if (selected) palette.selectionBorder else palette.separator.copy(alpha = 0.65f)
+    val background = if (selected) {
+        if (palette.isDark) palette.selection else palette.glassTint.copy(alpha = 0.72f)
+    } else {
+        palette.card
+    }
+    val borderColor = if (selected) palette.accent else palette.separator.copy(alpha = 0.65f)
+    val borderWidth = if (selected) 1.5.dp else 1.dp
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         color = background,
-        border = BorderStroke(1.dp, borderColor),
+        border = BorderStroke(borderWidth, borderColor),
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(contentPadding),
             content = content,
         )
     }
@@ -339,6 +346,7 @@ fun LanStashProgressCard(
     subtitle: String,
     progress: Float?,
     modifier: Modifier = Modifier,
+    progressColor: Color = LanStashTheme.palette.accent,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     LanStashCard(modifier = modifier.fillMaxWidth()) {
@@ -370,8 +378,10 @@ fun LanStashProgressCard(
                     .fillMaxWidth()
                     .height(6.dp)
                     .clip(RoundedCornerShape(3.dp)),
-                color = LanStashTheme.palette.accent,
+                color = progressColor,
                 trackColor = LanStashTheme.palette.separator,
+                gapSize = 0.dp,
+                drawStopIndicator = {},
             )
         } else {
             LinearProgressIndicator(
@@ -379,7 +389,7 @@ fun LanStashProgressCard(
                     .fillMaxWidth()
                     .height(6.dp)
                     .clip(RoundedCornerShape(3.dp)),
-                color = LanStashTheme.palette.accent,
+                color = progressColor,
                 trackColor = LanStashTheme.palette.separator,
             )
         }

@@ -1,15 +1,28 @@
 package io.github.qwertyuiop1995.dsmnativeclient.feature.photos.ui
 
+import android.app.Activity
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,32 +33,48 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.RotateRight
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.MotionPhotosOn
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Photo
 import androidx.compose.material.icons.outlined.PhotoAlbum
-import androidx.compose.material.icons.outlined.PlayCircleOutline
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.RotateRight
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,35 +84,56 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import io.github.qwertyuiop1995.dsmnativeclient.R
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashCard
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDestructiveConfirmDialog
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashPillBadge
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSearchBar
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashStateContainer
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashStatusBanner
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.PageLoadState
+import io.github.qwertyuiop1995.dsmnativeclient.core.media.DsmVideoPlayerView
+import io.github.qwertyuiop1995.dsmnativeclient.core.media.DsmVideoStreamSpec
+import io.github.qwertyuiop1995.dsmnativeclient.core.media.formatDurationMs
 import io.github.qwertyuiop1995.dsmnativeclient.core.model.MutationResult
 import io.github.qwertyuiop1995.dsmnativeclient.core.model.WorkspaceSection
 import io.github.qwertyuiop1995.dsmnativeclient.core.session.ConnectedWorkspace
@@ -91,28 +141,46 @@ import io.github.qwertyuiop1995.dsmnativeclient.core.tasks.WorkspaceTask
 import io.github.qwertyuiop1995.dsmnativeclient.core.tasks.WorkspaceTaskCenter
 import io.github.qwertyuiop1995.dsmnativeclient.core.tasks.WorkspaceTaskKind
 import io.github.qwertyuiop1995.dsmnativeclient.core.tasks.WorkspaceTaskStatus
+import io.github.qwertyuiop1995.dsmnativeclient.core.ui.LocalTabActive
+import io.github.qwertyuiop1995.dsmnativeclient.core.ui.TabRefreshPolicy
+import io.github.qwertyuiop1995.dsmnativeclient.core.ui.resolveDisplayFilename
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmFailure
+import io.github.qwertyuiop1995.dsmnativeclient.feature.files.ui.formatByteSize
 import io.github.qwertyuiop1995.dsmnativeclient.feature.photos.data.SynologyPhotosRepository
 import io.github.qwertyuiop1995.dsmnativeclient.feature.photos.model.*
+import io.github.qwertyuiop1995.dsmnativeclient.feature.settings.AppSettingsStore
 import io.github.qwertyuiop1995.dsmnativeclient.localization.localize
 import io.github.qwertyuiop1995.dsmnativeclient.ui.theme.LanStashTheme
+import java.text.DateFormat
+import java.util.Date
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private const val PHOTOS_PAGE_SIZE = 100
 
 @Composable
 fun PhotosScreen(
     workspace: ConnectedWorkspace,
     taskCenter: WorkspaceTaskCenter,
     modifier: Modifier = Modifier,
+    settingsStore: AppSettingsStore? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repository = remember(workspace.owner) { SynologyPhotosRepository(workspace) }
+    val thumbCache = remember(workspace.owner) { LruCache<String, Bitmap>(200) }
+    val appSettings = settingsStore?.state?.collectAsState()?.value
+
+    DisposableEffect(workspace.owner) {
+        onDispose { thumbCache.evictAll() }
+    }
 
     if (!workspace.isModuleAllowed(WorkspaceSection.PHOTOS)) {
         LanStashStateContainer(
             state = PageLoadState.EMPTY,
+            emptyIcon = Icons.Outlined.Photo,
             emptyTitle = stringResource(R.string.module_unavailable_title),
             emptyDescription = stringResource(R.string.module_unavailable_photos),
             modifier = modifier,
@@ -120,31 +188,49 @@ fun PhotosScreen(
         return
     }
 
+    val ownerKey = workspace.owner.toString()
     var capabilitySummary by remember(workspace.owner) { mutableStateOf<PhotosCapabilitySummary?>(null) }
-    var activeSpace by remember(workspace.owner) { mutableStateOf(PhotoSpace.PERSONAL) }
-    var activeTab by remember(workspace.owner) { mutableStateOf(PhotosTab.TIMELINE) }
-    var searchQuery by remember(workspace.owner) { mutableStateOf("") }
-    var gridColumns by remember { mutableIntStateOf(3) }
+    var activeSpace by rememberSaveable(ownerKey) { mutableStateOf(PhotoSpace.PERSONAL) }
+    var activeTab by rememberSaveable(ownerKey) { mutableStateOf(PhotosTab.TIMELINE) }
+    var showSearchBar by rememberSaveable(ownerKey) { mutableStateOf(false) }
+    var searchQuery by rememberSaveable(ownerKey) { mutableStateOf("") }
+    var localGridColumns by rememberSaveable(ownerKey) { mutableIntStateOf(3) }
+    val gridColumns = appSettings?.photosGridColumns ?: localGridColumns
 
     var items by remember(workspace.owner) { mutableStateOf<List<PhotoItem>>(emptyList()) }
+    var hasMoreItems by remember(workspace.owner) { mutableStateOf(false) }
+    var loadingMore by remember(workspace.owner) { mutableStateOf(false) }
     var folders by remember(workspace.owner) { mutableStateOf<List<PhotoFolder>>(emptyList()) }
     var albums by remember(workspace.owner) { mutableStateOf<List<PhotoAlbum>>(emptyList()) }
     var people by remember(workspace.owner) { mutableStateOf<List<PhotoPerson>>(emptyList()) }
     var requests by remember(workspace.owner) { mutableStateOf<List<PhotoRequestItem>>(emptyList()) }
-    var selectedFolderId by remember(workspace.owner) { mutableStateOf<Int?>(null) }
-    var selectedAlbumId by remember(workspace.owner) { mutableStateOf<Int?>(null) }
+    var selectedFolder by remember(workspace.owner) { mutableStateOf<PhotoFolder?>(null) }
+    var selectedAlbum by remember(workspace.owner) { mutableStateOf<PhotoAlbum?>(null) }
+    var selectedPerson by remember(workspace.owner) { mutableStateOf<PhotoPerson?>(null) }
 
     var loading by remember(workspace.owner) { mutableStateOf(true) }
     var errorFailure by remember(workspace.owner) { mutableStateOf<DsmFailure?>(null) }
-    var previewPhoto by remember { mutableStateOf<PhotoItem?>(null) }
+    var previewIndex by remember { mutableStateOf<Int?>(null) }
     var deleteCandidate by remember { mutableStateOf<PhotoItem?>(null) }
     var showCreateAlbumDialog by remember { mutableStateOf(false) }
     var pendingSavePhoto by remember { mutableStateOf<PhotoItem?>(null) }
 
-    fun loadCurrent() {
+    fun clearScopeFilters() {
+        selectedFolder = null
+        selectedAlbum = null
+        selectedPerson = null
+    }
+
+    val isTabActive = LocalTabActive.current
+    var lastLoadedAtMillis by remember(workspace.owner) { mutableStateOf(0L) }
+    var wasTabActive by remember(workspace.owner) { mutableStateOf(true) }
+
+    fun loadCurrent(silent: Boolean = false) {
         scope.launch {
-            loading = true
-            errorFailure = null
+            if (!silent) {
+                loading = true
+                errorFailure = null
+            }
             try {
                 if (capabilitySummary == null) {
                     val summary = repository.probeAvailability()
@@ -154,26 +240,95 @@ fun PhotosScreen(
                     }
                 }
                 when (activeTab) {
-                    PhotosTab.TIMELINE -> items = repository.listItems(
-                        space = activeSpace,
-                        folderId = selectedFolderId,
-                        albumId = selectedAlbumId,
-                        keyword = searchQuery.takeIf { it.isNotBlank() },
-                    )
+                    PhotosTab.TIMELINE -> {
+                        val page = repository.listItems(
+                            space = activeSpace,
+                            offset = 0,
+                            limit = PHOTOS_PAGE_SIZE,
+                            folderId = selectedFolder?.id,
+                            albumId = selectedAlbum?.id,
+                            personId = selectedPerson?.id,
+                            keyword = searchQuery.takeIf { it.isNotBlank() },
+                        )
+                        items = page
+                        hasMoreItems = page.size >= PHOTOS_PAGE_SIZE
+                    }
                     PhotosTab.FOLDERS -> folders = repository.listFolders(activeSpace)
                     PhotosTab.ALBUMS -> albums = repository.listAlbums()
                     PhotosTab.PEOPLE -> people = repository.listPeople(activeSpace)
                     PhotosTab.SHARING -> requests = runCatching { repository.listPhotoRequests() }.getOrDefault(emptyList())
                 }
             } catch (error: DsmFailure) {
-                errorFailure = error
+                if (!silent) errorFailure = error
             } finally {
                 loading = false
+                lastLoadedAtMillis = System.currentTimeMillis()
             }
         }
     }
 
-    LaunchedEffect(workspace.owner, activeSpace, activeTab, selectedFolderId, selectedAlbumId) {
+    LaunchedEffect(isTabActive) {
+        if (isTabActive && !wasTabActive && TabRefreshPolicy.shouldSilentRefresh(lastLoadedAtMillis)) {
+            loadCurrent(silent = true)
+        }
+        wasTabActive = isTabActive
+    }
+
+    val hasInnerBackTarget = selectedFolder != null ||
+        selectedAlbum != null ||
+        selectedPerson != null ||
+        showSearchBar ||
+        searchQuery.isNotBlank() ||
+        activeTab != PhotosTab.TIMELINE
+    BackHandler(enabled = isTabActive && hasInnerBackTarget) {
+        when {
+            showSearchBar || searchQuery.isNotBlank() -> {
+                val hadQuery = searchQuery.isNotBlank()
+                showSearchBar = false
+                searchQuery = ""
+                if (hadQuery) loadCurrent()
+            }
+            selectedFolder != null -> {
+                selectedFolder = null
+                activeTab = PhotosTab.FOLDERS
+            }
+            selectedAlbum != null -> {
+                selectedAlbum = null
+                activeTab = PhotosTab.ALBUMS
+            }
+            selectedPerson != null -> {
+                selectedPerson = null
+                activeTab = PhotosTab.PEOPLE
+            }
+            activeTab != PhotosTab.TIMELINE -> activeTab = PhotosTab.TIMELINE
+        }
+    }
+
+    fun loadNextPage() {
+        if (loadingMore || !hasMoreItems || activeTab != PhotosTab.TIMELINE) return
+        scope.launch {
+            loadingMore = true
+            runCatching {
+                repository.listItems(
+                    space = activeSpace,
+                    offset = items.size,
+                    limit = PHOTOS_PAGE_SIZE,
+                    folderId = selectedFolder?.id,
+                    albumId = selectedAlbum?.id,
+                    personId = selectedPerson?.id,
+                    keyword = searchQuery.takeIf { it.isNotBlank() },
+                )
+            }.onSuccess { next ->
+                val seen = items.mapTo(HashSet()) { "${it.space.name}:${it.unitId}" }
+                val fresh = next.filter { seen.add("${it.space.name}:${it.unitId}") }
+                items = items + fresh
+                hasMoreItems = next.size >= PHOTOS_PAGE_SIZE
+            }
+            loadingMore = false
+        }
+    }
+
+    LaunchedEffect(workspace.owner, activeSpace, activeTab, selectedFolder?.id, selectedAlbum?.id, selectedPerson?.id) {
         loadCurrent()
     }
 
@@ -182,7 +337,7 @@ fun PhotosScreen(
         uris.forEach { uri ->
             scope.launch {
                 val resolver = context.contentResolver
-                val name = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "photo.jpg" } ?: "photo.jpg"
+                val name = resolveDisplayFilename(context, uri, fallback = "photo.jpg")
                 val length = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length }?.takeIf { it > 0 } ?: 0L
                 val taskId = taskCenter.register(
                     WorkspaceTask(
@@ -199,7 +354,7 @@ fun PhotosScreen(
                     filename = name,
                     contentType = resolver.getType(uri),
                     contentLength = length,
-                    targetFolderId = selectedFolderId,
+                    targetFolderId = selectedFolder?.id,
                     openInputStream = { requireNotNull(resolver.openInputStream(uri)) },
                     onProgress = { done, total -> taskCenter.updateProgress(taskId, done, total) },
                 )
@@ -241,85 +396,291 @@ fun PhotosScreen(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        // 仅在同时具备个人与共享照片来源时展示简洁切换器，不常驻重复空间标签。
         val canSwitchSpace = capabilitySummary?.let { it.personalAvailable && it.sharedAvailable } == true
-        if (canSwitchSpace) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilterChip(
-                    selected = activeSpace == PhotoSpace.PERSONAL,
-                    onClick = { activeSpace = PhotoSpace.PERSONAL; selectedFolderId = null; selectedAlbumId = null },
-                    label = { Text(stringResource(R.string.photos_my_photos)) },
-                )
-                FilterChip(
-                    selected = activeSpace == PhotoSpace.SHARED,
-                    onClick = { activeSpace = PhotoSpace.SHARED; selectedFolderId = null; selectedAlbumId = null },
-                    label = { Text(stringResource(R.string.photos_shared_photos)) },
-                )
-            }
-        }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            PhotosTab.entries.forEach { tab ->
-                FilterChip(
-                    selected = activeTab == tab,
-                    onClick = {
-                        activeTab = tab
-                        if (tab == PhotosTab.TIMELINE) {
-                            selectedFolderId = null
-                            selectedAlbumId = null
+        // 苹果相册风格简洁一级底线导航栏，把更多垂直空间留给照片内容。
+        Surface(color = LanStashTheme.palette.surface) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    items(PhotosTab.entries) { tab ->
+                        val isSelected = activeTab == tab
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    activeTab = tab
+                                    if (tab == PhotosTab.TIMELINE) clearScopeFilters()
+                                }
+                                .padding(horizontal = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = photosTabLabel(tab),
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                ),
+                                color = if (isSelected) {
+                                    LanStashTheme.palette.accent
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                modifier = Modifier.padding(top = 10.dp, bottom = 8.dp),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(22.dp)
+                                    .height(2.5.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(
+                                        if (isSelected) LanStashTheme.palette.accent else Color.Transparent,
+                                    ),
+                            )
                         }
-                    },
-                    label = { Text(photosTabLabel(tab)) },
-                )
-            }
-            OutlinedButton(
-                onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
-                shape = RoundedCornerShape(10.dp),
-            ) {
-                Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.size(4.dp))
-                Text(stringResource(R.string.files_upload))
-            }
-            if (activeTab == PhotosTab.ALBUMS) {
-                OutlinedButton(onClick = { showCreateAlbumDialog = true }, shape = RoundedCornerShape(10.dp)) {
-                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text(stringResource(R.string.photos_new_album))
+                    }
                 }
+                HorizontalDivider(color = LanStashTheme.palette.separator.copy(alpha = 0.7f))
             }
         }
 
+        val activeScopeTitle = selectedFolder?.name
+            ?: selectedAlbum?.name
+            ?: selectedPerson?.let { it.name.ifBlank { stringResource(R.string.photos_unnamed_person) } }
+
+        // 紧凑二级工具栏：左侧空间切换胶囊或子范围返回标题，右侧按需搜索、列数密度、上传与刷新。
         if (activeTab == PhotosTab.TIMELINE) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (activeScopeTitle != null) {
+                        IconButton(
+                            onClick = { clearScopeFilters() },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = stringResource(R.string.action_back),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Text(
+                            text = activeScopeTitle,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else if (canSwitchSpace) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = LanStashTheme.palette.glassTint,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                listOf(
+                                    PhotoSpace.PERSONAL to stringResource(R.string.photos_my_photos),
+                                    PhotoSpace.SHARED to stringResource(R.string.photos_shared_photos),
+                                ).forEach { (space, label) ->
+                                    val selected = activeSpace == space
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (selected) LanStashTheme.palette.surface else Color.Transparent,
+                                        shadowElevation = if (selected) 1.dp else 0.dp,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .clickable {
+                                                if (activeSpace != space) {
+                                                    activeSpace = space
+                                                    clearScopeFilters()
+                                                }
+                                            },
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            ),
+                                            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else if (items.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.photos_item_count, items.size),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    IconButton(
+                        onClick = {
+                            if (showSearchBar || searchQuery.isNotBlank()) {
+                                val hadQuery = searchQuery.isNotBlank()
+                                showSearchBar = false
+                                searchQuery = ""
+                                if (hadQuery) loadCurrent()
+                            } else {
+                                showSearchBar = true
+                            }
+                        },
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = stringResource(R.string.photos_search_hint),
+                            tint = if (showSearchBar || searchQuery.isNotBlank()) {
+                                LanStashTheme.palette.accent
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = LanStashTheme.palette.glassTint,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable {
+                                val nextCols = if (gridColumns >= 4) 2 else gridColumns + 1
+                                if (settingsStore != null) {
+                                    settingsStore.setPhotosGridColumns(nextCols)
+                                } else {
+                                    localGridColumns = nextCols
+                                }
+                            },
+                    ) {
+                        Text(
+                            text = "${gridColumns}×",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.CloudUpload,
+                            contentDescription = stringResource(R.string.files_upload),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = { loadCurrent() },
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Refresh,
+                            contentDescription = stringResource(R.string.action_refresh),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+            if (showSearchBar || searchQuery.isNotBlank()) {
                 LanStashSearchBar(
                     query = searchQuery,
                     onQueryChange = { searchQuery = it },
                     placeholder = stringResource(R.string.photos_search_hint),
                     onSubmit = { loadCurrent() },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                 )
-                IconButton(onClick = { gridColumns = if (gridColumns >= 4) 2 else gridColumns + 1 }) {
-                    Text(text = "${gridColumns}×", style = MaterialTheme.typography.labelLarge)
+            }
+        } else if (activeTab == PhotosTab.ALBUMS) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = { showCreateAlbumDialog = true },
+                    shape = RoundedCornerShape(999.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                ) {
+                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.size(4.dp))
+                    Text(stringResource(R.string.photos_new_album))
                 }
-                IconButton(onClick = { loadCurrent() }) {
+                IconButton(
+                    onClick = { loadCurrent() },
+                    modifier = Modifier.size(36.dp),
+                ) {
                     Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.action_refresh))
+                }
+            }
+        } else if (canSwitchSpace && (activeTab == PhotosTab.FOLDERS || activeTab == PhotosTab.PEOPLE)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = LanStashTheme.palette.glassTint,
+                ) {
+                    Row(modifier = Modifier.padding(2.dp)) {
+                        listOf(
+                            PhotoSpace.PERSONAL to stringResource(R.string.photos_my_photos),
+                            PhotoSpace.SHARED to stringResource(R.string.photos_shared_photos),
+                        ).forEach { (space, label) ->
+                            val selected = activeSpace == space
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (selected) LanStashTheme.palette.surface else Color.Transparent,
+                                shadowElevation = if (selected) 1.dp else 0.dp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable {
+                                        if (activeSpace != space) {
+                                            activeSpace = space
+                                            clearScopeFilters()
+                                        }
+                                    },
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    ),
+                                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                IconButton(onClick = { loadCurrent() }, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.action_refresh), modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -339,24 +700,82 @@ fun PhotosScreen(
         LanStashStateContainer(
             state = pageState,
             modifier = Modifier.weight(1f),
+            emptyIcon = when (activeTab) {
+                PhotosTab.SHARING -> Icons.Outlined.Share
+                PhotosTab.PEOPLE -> Icons.Outlined.Person
+                PhotosTab.ALBUMS -> Icons.Outlined.PhotoAlbum
+                PhotosTab.FOLDERS -> Icons.Outlined.Folder
+                else -> Icons.Outlined.Photo
+            },
+            emptyTitle = when (activeTab) {
+                PhotosTab.SHARING -> stringResource(R.string.photos_sharing_empty_title)
+                else -> stringResource(R.string.state_empty_title)
+            },
+            emptyDescription = when (activeTab) {
+                PhotosTab.SHARING -> stringResource(R.string.photos_sharing_empty_desc)
+                else -> stringResource(R.string.state_empty_description)
+            },
             errorTitle = errorFailure?.localize(context)?.message ?: stringResource(R.string.state_error_title),
             errorDescription = errorFailure?.localize(context)?.recovery,
             onRetry = { loadCurrent() },
             onClearFilter = { searchQuery = ""; loadCurrent() },
         ) {
             when (activeTab) {
-                PhotosTab.TIMELINE -> LazyVerticalGrid(
-                    columns = GridCells.Fixed(gridColumns),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    items(items, key = { "${it.space.name}:${it.unitId}" }) { item ->
-                        PhotoGridTile(
-                            item = item,
-                            repository = repository,
-                            onClick = { previewPhoto = item },
-                        )
+                PhotosTab.TIMELINE -> {
+                    val grouped = remember(items) { groupPhotosByDate(items) }
+                    val indexByKey = remember(items) {
+                        items.mapIndexed { idx, it -> "${it.space.name}:${it.unitId}" to idx }.toMap()
+                    }
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(gridColumns),
+                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        grouped.forEach { (dateLabel, groupItems) ->
+                            if (dateLabel.isNotBlank()) {
+                                item(
+                                    key = "header_$dateLabel",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    Text(
+                                        text = dateLabel,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
+                                    )
+                                }
+                            }
+                            items(groupItems, key = { "${it.space.name}:${it.unitId}" }) { item ->
+                                val flatIndex = indexByKey["${item.space.name}:${item.unitId}"] ?: 0
+                                if (flatIndex >= items.lastIndex - 12) {
+                                    LaunchedEffect(items.size) { loadNextPage() }
+                                }
+                                PhotoGridTile(
+                                    item = item,
+                                    gridColumns = gridColumns,
+                                    repository = repository,
+                                    thumbCache = thumbCache,
+                                    onClick = { previewIndex = flatIndex },
+                                )
+                            }
+                        }
+                        if (loadingMore) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(24.dp),
+                                        strokeWidth = 2.dp,
+                                        color = LanStashTheme.palette.accent,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 PhotosTab.FOLDERS -> LazyColumn(
@@ -366,77 +785,76 @@ fun PhotosScreen(
                     items(folders, key = { it.id }) { folder ->
                         LanStashCard(
                             modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                             onClick = {
-                                selectedFolderId = folder.id
-                                selectedAlbumId = null
+                                clearScopeFilters()
+                                selectedFolder = folder
                                 activeTab = PhotosTab.TIMELINE
                             },
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Icon(Icons.Outlined.Folder, contentDescription = null, tint = LanStashTheme.palette.folderIcon)
-                                Text(text = folder.name, style = MaterialTheme.typography.titleSmall)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Folder, contentDescription = null, tint = LanStashTheme.palette.folderIcon)
+                                    Text(
+                                        text = folder.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }
                 }
-                PhotosTab.ALBUMS -> LazyColumn(
+                PhotosTab.ALBUMS -> LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
                     contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(albums, key = { it.id }) { album ->
-                        LanStashCard(
-                            modifier = Modifier.fillMaxWidth(),
+                        AlbumGridCard(
+                            album = album,
+                            repository = repository,
+                            thumbCache = thumbCache,
                             onClick = {
-                                selectedAlbumId = album.id
-                                selectedFolderId = null
+                                clearScopeFilters()
+                                selectedAlbum = album
                                 activeTab = PhotosTab.TIMELINE
                             },
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Icon(Icons.Outlined.PhotoAlbum, contentDescription = null, tint = LanStashTheme.palette.accent)
-                                    Column {
-                                        Text(text = album.name, style = MaterialTheme.typography.titleSmall)
-                                        Text(
-                                            text = stringResource(R.string.photos_item_count, album.itemCount),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                                if (album.shared) {
-                                    LanStashPillBadge(label = stringResource(R.string.photos_shared_badge))
-                                }
-                            }
-                        }
+                        )
                     }
                 }
-                PhotosTab.PEOPLE -> LazyColumn(
+                PhotosTab.PEOPLE -> LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
                     contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     items(people, key = { it.id }) { person ->
-                        LanStashCard(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = person.name.ifBlank { stringResource(R.string.photos_unnamed_person) },
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
-                                Text(
-                                    text = stringResource(R.string.photos_item_count, person.itemCount),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
+                        PersonAvatarTile(
+                            person = person,
+                            repository = repository,
+                            thumbCache = thumbCache,
+                            onClick = {
+                                clearScopeFilters()
+                                selectedPerson = person
+                                activeTab = PhotosTab.TIMELINE
+                            },
+                        )
                     }
                 }
                 PhotosTab.SHARING -> LazyColumn(
@@ -453,38 +871,48 @@ fun PhotosScreen(
         }
     }
 
-    previewPhoto?.let { photo ->
-        PhotoLightboxDialog(
-            photo = photo,
-            repository = repository,
-            onSaveOriginal = {
-                pendingSavePhoto = photo
-                saveOriginalLauncher.launch(photo.filename)
-            },
-            onRotate = {
-                scope.launch {
-                    val nextOrientation = when (photo.orientation) {
-                        1 -> 6
-                        6 -> 3
-                        3 -> 8
-                        else -> 1
+    previewIndex?.let { index ->
+        if (items.isNotEmpty() && index in items.indices) {
+            PhotoLightboxDialog(
+                items = items,
+                initialIndex = index,
+                workspace = workspace,
+                repository = repository,
+                onSaveOriginal = { target ->
+                    pendingSavePhoto = target
+                    saveOriginalLauncher.launch(target.filename)
+                },
+                onRotate = { target ->
+                    scope.launch {
+                        val nextOrientation = when (target.orientation) {
+                            1 -> 6
+                            6 -> 3
+                            3 -> 8
+                            else -> 1
+                        }
+                        repository.updateItemMetadata(target, orientation = nextOrientation)
+                        loadCurrent()
                     }
-                    repository.updateItemMetadata(photo, orientation = nextOrientation)
-                    loadCurrent()
-                }
-            },
-            onRate = { rating ->
-                scope.launch {
-                    repository.updateItemMetadata(photo, rating = rating)
-                    loadCurrent()
-                }
-            },
-            onDelete = {
-                previewPhoto = null
-                deleteCandidate = photo
-            },
-            onDismiss = { previewPhoto = null },
-        )
+                },
+                onRate = { target, rating ->
+                    scope.launch {
+                        repository.updateItemMetadata(target, rating = rating)
+                        loadCurrent()
+                    }
+                },
+                onUpdateDescription = { target, description ->
+                    scope.launch {
+                        repository.updateItemMetadata(target, description = description)
+                        loadCurrent()
+                    }
+                },
+                onDelete = { target ->
+                    previewIndex = null
+                    deleteCandidate = target
+                },
+                onDismiss = { previewIndex = null },
+            )
+        }
     }
 
     deleteCandidate?.let { target ->
@@ -535,20 +963,28 @@ fun PhotosScreen(
 @Composable
 private fun PhotoGridTile(
     item: PhotoItem,
+    gridColumns: Int,
     repository: SynologyPhotosRepository,
+    thumbCache: LruCache<String, Bitmap>,
     onClick: () -> Unit,
 ) {
-    var thumb by remember(item.unitId, item.cacheKey) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(item.unitId, item.cacheKey) {
-        thumb = runCatching {
+    val cacheKey = "${item.space.name}:${item.unitId}:${item.cacheKey.orEmpty()}"
+    var thumb by remember(cacheKey) { mutableStateOf(thumbCache.get(cacheKey)) }
+    LaunchedEffect(cacheKey) {
+        if (thumb != null) return@LaunchedEffect
+        val decoded = runCatching {
             val bytes = repository.loadThumbnail(item, size = "m")
             withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
         }.getOrNull()
+        if (decoded != null) {
+            thumbCache.put(cacheKey, decoded)
+            thumb = decoded
+        }
     }
     Box(
         modifier = Modifier
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(2.dp))
             .background(LanStashTheme.palette.card)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -563,118 +999,780 @@ private fun PhotoGridTile(
         } else {
             Icon(Icons.Outlined.Photo, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (item.isVideo || item.isLivePhoto) {
+        if (item.isVideo) {
+            // 苹果相册风格：底部轻柔渐变 + 右下角纯白时长文字，无笨重黑框。
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(6.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .padding(horizontal = 5.dp, vertical = 2.dp),
-            ) {
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(24.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.52f)),
+                        ),
+                    ),
+            )
+            val durationLabel = item.durationMillis
+                ?.takeIf { it > 0L }
+                ?.let { formatDurationMs(it.coerceAtLeast(1000L).toInt()) }
+            if (durationLabel != null) {
+                Text(
+                    text = durationLabel,
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = if (gridColumns >= 4) 10.sp else 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        shadow = Shadow(
+                            color = Color.Black.copy(alpha = 0.55f),
+                            offset = Offset(0f, 1f),
+                            blurRadius = 3f,
+                        ),
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(horizontal = 5.dp, vertical = 3.dp),
+                )
+            } else {
                 Icon(
-                    imageVector = Icons.Outlined.PlayCircleOutline,
+                    imageVector = Icons.Outlined.PlayArrow,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(4.dp)
+                        .size(16.dp),
                 )
+            }
+        } else if (item.isLivePhoto) {
+            // 苹果相册风格纯图标实况标识（外虚线圆 + 内双同心环，无文字遮挡画面）。
+            val liveCd = stringResource(R.string.photos_live_badge)
+            val iconDim = when (gridColumns) {
+                2 -> 18.dp
+                4 -> 14.dp
+                else -> 16.dp
+            }
+            AppleLivePhotoIcon(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(5.dp)
+                    .size(iconDim)
+                    .semantics { contentDescription = liveCd },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppleLivePhotoIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = Color.White,
+) {
+    Canvas(modifier = modifier) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val outerRadius = size.minDimension * 0.45f
+        val middleRadius = size.minDimension * 0.28f
+        val innerRadius = size.minDimension * 0.13f
+        val strokePx = (size.minDimension * 0.085f).coerceAtLeast(1.3f)
+        val dashLen = (2.0 * Math.PI * outerRadius / 18.0).toFloat()
+        val dashEffect = PathEffect.dashPathEffect(floatArrayOf(dashLen * 0.48f, dashLen * 0.52f), 0f)
+
+        // 柔和底层阴影确保在白色截图与暗色画面上均清晰可辨。
+        val shadowColor = Color.Black.copy(alpha = 0.34f)
+        drawCircle(
+            color = shadowColor,
+            radius = outerRadius,
+            center = center,
+            style = Stroke(width = strokePx * 1.9f, pathEffect = dashEffect),
+        )
+        drawCircle(
+            color = shadowColor,
+            radius = middleRadius,
+            center = center,
+            style = Stroke(width = strokePx * 1.9f),
+        )
+
+        drawCircle(
+            color = tint,
+            radius = outerRadius,
+            center = center,
+            style = Stroke(width = strokePx, pathEffect = dashEffect),
+        )
+        drawCircle(
+            color = tint,
+            radius = middleRadius,
+            center = center,
+            style = Stroke(width = strokePx),
+        )
+        drawCircle(
+            color = tint,
+            radius = innerRadius,
+            center = center,
+            style = Stroke(width = strokePx),
+        )
+    }
+}
+
+@Composable
+private fun AlbumGridCard(
+    album: PhotoAlbum,
+    repository: SynologyPhotosRepository,
+    thumbCache: LruCache<String, Bitmap>,
+    onClick: () -> Unit,
+) {
+    val cacheKey = "album:${album.id}:${album.coverCacheKey.orEmpty()}"
+    var cover by remember(cacheKey) { mutableStateOf(thumbCache.get(cacheKey)) }
+    LaunchedEffect(cacheKey) {
+        if (cover != null) return@LaunchedEffect
+        val decoded = runCatching {
+            val bytes = repository.loadAlbumCover(album) ?: return@runCatching null
+            withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+        }.getOrNull()
+        if (decoded != null) {
+            thumbCache.put(cacheKey, decoded)
+            cover = decoded
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(LanStashTheme.palette.card)
+                .border(1.dp, LanStashTheme.palette.separator.copy(alpha = 0.6f), RoundedCornerShape(14.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (cover != null) {
+                Image(
+                    bitmap = cover!!.asImageBitmap(),
+                    contentDescription = album.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.PhotoAlbum,
+                    contentDescription = null,
+                    tint = LanStashTheme.palette.accent,
+                    modifier = Modifier.size(36.dp),
+                )
+            }
+            if (album.shared) {
+                Box(modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                    LanStashPillBadge(
+                        label = stringResource(R.string.photos_shared_badge),
+                        color = Color.Black.copy(alpha = 0.6f),
+                        textColor = Color.White,
+                    )
+                }
+            }
+        }
+        Column(modifier = Modifier.padding(horizontal = 2.dp)) {
+            Text(
+                text = album.name,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = stringResource(R.string.photos_item_count, album.itemCount),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PersonAvatarTile(
+    person: PhotoPerson,
+    repository: SynologyPhotosRepository,
+    thumbCache: LruCache<String, Bitmap>,
+    onClick: () -> Unit,
+) {
+    val cacheKey = "person:${person.space.name}:${person.id}:${person.coverCacheKey.orEmpty()}"
+    var avatar by remember(cacheKey) { mutableStateOf(thumbCache.get(cacheKey)) }
+    LaunchedEffect(cacheKey) {
+        if (avatar != null) return@LaunchedEffect
+        val decoded = runCatching {
+            val bytes = repository.loadPersonAvatar(person) ?: return@runCatching null
+            withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+        }.getOrNull()
+        if (decoded != null) {
+            thumbCache.put(cacheKey, decoded)
+            avatar = decoded
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(84.dp)
+                .clip(CircleShape)
+                .background(LanStashTheme.palette.card)
+                .border(1.dp, LanStashTheme.palette.separator, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (avatar != null) {
+                Image(
+                    bitmap = avatar!!.asImageBitmap(),
+                    contentDescription = person.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.Person,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(36.dp),
+                )
+            }
+        }
+        Text(
+            text = person.name.ifBlank { stringResource(R.string.photos_unnamed_person) },
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = stringResource(R.string.photos_item_count, person.itemCount),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * 全屏沉浸式暗色媒体灯箱：
+ * - 纯黑无界画布 + HorizontalPager 丝滑左右滑动切换
+ * - 顶部柔和渐变浮层（点击画面自动隐显；播放视频 3.5s 自动淡出）
+ * - 静态/实况/视频切换零闪烁，实况胶囊带半透明磨砂与描边高对比可见
+ */
+@Composable
+private fun PhotoLightboxDialog(
+    items: List<PhotoItem>,
+    initialIndex: Int,
+    workspace: ConnectedWorkspace,
+    repository: SynologyPhotosRepository,
+    onSaveOriginal: (PhotoItem) -> Unit,
+    onRotate: (PhotoItem) -> Unit,
+    onRate: (PhotoItem, Int) -> Unit,
+    onUpdateDescription: (PhotoItem, String) -> Unit,
+    onDelete: (PhotoItem) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val isDarkTheme = LanStashTheme.palette.isDark
+    val pagerState = rememberPagerState(
+        initialPage = initialIndex.coerceIn(0, items.lastIndex),
+        pageCount = { items.size },
+    )
+    val photo = items[pagerState.currentPage.coerceIn(0, items.lastIndex)]
+
+    var chromeVisible by remember { mutableStateOf(true) }
+    var showInfoDialog by remember(photo.unitId) { mutableStateOf(false) }
+
+    // 沉浸灯箱期间始终使用浅色状态栏文字，关闭后恢复原主题状态栏样式。
+    DisposableEffect(Unit) {
+        var ctx = view.context
+        while (ctx is ContextWrapper && ctx !is Activity) ctx = ctx.baseContext
+        val window = (ctx as? Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        controller?.isAppearanceLightStatusBars = false
+        controller?.isAppearanceLightNavigationBars = false
+        onDispose {
+            controller?.isAppearanceLightStatusBars = !isDarkTheme
+            controller?.isAppearanceLightNavigationBars = !isDarkTheme
+        }
+    }
+
+    // 视频页显示控制栏 3.5 秒后自动淡出，还原无遮挡观影体验。
+    LaunchedEffect(photo.unitId, chromeVisible, photo.isVideo) {
+        if (photo.isVideo && chromeVisible && !showInfoDialog) {
+            delay(3500)
+            chromeVisible = false
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        // Dialog 拥有独立 Window，必须直接对 DialogWindowProvider.window 设置浅色状态栏文字。
+        val dialogView = LocalView.current
+        SideEffect {
+            val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+            val controller = WindowCompat.getInsetsController(dialogWindow, dialogView)
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                key = { idx -> "${items[idx].space.name}:${items[idx].unitId}" },
+            ) { page ->
+                val pagePhoto = items[page]
+                val isCurrentPage = page == pagerState.currentPage
+                PhotoLightboxPage(
+                    photo = pagePhoto,
+                    isCurrentPage = isCurrentPage,
+                    chromeVisible = chromeVisible,
+                    workspace = workspace,
+                    repository = repository,
+                    onToggleChrome = { chromeVisible = !chromeVisible },
+                )
+            }
+
+            // 顶部沉浸渐变栏
+            AnimatedVisibility(
+                visible = chromeVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent),
+                            ),
+                        )
+                        .statusBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.action_close), tint = Color.White)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = photo.filename,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${pagerState.currentPage + 1} / ${items.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.72f),
+                            )
+                        }
+                        IconButton(onClick = { showInfoDialog = true }) {
+                            Icon(Icons.Outlined.Info, contentDescription = stringResource(R.string.photos_info_title), tint = Color.White)
+                        }
+                        if (!photo.isVideo && !photo.isLivePhoto) {
+                            IconButton(onClick = { onRotate(photo) }) {
+                                Icon(Icons.AutoMirrored.Outlined.RotateRight, contentDescription = stringResource(R.string.photos_rotate), tint = Color.White)
+                            }
+                        }
+                        IconButton(onClick = { onSaveOriginal(photo) }) {
+                            Icon(Icons.Outlined.Download, contentDescription = stringResource(R.string.action_download), tint = Color.White)
+                        }
+                        IconButton(onClick = { onDelete(photo) }) {
+                            Icon(
+                                Icons.Outlined.DeleteOutline,
+                                contentDescription = stringResource(R.string.action_delete),
+                                tint = Color(0xFFFF6B6B),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showInfoDialog) {
+        PhotoInfoDialog(
+            photo = photo,
+            onRate = { newRating -> onRate(photo, newRating) },
+            onSaveDescription = { updated ->
+                showInfoDialog = false
+                onUpdateDescription(photo, updated)
+            },
+            onDismiss = { showInfoDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun PhotoLightboxPage(
+    photo: PhotoItem,
+    isCurrentPage: Boolean,
+    chromeVisible: Boolean,
+    workspace: ConnectedWorkspace,
+    repository: SynologyPhotosRepository,
+    onToggleChrome: () -> Unit,
+) {
+    val context = LocalContext.current
+    var image by remember(photo.unitId) { mutableStateOf<Bitmap?>(null) }
+    var imageLoading by remember(photo.unitId) { mutableStateOf(true) }
+    var scale by remember(photo.unitId) { mutableFloatStateOf(1f) }
+    var panOffset by remember(photo.unitId) { mutableStateOf(Offset.Zero) }
+    var videoSpec by remember(photo.unitId) { mutableStateOf<DsmVideoStreamSpec?>(null) }
+    var videoResolving by remember(photo.unitId) { mutableStateOf(false) }
+    var videoError by remember(photo.unitId) { mutableStateOf<DsmFailure?>(null) }
+    var playingLivePhoto by remember(photo.unitId) { mutableStateOf(false) }
+
+    LaunchedEffect(photo.unitId, isCurrentPage) {
+        if (!isCurrentPage) {
+            playingLivePhoto = false
+            scale = 1f
+            panOffset = Offset.Zero
+            return@LaunchedEffect
+        }
+        if (image == null) {
+            imageLoading = true
+            image = runCatching {
+                val bytes = repository.loadThumbnail(photo, size = "xl")
+                withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+            }.getOrNull()
+            imageLoading = false
+        }
+        if (photo.isVideo && videoSpec == null) {
+            videoResolving = true
+            videoError = null
+            try {
+                videoSpec = repository.resolveVideoStream(photo)
+            } catch (error: DsmFailure) {
+                videoError = error
+            } finally {
+                videoResolving = false
+            }
+        }
+    }
+
+    LaunchedEffect(photo.unitId, playingLivePhoto) {
+        if (photo.isLivePhoto && playingLivePhoto && videoSpec == null) {
+            videoResolving = true
+            videoError = null
+            try {
+                videoSpec = repository.resolveVideoStream(photo)
+            } catch (error: DsmFailure) {
+                videoError = error
+                playingLivePhoto = false
+            } finally {
+                videoResolving = false
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            photo.isVideo && isCurrentPage && videoSpec != null -> {
+                DsmVideoPlayerView(
+                    workspace = workspace,
+                    spec = videoSpec!!,
+                    modifier = Modifier.fillMaxSize(),
+                    autoPlay = true,
+                    showControls = true,
+                    controlsVisible = chromeVisible,
+                    onToggleChrome = onToggleChrome,
+                )
+            }
+            photo.isVideo && videoResolving -> {
+                CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
+            }
+            photo.isLivePhoto && isCurrentPage && playingLivePhoto && videoSpec != null -> {
+                DsmVideoPlayerView(
+                    workspace = workspace,
+                    spec = videoSpec!!,
+                    modifier = Modifier.fillMaxSize(),
+                    autoPlay = true,
+                    looping = false,
+                    showControls = false,
+                    onToggleChrome = onToggleChrome,
+                    onCompleted = { playingLivePhoto = false },
+                )
+            }
+            else -> {
+                if (image != null) {
+                    Image(
+                        bitmap = image!!.asImageBitmap(),
+                        contentDescription = photo.filename,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(photo.unitId) {
+                                detectTapGestures(
+                                    onTap = { onToggleChrome() },
+                                    onDoubleTap = {
+                                        if (scale > 1.05f) {
+                                            scale = 1f
+                                            panOffset = Offset.Zero
+                                        } else {
+                                            scale = 2.5f
+                                        }
+                                    },
+                                )
+                            }
+                            .pointerInput(photo.unitId) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    do {
+                                        val event = awaitPointerEvent()
+                                        val zoomChange = event.calculateZoom()
+                                        val panChange = event.calculatePan()
+                                        if (event.changes.size >= 2 || scale > 1.01f) {
+                                            val nextScale = (scale * zoomChange).coerceIn(1f, 5f)
+                                            scale = nextScale
+                                            if (nextScale > 1.01f) {
+                                                panOffset += panChange
+                                                event.changes.forEach { it.consume() }
+                                            } else {
+                                                panOffset = Offset.Zero
+                                                if (event.changes.size >= 2) {
+                                                    event.changes.forEach { it.consume() }
+                                                }
+                                            }
+                                        }
+                                    } while (event.changes.any { it.pressed })
+                                }
+                            }
+                            .graphicsLayer(
+                                scaleX = scale,
+                                scaleY = scale,
+                                translationX = panOffset.x,
+                                translationY = panOffset.y,
+                            ),
+                    )
+                } else if (imageLoading) {
+                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
+                } else {
+                    Icon(Icons.Outlined.Photo, contentDescription = null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(48.dp))
+                }
+            }
+        }
+
+        videoError?.let { failure ->
+            val localized = failure.localize(context)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .fillMaxWidth()
+                    .padding(16.dp),
+            ) {
+                LanStashStatusBanner(
+                    message = localized.message,
+                    recovery = localized.recovery,
+                    isError = true,
+                )
+            }
+        }
+
+        // 高对比度固定样式实况切换胶囊：静止态与播放态样式完全统一，纯黑背景清晰可见。
+        if (photo.isLivePhoto) {
+            AnimatedVisibility(
+                visible = chromeVisible || playingLivePhoto,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 24.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color(0xFF1F242B).copy(alpha = 0.85f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clickable { playingLivePhoto = !playingLivePhoto }
+                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (videoResolving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(15.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (playingLivePhoto) Icons.Outlined.Stop else Icons.Outlined.MotionPhotosOn,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Text(
+                            text = stringResource(
+                                if (playingLivePhoto) R.string.photos_stop_live else R.string.photos_play_live,
+                            ),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun PhotoLightboxDialog(
+private fun PhotoInfoDialog(
     photo: PhotoItem,
-    repository: SynologyPhotosRepository,
-    onSaveOriginal: () -> Unit,
-    onRotate: () -> Unit,
     onRate: (Int) -> Unit,
-    onDelete: () -> Unit,
+    onSaveDescription: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var image by remember(photo.unitId) { mutableStateOf<Bitmap?>(null) }
-    var scale by remember { mutableFloatStateOf(1f) }
+    var description by remember(photo.unitId) { mutableStateOf(photo.description) }
     var rating by remember(photo.unitId) { mutableIntStateOf(photo.rating) }
-
-    LaunchedEffect(photo.unitId) {
-        image = runCatching {
-            val bytes = repository.loadThumbnail(photo, size = "xl")
-            withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
-        }.getOrNull()
+    val mediaTypeLabel = when {
+        photo.isVideo -> stringResource(R.string.photos_type_video)
+        photo.isLivePhoto -> stringResource(R.string.photos_type_live)
+        else -> stringResource(R.string.photos_type_photo)
     }
-
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(modifier = Modifier.fillMaxSize(), color = LanStashTheme.palette.previewCanvas) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Surface(color = LanStashTheme.palette.surface) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.action_close))
-                        }
-                        Text(
-                            text = photo.filename,
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(onClick = onRotate) {
-                            Icon(Icons.Outlined.RotateRight, contentDescription = stringResource(R.string.photos_rotate))
-                        }
-                        IconButton(onClick = onSaveOriginal) {
-                            Icon(Icons.Outlined.Download, contentDescription = stringResource(R.string.action_download))
-                        }
-                        IconButton(onClick = onDelete) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = stringResource(R.string.action_delete), tint = MaterialTheme.colorScheme.error)
-                        }
-                    }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = LanStashTheme.palette.surface,
+            border = BorderStroke(1.dp, LanStashTheme.palette.separator),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(text = stringResource(R.string.photos_info_title), style = MaterialTheme.typography.titleMedium)
+                Text(text = photo.filename, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = "$mediaTypeLabel · ${formatByteSize(photo.filesize)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (photo.width > 0 && photo.height > 0) {
+                    Text(
+                        text = stringResource(R.string.photos_info_resolution, photo.width, photo.height),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    if (image != null) {
-                        Image(
-                            bitmap = image!!.asImageBitmap(),
-                            contentDescription = photo.filename,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .pointerInput(Unit) {
-                                    detectTransformGestures { _, _, zoom, _ -> scale = (scale * zoom).coerceIn(1f, 5f) }
-                                }
-                                .graphicsLayer(scaleX = scale, scaleY = scale),
-                        )
-                    } else {
-                        Icon(Icons.Outlined.Photo, contentDescription = null, modifier = Modifier.size(48.dp))
-                    }
+                photo.durationMillis?.takeIf { it > 0L }?.let { millis ->
+                    Text(
+                        text = stringResource(R.string.photos_info_duration, formatDurationMs(millis.coerceAtLeast(1000L).toInt())),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                Surface(color = LanStashTheme.palette.surface) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        (1..5).forEach { star ->
-                            IconButton(onClick = {
+                photo.camera?.takeIf(String::isNotBlank)?.let { camera ->
+                    Text(
+                        text = stringResource(R.string.photos_info_camera, camera),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                photo.lens?.takeIf(String::isNotBlank)?.let { lens ->
+                    Text(
+                        text = stringResource(R.string.photos_info_lens, lens),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (photo.tags.isNotEmpty()) {
+                    Text(
+                        text = photo.tags.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LanStashTheme.palette.accent,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Start,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    (1..5).forEach { star ->
+                        IconButton(
+                            onClick = {
                                 rating = if (rating == star) 0 else star
                                 onRate(rating)
-                            }) {
-                                Icon(
-                                    imageVector = if (star <= rating) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-                                    contentDescription = star.toString(),
-                                    tint = LanStashTheme.palette.accent,
-                                )
-                            }
+                            },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (star <= rating) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                                contentDescription = star.toString(),
+                                tint = LanStashTheme.palette.accent,
+                            )
                         }
+                    }
+                }
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text(stringResource(R.string.photos_description_label)) },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Button(onClick = { onSaveDescription(description.trim()) }, shape = RoundedCornerShape(10.dp)) {
+                        Text(stringResource(R.string.action_save))
                     }
                 }
             }
         }
     }
+}
+
+private fun groupPhotosByDate(items: List<PhotoItem>): List<Pair<String, List<PhotoItem>>> {
+    val formatter = DateFormat.getDateInstance(DateFormat.MEDIUM)
+    val groups = LinkedHashMap<String, MutableList<PhotoItem>>()
+    items.forEach { item ->
+        val label = if (item.takenEpochSeconds > 0L) {
+            formatter.format(Date(item.takenEpochSeconds * 1000L))
+        } else {
+            ""
+        }
+        groups.getOrPut(label) { mutableListOf() }.add(item)
+    }
+    return groups.entries.map { it.key to it.value }
 }
 
 @Composable

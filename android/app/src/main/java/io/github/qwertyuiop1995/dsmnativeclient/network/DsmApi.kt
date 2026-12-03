@@ -18,8 +18,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -217,6 +219,36 @@ class DsmApiClient(
         return requireSuccess(reply)
     }
 
+    /**
+     * 读取原始 DSM JSON 响应信封（适用于 SYNO.Core.Package.Installation.status 等顶层直接返回
+     * finished/progress/success 且无 data 包裹的接口）；存在显式 DSM error 对象时仍按常规抛错。
+     */
+    internal suspend fun callEnvelope(
+        profile: NasProfile,
+        session: DsmSession,
+        capability: ApiCapability,
+        method: String,
+        parameters: Map<String, String> = emptyMap(),
+        oneShot: Boolean = false,
+        preferredVersion: Int = capability.maxVersion,
+    ): JsonObject {
+        authorizeRequest(capability.name)
+        val resolvedVersion = capability.version(preferredVersion)
+        val requestParameters = buildMap {
+            put("api", capability.name)
+            put("version", resolvedVersion.toString())
+            put("method", method)
+            putAll(parameters)
+        }
+        val path = capability.resolvedApiPath()
+        val reply = request(profile, path, requestParameters, session, oneShot = oneShot)
+        val errorObj = reply["error"] as? JsonObject
+        if (errorObj != null && reply["success"]?.jsonPrimitive?.booleanOrNull != true) {
+            throw mapFailure(errorObj.int("code"))
+        }
+        return reply
+    }
+
     /** 内部只读摘要使用已记录的 GET；凭据仅放请求头。 */
     internal suspend fun get(
         profile: NasProfile,
@@ -312,35 +344,35 @@ class DsmApiClient(
         openInputStream: () -> InputStream,
         onProgress: (Long, Long) -> Unit,
         onContentRead: (UploadContentFingerprint) -> Unit = {},
+        isCancelled: () -> Boolean = { false },
     ): JsonObject = withContext(Dispatchers.IO) {
         authorizeRequest(capability.name)
         require(contentLength >= 0) { "Upload content length is required" }
         val resolvedVersion = capability.version(2)
-        val requestBody = InputStreamRequestBody(
-            contentType = contentType,
-            contentLength = contentLength,
+        val fields = buildList {
+            add("api" to capability.name)
+            add("version" to resolvedVersion.toString())
+            add("method" to "upload")
+            add("_sid" to session.sid)
+            add("path" to destinationPath)
+            add("create_parents" to "false")
+            add("overwrite" to overwrite.toString())
+            session.synoToken?.takeIf { it.isNotBlank() }?.let {
+                add("SynoToken" to it)
+                add("synotoken" to it)
+            }
+        }
+        // DSM 要求文件二进制部分位于 multipart 正文末尾，且不使用分片级 Content-Length。
+        val multipart = ExactLengthMultipartRequestBody(
+            fields = fields,
+            filePartName = "file",
+            filename = filename,
+            fileLength = contentLength,
             openInputStream = openInputStream,
             onProgress = onProgress,
             onContentRead = onContentRead,
+            isCancelled = isCancelled,
         )
-        val multipart = MultipartBody.Builder()
-            .setType(MultipartBody.FORM)
-            .addFormDataPart("api", capability.name)
-            .addFormDataPart("version", resolvedVersion.toString())
-            .addFormDataPart("method", "upload")
-            .addFormDataPart("_sid", session.sid)
-            .addFormDataPart("path", destinationPath)
-            .addFormDataPart("create_parents", "false")
-            .addFormDataPart("overwrite", overwrite.toString())
-            .apply {
-                session.synoToken?.takeIf { it.isNotBlank() }?.let {
-                    addFormDataPart("SynoToken", it)
-                    addFormDataPart("synotoken", it)
-                }
-            }
-            // DSM 要求文件二进制部分位于 multipart 正文末尾。
-            .addFormDataPart("file", filename, requestBody)
-            .build()
         val relativePath = if (capability.path.startsWith('/')) {
             capability.path
         } else {
@@ -351,19 +383,9 @@ class DsmApiClient(
             .addQueryParameter("version", resolvedVersion.toString())
             .addQueryParameter("method", "upload")
             .build()
-        val multipartLength = multipart.contentLength()
-        if (multipartLength < 0) {
-            throw DsmFailure(
-                null,
-                "The upload size could not be prepared",
-                "Choose the file again and retry.",
-                kind = DsmErrorKind.UPLOAD_LENGTH_MISMATCH,
-            )
-        }
         val request = Request.Builder()
             .url(requestUrl)
             .post(multipart)
-            .header("Content-Length", multipartLength.toString())
             .header("Accept", "application/json")
             .header("User-Agent", "LanStash-Android/0.1")
             .header("Cookie", "id=${session.sid}")
@@ -438,6 +460,37 @@ class DsmApiClient(
             }
             if (rangeBytes != null && total != rangeBytes) throw invalidBinaryResponse()
             output.toByteArray()
+        }
+    }
+
+    /** 发送 Range: bytes=0-0 探测受保护二进制流的总长度，凭据仅走 Header。 */
+    suspend fun probeBinaryTotalLength(
+        profile: NasProfile,
+        session: DsmSession,
+        capability: ApiCapability,
+        preferredVersion: Int,
+        method: String,
+        parameters: Map<String, String>,
+    ): Long? = withContext(Dispatchers.IO) {
+        authorizeRequest(capability.name)
+        val request = binaryRequest(
+            profile = profile,
+            session = session,
+            capability = capability,
+            preferredVersion = preferredVersion,
+            method = method,
+            parameters = parameters,
+            range = 0L..0L,
+        )
+        http.newCall(request).await().use { response ->
+            if (!response.isSuccessful) throw reportAccessFailure(httpFailure(response.code))
+            if (response.code == 206) {
+                val contentRange = response.header("Content-Range")?.trim().orEmpty()
+                val match = CONTENT_RANGE_PATTERN.matchEntire(contentRange)
+                match?.groupValues?.getOrNull(3)?.takeIf { it != "*" }?.toLongOrNull()
+            } else {
+                response.body?.contentLength()?.takeIf { it > 0 }
+            }
         }
     }
 
@@ -526,9 +579,11 @@ class DsmApiClient(
                 throw binaryTooLarge()
             }
             var total = 0L
+            var lastReportAt = 0L
             body.byteStream().use { input ->
                 val buffer = ByteArray(STREAM_BUFFER_BYTES)
                 while (true) {
+                    currentCoroutineContext().ensureActive()
                     val count = input.read(buffer)
                     if (count < 0) break
                     val countBytes = count.toLong()
@@ -545,7 +600,12 @@ class DsmApiClient(
                     val nextTotal = total + count
                     output.write(buffer, 0, count)
                     total = nextTotal
-                    onProgress(initialBytes + total, expectedBytes ?: declared?.let { initialBytes + it })
+                    val now = System.currentTimeMillis()
+                    val finalTotal = expectedBytes ?: declared?.let { initialBytes + it }
+                    if (now - lastReportAt >= 120L || (finalTotal != null && initialBytes + total >= finalTotal)) {
+                        lastReportAt = now
+                        onProgress(initialBytes + total, finalTotal)
+                    }
                 }
             }
             output.flush()
@@ -746,7 +806,11 @@ class DsmApiClient(
             return when (val data = envelope["data"]) {
                 is JsonObject -> data
                 is kotlinx.serialization.json.JsonArray -> JsonObject(mapOf("_array" to data))
-                else -> JsonObject(emptyMap())
+                else -> {
+                    // 部分 DSM 接口（如套件安装 install/upgrade/status）将 taskid/progress/finished 直接放在顶层。
+                    val topLevel = envelope.filterKeys { it != "success" }
+                    if (topLevel.isEmpty()) JsonObject(emptyMap()) else JsonObject(topLevel)
+                }
             }
         }
         val code = (envelope["error"] as? JsonObject)?.int("code")
@@ -805,16 +869,19 @@ class DsmApiClient(
 }
 
 internal fun JsonObject.string(key: String): String? =
-    this[key]?.jsonPrimitive?.contentOrNull
+    (this[key] as? JsonPrimitive)?.contentOrNull
 
 internal fun JsonObject.int(key: String): Int? =
-    this[key]?.jsonPrimitive?.intOrNull
+    (this[key] as? JsonPrimitive)?.intOrNull
 
 internal fun JsonObject.long(key: String): Long? =
-    this[key]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+    (this[key] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+
+internal fun JsonObject.bool(key: String): Boolean? =
+    (this[key] as? JsonPrimitive)?.booleanOrNull
 
 internal fun JsonObject.objectValue(key: String): JsonObject? =
     this[key] as? JsonObject
 
 internal fun JsonObject.arrayValue(key: String): List<JsonElement> =
-    (this[key] as? kotlinx.serialization.json.JsonArray)?.toList().orEmpty()
+    (this[key] as? JsonArray)?.toList().orEmpty()

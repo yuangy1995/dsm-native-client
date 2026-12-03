@@ -62,6 +62,11 @@ internal object DsmDesktopAppPrivilegesService {
         val apps = buildMap {
             DsmDesktopApplication.entries.forEach { app ->
                 val allowed = privilegeObj?.get(app.apiKey)?.jsonPrimitive?.booleanOrNull
+                    ?: if (app == DsmDesktopApplication.CONTAINERS) {
+                        privilegeObj?.get("SYNO.SDS.Docker.Application")?.jsonPrimitive?.booleanOrNull
+                    } else {
+                        null
+                    }
                 if (allowed != null) put(app, allowed)
             }
         }

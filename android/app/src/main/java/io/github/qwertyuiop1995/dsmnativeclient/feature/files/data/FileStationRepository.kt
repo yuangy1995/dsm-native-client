@@ -54,7 +54,7 @@ class FileStationRepository(
                 "limit" to limit.toString(),
                 "sort_by" to cap.encodeParameter("name"),
                 "sort_direction" to cap.encodeParameter(if (ascending) "asc" else "desc"),
-                "additional" to """["real_path","size","owner","time","perm","mount_point_type","volume_status"]""",
+                "additional" to """["real_path","size","owner","time","volume_status"]""",
             ),
         )
         val items = data.arrayValue("shares").mapNotNull { (it as? JsonObject)?.toFileItem(defaultDir = true) }
@@ -70,22 +70,44 @@ class FileStationRepository(
         fileType: String = "all",
     ): FilePage {
         val cap = requireCap("SYNO.FileStation.List")
-        val data = workspace.api.call(
-            profile = workspace.resolvedProfile,
-            session = workspace.session,
-            capability = cap,
-            method = "list",
-            preferredVersion = 2,
-            parameters = mapOf(
-                "folder_path" to cap.encodeParameter(folderPath),
-                "offset" to offset.toString(),
-                "limit" to limit.toString(),
-                "sort_by" to cap.encodeParameter(sortBy.apiValue),
-                "sort_direction" to cap.encodeParameter(if (ascending) "asc" else "desc"),
-                "filetype" to cap.encodeParameter(fileType),
-                "additional" to """["real_path","size","owner","time","perm","type","mount_point_type"]""",
-            ),
-        )
+        val isVfs = folderPath.contains("://")
+        suspend fun fetch(targetPath: String, minimalAdditional: Boolean): JsonObject {
+            val params = buildMap {
+                put("folder_path", cap.encodeParameter(targetPath))
+                put("offset", offset.toString())
+                put("limit", limit.toString())
+                put("sort_by", cap.encodeParameter(sortBy.apiValue))
+                put("sort_direction", cap.encodeParameter(if (ascending) "asc" else "desc"))
+                if (fileType != "all") {
+                    put("filetype", cap.encodeParameter(fileType))
+                }
+                put(
+                    "additional",
+                    if (minimalAdditional) {
+                        """["size","time","type"]"""
+                    } else {
+                        """["real_path","size","owner","time","type"]"""
+                    },
+                )
+            }
+            return workspace.api.call(
+                profile = workspace.resolvedProfile,
+                session = workspace.session,
+                capability = cap,
+                method = "list",
+                preferredVersion = 2,
+                parameters = params,
+            )
+        }
+        val data = try {
+            fetch(folderPath, minimalAdditional = isVfs)
+        } catch (error: DsmFailure) {
+            if (isVfs && !folderPath.endsWith("/") && (error.code == 401 || error.code == 408)) {
+                fetch("$folderPath/", minimalAdditional = true)
+            } else {
+                throw error
+            }
+        }
         val items = data.arrayValue("files").mapNotNull { (it as? JsonObject)?.toFileItem() }
         return FilePage(items = items, offset = data.int("offset") ?: offset, total = data.int("total") ?: items.size)
     }
@@ -112,7 +134,7 @@ class FileStationRepository(
             profile = workspace.resolvedProfile,
             session = workspace.session,
             capability = cap,
-            preferredVersion = 3,
+            preferredVersion = 2,
             method = "get",
             parameters = mapOf(
                 "path" to cap.encodeParameter(path),
@@ -143,6 +165,8 @@ class FileStationRepository(
         paths: List<String>,
         output: OutputStream,
         expectedBytes: Long?,
+        range: LongRange? = null,
+        initialBytes: Long = 0L,
         onProgress: (Long, Long?) -> Unit = { _, _ -> },
     ): Long {
         val cap = requireCap("SYNO.FileStation.Download")
@@ -158,6 +182,8 @@ class FileStationRepository(
             ),
             output = output,
             expectedBytes = if (paths.size == 1) expectedBytes else null,
+            range = range,
+            initialBytes = initialBytes,
             onProgress = onProgress,
         )
     }
@@ -170,6 +196,7 @@ class FileStationRepository(
         overwrite: Boolean,
         openInputStream: () -> InputStream,
         onProgress: (Long, Long) -> Unit = { _, _ -> },
+        isCancelled: () -> Boolean = { false },
     ): MutationResult<Unit> {
         var submitted = false
         return try {
@@ -186,6 +213,7 @@ class FileStationRepository(
                 overwrite = overwrite,
                 openInputStream = openInputStream,
                 onProgress = onProgress,
+                isCancelled = isCancelled,
             )
             MutationResult.ConfirmedSuccess(Unit)
         } catch (error: DsmFailure) {
@@ -815,10 +843,22 @@ class FileStationRepository(
     suspend fun getSettings(): FileStationSettings {
         val cap = requireCap("SYNO.FileStation.Settings", requiredVersion = 1)
         val data = workspace.api.call(workspace.resolvedProfile, workspace.session, cap, "get", preferredVersion = 1)
+        val bandwidthRaw = data.string("bandwidth_enable")
+        val sharingRaw = data.string("sharing_allow")
+        val requestRaw = data.string("file_request_allow")
         return FileStationSettings(
-            bandwidthEnable = data["bandwidth_enable"]?.jsonPrimitive?.booleanOrNull == true,
-            sharingAllow = data["sharing_allow"]?.jsonPrimitive?.booleanOrNull == true,
-            fileRequestAllow = data["file_request_allow"]?.jsonPrimitive?.booleanOrNull == true,
+            bandwidthEnable = when {
+                bandwidthRaw != null -> bandwidthRaw != "bandwidth_disable" && bandwidthRaw != "false"
+                else -> data["bandwidth_enable"]?.jsonPrimitive?.booleanOrNull == true
+            },
+            sharingAllow = when {
+                sharingRaw != null -> sharingRaw.isNotBlank() && !sharingRaw.equals("none", ignoreCase = true) && !sharingRaw.equals("false", ignoreCase = true)
+                else -> data["sharing_allow"]?.jsonPrimitive?.booleanOrNull == true
+            },
+            fileRequestAllow = when {
+                requestRaw != null -> requestRaw.isNotBlank() && !requestRaw.equals("none", ignoreCase = true) && !requestRaw.equals("false", ignoreCase = true)
+                else -> data["file_request_allow"]?.jsonPrimitive?.booleanOrNull == true
+            },
             transferLogEnable = data["transfer_log_enable"]?.jsonPrimitive?.booleanOrNull == true,
             useUnixDefaultPerm = data["use_unix_default_perm"]?.jsonPrimitive?.booleanOrNull == true,
         )
@@ -832,9 +872,9 @@ class FileStationRepository(
             workspace.api.call(
                 workspace.resolvedProfile, workspace.session, cap, "set", preferredVersion = 1, oneShot = true,
                 parameters = mapOf(
-                    "bandwidth_enable" to settings.bandwidthEnable.toString(),
-                    "sharing_allow" to settings.sharingAllow.toString(),
-                    "file_request_allow" to settings.fileRequestAllow.toString(),
+                    "bandwidth_enable" to cap.encodeParameter(if (settings.bandwidthEnable) "bandwidth_enable" else "bandwidth_disable"),
+                    "sharing_allow" to cap.encodeParameter(if (settings.sharingAllow) "all" else "none"),
+                    "file_request_allow" to cap.encodeParameter(if (settings.fileRequestAllow) "all" else "none"),
                     "transfer_log_enable" to settings.transferLogEnable.toString(),
                     "use_unix_default_perm" to settings.useUnixDefaultPerm.toString(),
                 ),
@@ -963,7 +1003,9 @@ class FileStationRepository(
                 mountPointType = rawMount,
                 ownerUser = owner?.string("user"),
                 ownerGroup = owner?.string("group"),
+                createdEpochSeconds = time?.long("crtime"),
                 modifiedEpochSeconds = time?.long("mtime"),
+                accessedEpochSeconds = time?.long("atime"),
                 posixMode = perm?.int("posix"),
                 isAclMode = perm?.get("is_acl_mode")?.jsonPrimitive?.booleanOrNull == true,
                 canRead = acl?.get("read")?.jsonPrimitive?.booleanOrNull,

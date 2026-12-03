@@ -935,6 +935,16 @@ final class WorkspaceModel {
 
     private func startInitialModule() async {
         defer { if !Task.isCancelled { hasStartedModules = true } }
+        if let preserved = section, canActivate(preserved) {
+            if case .files(let path) = preserved {
+                await load()
+                guard isFileModuleEnabled, !requiresReauthentication else { return }
+                await navigate(to: path.isEmpty ? "/" : path, recordingHistory: false)
+                return
+            }
+            await activate(preserved)
+            return
+        }
         if isFileModuleEnabled {
             section = .files("/")
             await load()

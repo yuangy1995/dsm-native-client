@@ -2,6 +2,7 @@ package io.github.qwertyuiop1995.dsmnativeclient.feature.vms.ui
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,19 +10,27 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,9 +44,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -48,9 +59,13 @@ import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashCard
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDestructiveConfirmDialog
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashPillBadge
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashStateContainer
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.ToastFeedbackBridge
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.PageLoadState
+import io.github.qwertyuiop1995.dsmnativeclient.core.model.MutationResult
 import io.github.qwertyuiop1995.dsmnativeclient.core.model.WorkspaceSection
 import io.github.qwertyuiop1995.dsmnativeclient.core.session.ConnectedWorkspace
+import io.github.qwertyuiop1995.dsmnativeclient.core.ui.LocalTabActive
+import io.github.qwertyuiop1995.dsmnativeclient.core.ui.TabRefreshPolicy
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmFailure
 import io.github.qwertyuiop1995.dsmnativeclient.feature.vms.data.*
 import io.github.qwertyuiop1995.dsmnativeclient.localization.localize
@@ -67,10 +82,13 @@ fun VmmScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repository = remember(workspace.owner) { VmmRepository(workspace) }
+    val actionCompletedLabel = stringResource(R.string.action_completed)
+    val operationNotCompletedLabel = stringResource(R.string.operation_not_completed)
 
     if (!workspace.isModuleAllowed(WorkspaceSection.VMS)) {
         LanStashStateContainer(
             state = PageLoadState.EMPTY,
+            emptyIcon = Icons.Outlined.Computer,
             emptyTitle = stringResource(R.string.module_unavailable_title),
             emptyDescription = stringResource(R.string.module_unavailable_vms),
             modifier = modifier,
@@ -78,20 +96,30 @@ fun VmmScreen(
         return
     }
 
-    var activeTab by remember(workspace.owner) { mutableStateOf(VmmTab.GUESTS) }
+    val ownerKey = workspace.owner.toString()
+    var activeTab by rememberSaveable(ownerKey) { mutableStateOf(VmmTab.GUESTS) }
     var guests by remember(workspace.owner) { mutableStateOf<List<VmmGuestItem>>(emptyList()) }
     var networks by remember(workspace.owner) { mutableStateOf<List<VmmNetworkItem>>(emptyList()) }
     var images by remember(workspace.owner) { mutableStateOf<List<VmmImageItem>>(emptyList()) }
     var loading by remember(workspace.owner) { mutableStateOf(true) }
     var errorFailure by remember(workspace.owner) { mutableStateOf<DsmFailure?>(null) }
+    var busyVmId by remember(workspace.owner) { mutableStateOf<String?>(null) }
+    var bannerMessage by remember(workspace.owner) { mutableStateOf<String?>(null) }
+    var bannerIsError by remember(workspace.owner) { mutableStateOf(false) }
 
     var deleteGuest by remember { mutableStateOf<VmmGuestItem?>(null) }
     var consoleGuest by remember { mutableStateOf<VmmGuestItem?>(null) }
 
-    fun loadCurrent() {
+    val isTabActive = LocalTabActive.current
+    var lastLoadedAtMillis by remember(workspace.owner) { mutableStateOf(0L) }
+    var wasTabActive by remember(workspace.owner) { mutableStateOf(true) }
+
+    fun loadCurrent(silent: Boolean = false) {
         scope.launch {
-            loading = true
-            errorFailure = null
+            if (!silent) {
+                loading = true
+                errorFailure = null
+            }
             try {
                 when (activeTab) {
                     VmmTab.GUESTS -> guests = repository.listGuests()
@@ -99,31 +127,51 @@ fun VmmScreen(
                     VmmTab.IMAGES -> images = repository.listImages()
                 }
             } catch (error: DsmFailure) {
-                errorFailure = error
+                if (!silent) errorFailure = error
             } finally {
                 loading = false
+                lastLoadedAtMillis = System.currentTimeMillis()
             }
         }
     }
 
     LaunchedEffect(workspace.owner, activeTab) { loadCurrent() }
+    LaunchedEffect(isTabActive) {
+        if (isTabActive && !wasTabActive && TabRefreshPolicy.shouldSilentRefresh(lastLoadedAtMillis)) {
+            loadCurrent(silent = true)
+        }
+        wasTabActive = isTabActive
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            FilterChip(selected = activeTab == VmmTab.GUESTS, onClick = { activeTab = VmmTab.GUESTS }, label = { Text(stringResource(R.string.vms_tab_guests)) })
-            FilterChip(selected = activeTab == VmmTab.NETWORKS, onClick = { activeTab = VmmTab.NETWORKS }, label = { Text(stringResource(R.string.vms_tab_networks)) })
-            FilterChip(selected = activeTab == VmmTab.IMAGES, onClick = { activeTab = VmmTab.IMAGES }, label = { Text(stringResource(R.string.vms_tab_images)) })
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilterChip(selected = activeTab == VmmTab.GUESTS, onClick = { activeTab = VmmTab.GUESTS }, label = { Text(stringResource(R.string.vms_tab_guests)) })
+                FilterChip(selected = activeTab == VmmTab.NETWORKS, onClick = { activeTab = VmmTab.NETWORKS }, label = { Text(stringResource(R.string.vms_tab_networks)) })
+                FilterChip(selected = activeTab == VmmTab.IMAGES, onClick = { activeTab = VmmTab.IMAGES }, label = { Text(stringResource(R.string.vms_tab_images)) })
+            }
             IconButton(onClick = { loadCurrent() }) {
                 Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.action_refresh))
             }
         }
+
+        ToastFeedbackBridge(
+            message = bannerMessage,
+            isError = bannerIsError,
+            onConsumed = { bannerMessage = null },
+        )
 
         val pageState = when {
             loading -> PageLoadState.LOADING
@@ -147,6 +195,20 @@ fun VmmScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(guests, key = { it.id }) { vm ->
+                        var menuExpanded by remember(vm.id) { mutableStateOf(false) }
+                        val ramLabel = if (vm.vramSizeMb >= 1024L && vm.vramSizeMb % 1024L == 0L) {
+                            "${vm.vramSizeMb / 1024L} GB"
+                        } else if (vm.vramSizeMb >= 1024L) {
+                            String.format("%.1f GB", vm.vramSizeMb / 1024.0)
+                        } else {
+                            "${vm.vramSizeMb} MB"
+                        }
+                        val statusLabel = when (vm.status.lowercase()) {
+                            "running" -> stringResource(R.string.status_running)
+                            "shutdown", "stopped" -> stringResource(R.string.status_stopped)
+                            "paused", "suspended" -> stringResource(R.string.downloads_status_paused)
+                            else -> vm.status
+                        }
                         LanStashCard(modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -156,39 +218,109 @@ fun VmmScreen(
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(text = vm.name, style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        text = "${vm.vcpuCount} vCPU · ${vm.vramSizeMb} MB",
+                                        text = "${vm.vcpuCount} vCPU · $ramLabel",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                    LanStashPillBadge(label = vm.status)
+                                    LanStashPillBadge(
+                                        label = statusLabel,
+                                        color = if (vm.isRunning) Color(0xFF1E8E4E).copy(alpha = 0.16f) else LanStashTheme.palette.glassTint,
+                                        textColor = if (vm.isRunning) Color(0xFF1F7A44) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
-                                Row {
-                                    IconButton(onClick = {
-                                        scope.launch {
-                                            repository.powerAction(vm.id, if (vm.isRunning) "shutdown" else "poweron")
-                                            loadCurrent()
+                                val isBusy = busyVmId == vm.id
+                                fun runVmPower(action: String) {
+                                    scope.launch {
+                                        busyVmId = vm.id
+                                        bannerMessage = null
+                                        val res = repository.powerAction(vm.id, action)
+                                        busyVmId = null
+                                        when (res) {
+                                            is MutationResult.ConfirmedSuccess -> {
+                                                bannerIsError = false
+                                                bannerMessage = actionCompletedLabel
+                                            }
+                                            is MutationResult.ConfirmedFailure -> {
+                                                bannerIsError = true
+                                                bannerMessage = res.failure.localize(context).message
+                                            }
+                                            is MutationResult.PermissionDenied -> {
+                                                bannerIsError = true
+                                                bannerMessage = res.failure.localize(context).message
+                                            }
+                                            is MutationResult.Unsupported -> {
+                                                bannerIsError = true
+                                                bannerMessage = res.failure.localize(context).message
+                                            }
+                                            else -> {
+                                                bannerIsError = true
+                                                bannerMessage = operationNotCompletedLabel
+                                            }
                                         }
-                                    }) {
-                                        Icon(
-                                            imageVector = if (vm.isRunning) Icons.Outlined.PowerSettingsNew else Icons.Outlined.PlayArrow,
-                                            contentDescription = stringResource(if (vm.isRunning) R.string.nas_shutdown else R.string.action_start),
+                                        loadCurrent()
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (isBusy) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier
+                                                .padding(horizontal = 12.dp)
+                                                .size(20.dp),
+                                            strokeWidth = 2.dp,
+                                            color = LanStashTheme.palette.accent,
                                         )
-                                    }
-                                    IconButton(onClick = {
-                                        scope.launch {
-                                            repository.powerAction(vm.id, "reboot")
-                                            loadCurrent()
-                                        }
-                                    }) {
-                                        Icon(Icons.Outlined.RestartAlt, contentDescription = stringResource(R.string.action_restart))
-                                    }
-                                    if (vm.isRunning) {
+                                    } else if (vm.isRunning) {
                                         IconButton(onClick = { consoleGuest = vm }) {
                                             Icon(Icons.Outlined.Terminal, contentDescription = stringResource(R.string.vms_console), tint = LanStashTheme.palette.accent)
                                         }
+                                    } else {
+                                        IconButton(enabled = busyVmId == null, onClick = { runVmPower("poweron") }) {
+                                            Icon(Icons.Outlined.PlayArrow, contentDescription = stringResource(R.string.action_start), tint = LanStashTheme.palette.accent)
+                                        }
                                     }
-                                    IconButton(onClick = { deleteGuest = vm }) {
-                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = stringResource(R.string.action_delete), tint = MaterialTheme.colorScheme.error)
+                                    Box {
+                                        IconButton(enabled = busyVmId == null, onClick = { menuExpanded = true }) {
+                                            Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.action_more))
+                                        }
+                                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                            if (vm.isRunning) {
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.action_restart)) },
+                                                    leadingIcon = { Icon(Icons.Outlined.RestartAlt, contentDescription = null) },
+                                                    onClick = {
+                                                        menuExpanded = false
+                                                        runVmPower("reboot")
+                                                    },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.nas_shutdown)) },
+                                                    leadingIcon = { Icon(Icons.Outlined.PowerSettingsNew, contentDescription = null) },
+                                                    onClick = {
+                                                        menuExpanded = false
+                                                        runVmPower("shutdown")
+                                                    },
+                                                )
+                                            }
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        stringResource(R.string.action_delete),
+                                                        color = MaterialTheme.colorScheme.error,
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        Icons.Outlined.DeleteOutline,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                    )
+                                                },
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    deleteGuest = vm
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -248,13 +380,17 @@ private fun VmmConsoleOverlay(
     onDismiss: () -> Unit,
 ) {
     var trackpadMode by remember { mutableStateOf(true) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
         Surface(modifier = Modifier.fillMaxSize(), color = LanStashTheme.palette.previewCanvas) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
                 Surface(color = LanStashTheme.palette.surface) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .statusBarsPadding()
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,

@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
@@ -29,6 +31,9 @@ import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,10 +48,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import android.content.ClipboardManager
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -55,9 +62,15 @@ import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashCard
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashProgressCard
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSearchBar
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashStateContainer
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.ToastFeedbackBridge
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.PageLoadState
+import io.github.qwertyuiop1995.dsmnativeclient.core.model.MutationResult
 import io.github.qwertyuiop1995.dsmnativeclient.core.model.WorkspaceSection
 import io.github.qwertyuiop1995.dsmnativeclient.core.session.ConnectedWorkspace
+import io.github.qwertyuiop1995.dsmnativeclient.core.ui.LocalTabActive
+import io.github.qwertyuiop1995.dsmnativeclient.core.ui.TabRefreshPolicy
+import io.github.qwertyuiop1995.dsmnativeclient.core.ui.NasFolderPickerDialog
+import io.github.qwertyuiop1995.dsmnativeclient.core.ui.resolveDisplayFilename
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmFailure
 import io.github.qwertyuiop1995.dsmnativeclient.feature.downloads.data.*
 import io.github.qwertyuiop1995.dsmnativeclient.feature.files.ui.formatByteSize
@@ -73,9 +86,10 @@ fun DownloadsScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val repository = remember(workspace.owner) { DownloadStationRepository(workspace) }
+    val actionCompletedLabel = stringResource(R.string.action_completed)
+    val operationNotCompletedLabel = stringResource(R.string.operation_not_completed)
 
     if (!workspace.isModuleAllowed(WorkspaceSection.DOWNLOADS)) {
         LanStashStateContainer(
@@ -87,23 +101,34 @@ fun DownloadsScreen(
         return
     }
 
-    var activeTab by remember(workspace.owner) { mutableStateOf(DownloadsTab.TASKS) }
+    val ownerKey = workspace.owner.toString()
+    var activeTab by rememberSaveable(ownerKey) { mutableStateOf(DownloadsTab.TASKS) }
     var tasks by remember(workspace.owner) { mutableStateOf<List<DownloadTaskItem>>(emptyList()) }
     var stats by remember(workspace.owner) { mutableStateOf(DownloadStats(0, 0)) }
     var rssSites by remember(workspace.owner) { mutableStateOf<List<RssSite>>(emptyList()) }
-    var btQuery by remember(workspace.owner) { mutableStateOf("") }
+    var btQuery by rememberSaveable(ownerKey) { mutableStateOf("") }
     var btResults by remember(workspace.owner) { mutableStateOf<List<BtSearchResult>>(emptyList()) }
     var loading by remember(workspace.owner) { mutableStateOf(true) }
     var errorFailure by remember(workspace.owner) { mutableStateOf<DsmFailure?>(null) }
+    var busyTaskId by remember(workspace.owner) { mutableStateOf<String?>(null) }
+    var bannerMessage by remember(workspace.owner) { mutableStateOf<String?>(null) }
+    var bannerIsError by remember(workspace.owner) { mutableStateOf(false) }
 
     var showCreateUrlDialog by remember { mutableStateOf(false) }
     var editDestTask by remember { mutableStateOf<DownloadTaskItem?>(null) }
     var deleteTask by remember { mutableStateOf<DownloadTaskItem?>(null) }
+    var pendingTorrentUri by remember { mutableStateOf<android.net.Uri?>(null) }
 
-    fun loadCurrent() {
+    val isTabActive = LocalTabActive.current
+    var lastLoadedAtMillis by remember(workspace.owner) { mutableStateOf(0L) }
+    var wasTabActive by remember(workspace.owner) { mutableStateOf(true) }
+
+    fun loadCurrent(silent: Boolean = false) {
         scope.launch {
-            loading = true
-            errorFailure = null
+            if (!silent) {
+                loading = true
+                errorFailure = null
+            }
             try {
                 when (activeTab) {
                     DownloadsTab.TASKS -> {
@@ -114,57 +139,84 @@ fun DownloadsScreen(
                     DownloadsTab.BT_SEARCH -> if (btQuery.isNotBlank()) btResults = repository.btSearch(btQuery)
                 }
             } catch (error: DsmFailure) {
-                errorFailure = error
+                if (!silent) errorFailure = error
             } finally {
                 loading = false
+                lastLoadedAtMillis = System.currentTimeMillis()
             }
         }
     }
 
     LaunchedEffect(workspace.owner, activeTab) { loadCurrent() }
+    LaunchedEffect(isTabActive) {
+        if (isTabActive && !wasTabActive && TabRefreshPolicy.shouldSilentRefresh(lastLoadedAtMillis)) {
+            loadCurrent(silent = true)
+        }
+        wasTabActive = isTabActive
+    }
 
     val torrentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val resolver = context.contentResolver
-            val name = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "task.torrent" } ?: "task.torrent"
-            val size = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length }?.takeIf { it > 0 } ?: 0L
-            repository.createFromFile(
-                filename = name,
-                contentType = resolver.getType(uri),
-                contentLength = size,
-                destination = null,
-                openInputStream = { requireNotNull(resolver.openInputStream(uri)) },
-            )
-            loadCurrent()
-        }
+        if (uri != null) pendingTorrentUri = uri
     }
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            FilterChip(selected = activeTab == DownloadsTab.TASKS, onClick = { activeTab = DownloadsTab.TASKS }, label = { Text(stringResource(R.string.downloads_tab_tasks)) })
-            FilterChip(selected = activeTab == DownloadsTab.BT_SEARCH, onClick = { activeTab = DownloadsTab.BT_SEARCH }, label = { Text(stringResource(R.string.downloads_tab_bt)) })
-            FilterChip(selected = activeTab == DownloadsTab.RSS, onClick = { activeTab = DownloadsTab.RSS }, label = { Text(stringResource(R.string.downloads_tab_rss)) })
-            OutlinedButton(onClick = { showCreateUrlDialog = true }, shape = RoundedCornerShape(10.dp)) {
-                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text(stringResource(R.string.downloads_add_link))
-            }
-            IconButton(onClick = { torrentPicker.launch(arrayOf("*/*")) }) {
-                Icon(Icons.Outlined.UploadFile, contentDescription = stringResource(R.string.downloads_add_torrent))
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilterChip(selected = activeTab == DownloadsTab.TASKS, onClick = { activeTab = DownloadsTab.TASKS }, label = { Text(stringResource(R.string.downloads_tab_tasks)) })
+                FilterChip(selected = activeTab == DownloadsTab.BT_SEARCH, onClick = { activeTab = DownloadsTab.BT_SEARCH }, label = { Text(stringResource(R.string.downloads_tab_bt)) })
+                FilterChip(selected = activeTab == DownloadsTab.RSS, onClick = { activeTab = DownloadsTab.RSS }, label = { Text(stringResource(R.string.downloads_tab_rss)) })
             }
             IconButton(onClick = { loadCurrent() }) {
                 Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.action_refresh))
             }
         }
 
+        ToastFeedbackBridge(
+            message = bannerMessage,
+            isError = bannerIsError,
+            onConsumed = { bannerMessage = null },
+        )
+
         if (activeTab == DownloadsTab.TASKS) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = { showCreateUrlDialog = true },
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.size(4.dp))
+                    Text(stringResource(R.string.downloads_add_link))
+                }
+                OutlinedButton(
+                    onClick = { torrentPicker.launch(arrayOf("*/*")) },
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.size(4.dp))
+                    Text(stringResource(R.string.downloads_add_torrent))
+                }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -217,28 +269,80 @@ fun DownloadsScreen(
                 ) {
                     items(tasks, key = { it.id }) { task ->
                         val isPaused = task.status.equals("paused", ignoreCase = true)
+                        val isFinished = task.status.equals("finished", ignoreCase = true) ||
+                            task.status.equals("finishing", ignoreCase = true)
+                        var menuExpanded by remember(task.id) { mutableStateOf(false) }
                         LanStashProgressCard(
                             title = task.title,
-                            subtitle = "${task.status} · ${formatByteSize(task.downloadedBytes)} / ${formatByteSize(task.size)}",
+                            subtitle = "${downloadStatusLabel(task.status)} · ${formatByteSize(task.downloadedBytes)} / ${formatByteSize(task.size)}",
                             progress = task.progress,
+                            progressColor = if (isFinished) Color(0xFF2E9E5B) else LanStashTheme.palette.accent,
                             trailing = {
-                                Row {
-                                    IconButton(onClick = {
-                                        scope.launch {
-                                            repository.pauseOrResume(listOf(task.id), pause = !isPaused)
-                                            loadCurrent()
-                                        }
-                                    }) {
-                                        Icon(
-                                            imageVector = if (isPaused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
-                                            contentDescription = stringResource(if (isPaused) R.string.action_resume else R.string.action_pause),
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (busyTaskId == task.id) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier
+                                                .padding(horizontal = 12.dp)
+                                                .size(20.dp),
+                                            strokeWidth = 2.dp,
+                                            color = LanStashTheme.palette.accent,
                                         )
+                                    } else if (!isFinished) {
+                                        IconButton(
+                                            enabled = busyTaskId == null,
+                                            onClick = {
+                                                scope.launch {
+                                                    busyTaskId = task.id
+                                                    bannerMessage = null
+                                                    val res = repository.pauseOrResume(listOf(task.id), pause = !isPaused)
+                                                    busyTaskId = null
+                                                    if (res is MutationResult.ConfirmedFailure) {
+                                                        bannerIsError = true
+                                                        bannerMessage = res.failure.localize(context).message
+                                                    }
+                                                    loadCurrent()
+                                                }
+                                            },
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isPaused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
+                                                contentDescription = stringResource(if (isPaused) R.string.action_resume else R.string.action_pause),
+                                            )
+                                        }
                                     }
-                                    IconButton(onClick = { editDestTask = task }) {
-                                        Icon(Icons.Outlined.Folder, contentDescription = stringResource(R.string.downloads_edit_destination))
-                                    }
-                                    IconButton(onClick = { deleteTask = task }) {
-                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = stringResource(R.string.action_delete), tint = MaterialTheme.colorScheme.error)
+                                    Box {
+                                        IconButton(onClick = { menuExpanded = true }) {
+                                            Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.action_more))
+                                        }
+                                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.downloads_edit_destination)) },
+                                                leadingIcon = { Icon(Icons.Outlined.Folder, contentDescription = null) },
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    editDestTask = task
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        stringResource(R.string.action_delete),
+                                                        color = MaterialTheme.colorScheme.error,
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        Icons.Outlined.DeleteOutline,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                    )
+                                                },
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    deleteTask = task
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             },
@@ -301,71 +405,143 @@ fun DownloadsScreen(
 
     if (showCreateUrlDialog) {
         val clipText = remember {
-            clipboard.getText()?.text?.trim()?.takeIf {
+            val clipboard = context.getSystemService(ClipboardManager::class.java)
+            val clipText = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+            clipText?.trim()?.takeIf {
                 it.startsWith("magnet:", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
             }.orEmpty()
         }
         var urlText by remember { mutableStateOf(clipText) }
-        var destText by remember { mutableStateOf("") }
+        var selectedDest by remember { mutableStateOf<String?>(null) }
+        var showDestPicker by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showCreateUrlDialog = false },
             containerColor = LanStashTheme.palette.surface,
             title = { Text(stringResource(R.string.downloads_add_link)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = urlText,
                         onValueChange = { urlText = it },
                         label = { Text(stringResource(R.string.downloads_link_label)) },
                         shape = RoundedCornerShape(10.dp),
                     )
-                    OutlinedTextField(
-                        value = destText,
-                        onValueChange = { destText = it },
-                        label = { Text(stringResource(R.string.files_destination_path)) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                    )
+                    LanStashCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { showDestPicker = true },
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.files_destination_path),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = selectedDest?.let { "/$it" } ?: stringResource(R.string.downloads_default_folder),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                            Icon(Icons.Outlined.Folder, contentDescription = null, tint = LanStashTheme.palette.folderIcon)
+                        }
+                    }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    showCreateUrlDialog = false
-                    scope.launch {
-                        repository.createFromUri(urlText, destText.takeIf { it.isNotBlank() })
-                        loadCurrent()
-                    }
-                }) { Text(stringResource(R.string.action_confirm)) }
+                Button(
+                    enabled = urlText.isNotBlank(),
+                    onClick = {
+                        val targetUrl = urlText.trim()
+                        showCreateUrlDialog = false
+                        scope.launch {
+                            val res = repository.createFromUri(targetUrl, selectedDest)
+                            when (res) {
+                                is MutationResult.ConfirmedSuccess -> {
+                                    bannerIsError = false
+                                    bannerMessage = actionCompletedLabel
+                                }
+                                is MutationResult.ConfirmedFailure -> {
+                                    bannerIsError = true
+                                    bannerMessage = res.failure.localize(context).message
+                                }
+                                is MutationResult.PermissionDenied -> {
+                                    bannerIsError = true
+                                    bannerMessage = res.failure.localize(context).message
+                                }
+                                is MutationResult.Unsupported -> {
+                                    bannerIsError = true
+                                    bannerMessage = res.failure.localize(context).message
+                                }
+                                else -> {
+                                    bannerIsError = true
+                                    bannerMessage = operationNotCompletedLabel
+                                }
+                            }
+                            loadCurrent()
+                        }
+                    },
+                ) { Text(stringResource(R.string.action_confirm)) }
             },
             dismissButton = { TextButton(onClick = { showCreateUrlDialog = false }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+        if (showDestPicker) {
+            NasFolderPickerDialog(
+                workspace = workspace,
+                title = stringResource(R.string.downloads_edit_destination),
+                initialPath = selectedDest.orEmpty(),
+                stripLeadingSlash = true,
+                onSelect = { chosen ->
+                    selectedDest = chosen
+                    showDestPicker = false
+                },
+                onDismiss = { showDestPicker = false },
+            )
+        }
+    }
+
+    pendingTorrentUri?.let { uri ->
+        NasFolderPickerDialog(
+            workspace = workspace,
+            title = stringResource(R.string.downloads_choose_torrent_folder),
+            stripLeadingSlash = true,
+            onSelect = { dest ->
+                pendingTorrentUri = null
+                scope.launch {
+                    val resolver = context.contentResolver
+                    val name = resolveDisplayFilename(context, uri, fallback = "task.torrent")
+                    val size = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length }?.takeIf { it > 0 } ?: 0L
+                    repository.createFromFile(
+                        filename = name,
+                        contentType = resolver.getType(uri),
+                        contentLength = size,
+                        destination = dest,
+                        openInputStream = { requireNotNull(resolver.openInputStream(uri)) },
+                    )
+                    loadCurrent()
+                }
+            },
+            onDismiss = { pendingTorrentUri = null },
         )
     }
 
     editDestTask?.let { task ->
-        var dest by remember(task.id) { mutableStateOf(task.destination) }
-        AlertDialog(
-            onDismissRequest = { editDestTask = null },
-            containerColor = LanStashTheme.palette.surface,
-            title = { Text(stringResource(R.string.downloads_edit_destination)) },
-            text = {
-                OutlinedTextField(
-                    value = dest,
-                    onValueChange = { dest = it },
-                    label = { Text(stringResource(R.string.files_destination_path)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                )
+        NasFolderPickerDialog(
+            workspace = workspace,
+            title = stringResource(R.string.downloads_edit_destination),
+            initialPath = task.destination,
+            stripLeadingSlash = true,
+            onSelect = { chosen ->
+                editDestTask = null
+                scope.launch {
+                    repository.editDestination(task.id, chosen)
+                    loadCurrent()
+                }
             },
-            confirmButton = {
-                Button(onClick = {
-                    editDestTask = null
-                    scope.launch {
-                        repository.editDestination(task.id, dest)
-                        loadCurrent()
-                    }
-                }) { Text(stringResource(R.string.action_save)) }
-            },
-            dismissButton = { TextButton(onClick = { editDestTask = null }) { Text(stringResource(R.string.action_cancel)) } },
+            onDismiss = { editDestTask = null },
         )
     }
 
@@ -396,4 +572,17 @@ fun DownloadsScreen(
             dismissButton = { TextButton(onClick = { deleteTask = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
+}
+
+@Composable
+private fun downloadStatusLabel(status: String): String = when (status.lowercase()) {
+    "waiting", "filehosting_waiting" -> stringResource(R.string.downloads_status_waiting)
+    "downloading" -> stringResource(R.string.downloads_status_downloading)
+    "paused" -> stringResource(R.string.downloads_status_paused)
+    "finishing", "finished" -> stringResource(R.string.downloads_status_finished)
+    "seeding" -> stringResource(R.string.downloads_status_seeding)
+    "hash_checking" -> stringResource(R.string.downloads_status_checking)
+    "extracting" -> stringResource(R.string.downloads_status_extracting)
+    "error" -> stringResource(R.string.downloads_status_error)
+    else -> stringResource(R.string.downloads_status_unknown)
 }

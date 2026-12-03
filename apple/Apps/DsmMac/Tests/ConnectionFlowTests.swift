@@ -122,12 +122,16 @@ private actor RecordingAuthRepository: AuthRepository {
     private(set) var clearSessionCallCount = 0
     private(set) var logoutCallCount = 0
     private(set) var loginCallCount = 0
-    private let failingHosts: Set<String>
+    private var failingHosts: Set<String>
     private let restoredSession: AuthSession?
 
     init(failingHosts: Set<String> = [], restoredSession: AuthSession? = nil) {
         self.failingHosts = failingHosts
         self.restoredSession = restoredSession
+    }
+
+    func setFailingHosts(_ hosts: Set<String>) {
+        failingHosts = hosts
     }
 
     func discover(profile: NasProfile) async throws -> CapabilitySet {
@@ -1023,6 +1027,47 @@ final class ConnectionFlowTests: XCTestCase {
         XCTAssertEqual(model.workspace?.profile.id, second.id)
         let loginHost = await repository.loginHost
         XCTAssertEqual(loginHost, "second.local")
+    }
+
+    @MainActor
+    func test离开局域网切换至其他WiFi再切回同局域网时自动完成双向切换() async {
+        let suiteName = "ConnectionFlowTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let localHost = "192-168-1-20.family-nas.direct.quickconnect.to"
+        let externalHost = "family-nas.direct.quickconnect.to"
+        let relayHost = "family-nas.r1.quickconnect.to"
+        let resolver = RecordingQuickConnectResolver(
+            endpoints: [
+                QuickConnectEndpoint(host: localHost, port: 5_001, kind: .local),
+                QuickConnectEndpoint(host: externalHost, port: 5_001, kind: .external)
+            ],
+            relayEndpoint: QuickConnectEndpoint(host: relayHost, port: 443, kind: .relay)
+        )
+        let repository = RecordingAuthRepository()
+        let model = AppModel(
+            profileStore: NasProfileStore(defaults: defaults),
+            authRepository: repository,
+            quickConnectResolver: resolver,
+            routeSessionValidator: { _, _, _ in true }
+        )
+        model.host = "family-nas"
+        model.account = "user"
+        model.password = "password"
+
+        await model.connect()
+        XCTAssertEqual(model.currentConnectionRoute, .local)
+
+        // 切换到外部 Wi-Fi（局域网与公网直连不可达） -> 自动回落到 QuickConnect 中继
+        await repository.setFailingHosts([localHost, externalHost])
+        await model.reevaluateConnectedRoutes()
+        XCTAssertEqual(model.currentConnectionRoute, .quickConnect)
+
+        // 切回与 NAS 相同的局域网 Wi-Fi -> 自动探测并升级回局域网直连
+        await repository.setFailingHosts([])
+        await model.reevaluateConnectedRoutes()
+        XCTAssertEqual(model.currentConnectionRoute, .local)
+        XCTAssertNotNil(model.workspace)
     }
 }
 

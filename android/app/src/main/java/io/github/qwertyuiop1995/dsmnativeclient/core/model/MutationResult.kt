@@ -29,9 +29,11 @@ fun DsmFailure.toMutationResult(submitted: Boolean): MutationResult<Nothing> = w
 }
 
 enum class ConnectionRoute {
-    LOCAL,
-    EXTERNAL,
-    QUICK_CONNECT,
+    LOCAL_DIRECT,
+    EXTERNAL_DIRECT,
+    QUICK_CONNECT_LAN,
+    QUICK_CONNECT_WAN,
+    QUICK_CONNECT_RELAY,
 }
 
 enum class WorkspaceSection {

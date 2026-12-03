@@ -26,7 +26,7 @@ data class PhotoItem(
     val width: Int = 0,
     val height: Int = 0,
     val orientation: Int = 1,
-    val durationSeconds: Double? = null,
+    val durationMillis: Long? = null,
     val description: String = "",
     val rating: Int = 0,
     val camera: String? = null,
@@ -55,6 +55,8 @@ data class PhotoAlbum(
     val passphrase: String?,
     val isFrozen: Boolean,
     val isTemporaryShared: Boolean,
+    val coverUnitId: Int? = null,
+    val coverCacheKey: String? = null,
 )
 
 data class PhotoPerson(
@@ -63,6 +65,9 @@ data class PhotoPerson(
     val itemCount: Int,
     val visible: Boolean,
     val space: PhotoSpace,
+    val coverUnitId: Int? = null,
+    val coverCacheKey: String? = null,
+    val coverType: String = "person",
 )
 
 data class PhotoConcept(

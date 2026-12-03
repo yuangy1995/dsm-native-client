@@ -18,7 +18,21 @@ data class ChatChannel(
     val unreadCount: Int = 0,
     val lastPostAt: Long = 0L,
     val totalMemberCount: Int = 0,
-)
+    val memberIds: List<Int> = emptyList(),
+    val lastMessageSummary: String = "",
+) {
+    val isDirect: Boolean
+        get() = type.equals("direct", ignoreCase = true) ||
+            type.equals("anonymous", ignoreCase = true) ||
+            (name.isBlank() && totalMemberCount <= 2 && !type.equals("chatbot", ignoreCase = true))
+}
+
+enum class ChatAttachmentKind {
+    IMAGE,
+    VIDEO,
+    AUDIO,
+    FILE,
+}
 
 data class ChatPost(
     val postId: String,
@@ -32,7 +46,17 @@ data class ChatPost(
     val commentCount: Int = 0,
     val threadId: String? = null,
     val fileName: String? = null,
-)
+    val fileMediaType: String? = null,
+    val fileSizeBytes: Long? = null,
+    val hasThumbnail: Boolean = false,
+    val attachmentKind: ChatAttachmentKind? = null,
+    val encrypted: Boolean = false,
+) {
+    val isImageAttachment: Boolean get() = attachmentKind == ChatAttachmentKind.IMAGE
+    val isVideoAttachment: Boolean get() = attachmentKind == ChatAttachmentKind.VIDEO
+    val isAudioAttachment: Boolean get() = attachmentKind == ChatAttachmentKind.AUDIO
+    val hasAttachment: Boolean get() = !fileName.isNullOrBlank()
+}
 
 data class ChatVoteChoice(
     val choiceId: String,
