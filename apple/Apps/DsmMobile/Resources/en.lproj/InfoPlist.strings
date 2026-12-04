@@ -1,3 +1,6 @@
 "CFBundleDisplayName" = "LanStash";
 "CFBundleName" = "LanStash";
 "NSMicrophoneUsageDescription" = "Record voice messages that you choose to send in Chat.";
+"NSPhotoLibraryUsageDescription" = "Select photos and videos to upload to your NAS.";
+"NSPhotoLibraryAddUsageDescription" = "Save photos and videos from your NAS to the system Photos library.";
+"NSLocalNetworkUsageDescription" = "Connect directly to your Synology NAS on the local Wi-Fi network.";

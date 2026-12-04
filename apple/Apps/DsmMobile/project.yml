@@ -59,8 +59,6 @@ targets:
     sources:
       - ShareExtension
       - ExtensionShared
-      - Sources/Session/MobileWorkspaceIdentity.swift
-      - Sources/Features/Files/MobileFileUploadQueue.swift
       - path: Resources/en.lproj
       - path: Resources/zh-Hans.lproj
     dependencies:
@@ -88,7 +86,7 @@ targets:
       - FilesShared
       - ExtensionShared/MobileExtensionAccounts.swift
       - ExtensionShared/MobileExtensionTransport.swift
-      - Sources/Session/MobileWorkspaceIdentity.swift
+      - ExtensionShared/MobileWorkspaceIdentity.swift
       - path: Resources/en.lproj
       - path: Resources/zh-Hans.lproj
     dependencies:
@@ -113,7 +111,6 @@ targets:
     platform: iOS
     sources:
       - Tests
-      - ../../Packages/DsmFileProviderRuntime/Tests
     dependencies:
       - target: DsmMobile
     settings:

@@ -1,3 +1,6 @@
 "CFBundleDisplayName" = "岚仓";
 "CFBundleName" = "岚仓";
 "NSMicrophoneUsageDescription" = "录制由你选择在聊天中发送的语音消息。";
+"NSPhotoLibraryUsageDescription" = "选择本机照片和视频上传到你的 NAS。";
+"NSPhotoLibraryAddUsageDescription" = "将 NAS 中的照片和视频保存到系统相册。";
+"NSLocalNetworkUsageDescription" = "在局域网 Wi-Fi 下直连你的群晖 NAS。";

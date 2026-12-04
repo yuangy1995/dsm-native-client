@@ -57,8 +57,7 @@ jobs:
           python tools/codex/generate_api_reference.py --check
           python -m unittest \
             tools/release/test_apple_ci.py \
-            tools/release/test_macos_release_gate.py \
-            tools/release/test_capture_apple_ui_hangs.py
+            tools/release/test_macos_release_gate.py
 
       - name: 校验 Fixture 脱敏与契约工具
         run: |

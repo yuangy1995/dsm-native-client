@@ -31,6 +31,10 @@ public struct DsmDesktopAppPrivileges: Decodable, Sendable {
         let isLogined: Bool?
     }
 
+    private enum LegacyApplicationKey: String, CodingKey {
+        case legacyDocker = "SYNO.SDS.Docker.Application"
+    }
+
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let role = try container.decodeIfPresent(SessionRole.self, forKey: .session)
@@ -43,6 +47,11 @@ public struct DsmDesktopAppPrivileges: Decodable, Sendable {
         var applications: [DsmDesktopApplication: Bool] = [:]
         for application in DsmDesktopApplication.allCases where values.contains(application) {
             applications[application] = try values.decode(Bool.self, forKey: application)
+        }
+        if applications[.containers] == nil,
+           let legacy = try? container.nestedContainer(keyedBy: LegacyApplicationKey.self, forKey: .applications),
+           legacy.contains(.legacyDocker) {
+            applications[.containers] = try legacy.decode(Bool.self, forKey: .legacyDocker)
         }
         self.applications = applications
         isAdministrator = role?.is_admin == true

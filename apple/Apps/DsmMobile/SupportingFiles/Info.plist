@@ -28,6 +28,12 @@
     <string>$(LANSTASH_MOBILE_SHARED_KEYCHAIN_GROUP)</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Record voice messages that you choose to send in Chat.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Select photos and videos to upload to your NAS.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Save photos and videos from your NAS to the system Photos library.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Connect directly to your Synology NAS on the local Wi-Fi network.</string>
     <key>BGTaskSchedulerPermittedIdentifiers</key>
     <array>
         <string>$(PRODUCT_BUNDLE_IDENTIFIER).transfer.*</string>

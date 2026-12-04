@@ -8828,6 +8828,35 @@ public actor DsmNasAdministrationRepository: NasSettingsRepository {
         }
     }
 
+    func callEnvelope(
+        _ name: String,
+        method: String,
+        version requestedVersion: Int? = nil,
+        parameters: [String: DsmParameterValue] = [:]
+    ) async throws -> DsmDynamicJSON {
+        guard let capability = capabilities[name],
+              let selectedVersion = capability.selectedVersion else {
+            throw unavailableError()
+        }
+        let version = requestedVersion ?? selectedVersion
+        guard capability.minVersion...capability.maxVersion ~= version else {
+            throw unavailableError()
+        }
+        do {
+            return try await client.callEnvelope(
+                path: capability.path,
+                api: capability.name,
+                version: version,
+                method: method,
+                requestFormat: capability.requestFormat,
+                parameters: parameters,
+                credential: credential
+            )
+        } catch let error as DsmNetworkError {
+            throw DsmErrorMapper.map(error)
+        }
+    }
+
     private func taskCommand(
         method: String,
         id: Int,
