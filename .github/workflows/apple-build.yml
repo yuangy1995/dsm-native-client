@@ -12,16 +12,8 @@ on:
           - "all"
           - "macos"
           - "mobile"
-      mobile_mode:
-        description: "移动端测试模式（fast: 完整编译 + 全量单测 + 核心 UI 冒烟；full: iPhone/iPad 8 分片全量 UI 回归）"
-        required: false
-        default: "fast"
-        type: choice
-        options:
-          - "fast"
-          - "full"
   schedule:
-    # 每日北京时间 02:00（UTC 18:00）自动执行完整 Apple 门禁（含 iPhone/iPad 8 分片全量 XCUITest 回归）。
+    # 每日北京时间 02:00（UTC 18:00）自动执行完整 Apple 门禁。
     - cron: "0 18 * * *"
   push:
     # 标签由正式发布流程验收，避免重复启动整轮移动测试并占用发布执行资源。
@@ -58,7 +50,6 @@ jobs:
     outputs:
       run_macos: ${{ steps.detect.outputs.run_macos }}
       run_mobile: ${{ steps.detect.outputs.run_mobile }}
-      mobile_mode: ${{ steps.detect.outputs.mobile_mode }}
     steps:
       - name: 检出仓库
         # v7.0.0
@@ -72,7 +63,6 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           DISPATCH_SCOPE: ${{ inputs.scope || 'all' }}
-          DISPATCH_MOBILE_MODE: ${{ inputs.mobile_mode || 'fast' }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
           HEAD_SHA: ${{ github.sha }}
@@ -81,15 +71,10 @@ jobs:
           if [[ "$EVENT_NAME" == "schedule" ]]; then
             echo "run_macos=true" >> "$GITHUB_OUTPUT"
             echo "run_mobile=true" >> "$GITHUB_OUTPUT"
-            echo "mobile_mode=full" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            mobile_mode="fast"
-            if [[ "$DISPATCH_MOBILE_MODE" == "full" ]]; then
-              mobile_mode="full"
-            fi
             case "$DISPATCH_SCOPE" in
               macos)
                 echo "run_macos=true" >> "$GITHUB_OUTPUT"
@@ -104,7 +89,6 @@ jobs:
                 echo "run_mobile=true" >> "$GITHUB_OUTPUT"
                 ;;
             esac
-            echo "mobile_mode=$mobile_mode" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -119,7 +103,6 @@ jobs:
             echo "无法确定基线提交，保守运行全部 Apple 快速门禁。"
             echo "run_macos=true" >> "$GITHUB_OUTPUT"
             echo "run_mobile=true" >> "$GITHUB_OUTPUT"
-            echo "mobile_mode=fast" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -148,8 +131,7 @@ jobs:
           fi
           echo "run_macos=$run_macos" >> "$GITHUB_OUTPUT"
           echo "run_mobile=$run_mobile" >> "$GITHUB_OUTPUT"
-          echo "mobile_mode=fast" >> "$GITHUB_OUTPUT"
-          echo "Apple scope: run_macos=$run_macos, run_mobile=$run_mobile, mobile_mode=fast"
+          echo "Apple scope: run_macos=$run_macos, run_mobile=$run_mobile"
 
   apple-macos:
     name: shared-macos
@@ -225,242 +207,9 @@ jobs:
           if-no-files-found: error
 
   apple-mobile:
-    name: ${{ matrix.target }}
+    name: ${{ matrix.family }}
     needs: [scope, apple-macos]
-    if: always() && needs.scope.result == 'success' && (needs.apple-macos.result == 'success' || needs.apple-macos.result == 'skipped') && needs.scope.outputs.run_mobile == 'true' && needs.scope.outputs.mobile_mode == 'full'
-    runs-on: macos-26
-    # 模块组包含独立启动的 Files 系统用例，完整回归须留出系统初始化时间。
-    timeout-minutes: ${{ matrix.suite == 'modules' && 360 || 300 }}
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        include:
-          - target: iPhone-workspace
-            family: iPhone
-            suite: workspace
-          - target: iPhone-modules
-            family: iPhone
-            suite: modules
-          - target: iPhone-administration
-            family: iPhone
-            suite: administration
-          - target: iPhone-services
-            family: iPhone
-            suite: services
-          - target: iPad-workspace
-            family: iPad
-            suite: workspace
-          - target: iPad-modules
-            family: iPad
-            suite: modules
-          - target: iPad-administration
-            family: iPad
-            suite: administration
-          - target: iPad-services
-            family: iPad
-            suite: services
-    steps:
-      - name: 检出仓库
-        # v7.0.0
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-
-      - name: 配置锁定 Apple 工具链与 XcodeGen
-        uses: ./.github/actions/setup-apple-toolchain
-
-      - name: 生成 iPhone 与 iPad 工程
-        working-directory: apple/Apps/DsmMobile
-        run: |
-          xcodegen generate
-          git diff --exit-code -- DsmMobile.xcodeproj/project.pbxproj
-
-      - name: 选择并启动当前 Xcode 的移动模拟器
-        shell: bash
-        env:
-          MOBILE_FAMILY: ${{ matrix.family }}
-        run: |
-          xcrun simctl list devices available --json > "$RUNNER_TEMP/mobile-simulators.json"
-          python3 - "$RUNNER_TEMP/mobile-simulators.json" "$MOBILE_FAMILY" >> "$GITHUB_ENV" <<'PYTHON'
-          import json, re, sys
-          data = json.load(open(sys.argv[1]))
-          family = sys.argv[2]
-          candidates = []
-          preferred = {"iPhone": "iPhone 17 Pro", "iPad": "iPad Air 11-inch (M4)"}
-          for runtime, devices in data["devices"].items():
-              match = re.search(r"\.iOS-(\d+(?:-\d+)*)$", runtime)
-              if not match:
-                  continue
-              version = tuple(map(int, match[1].split("-")))
-              for device in devices:
-                  if device.get("isAvailable") and device["name"].startswith(family):
-                      candidates.append((version, device["name"] == preferred[family], device["name"], device["udid"], device["deviceTypeIdentifier"], runtime))
-          if not candidates:
-              raise SystemExit(f"缺少 {family} 可用模拟器，不能跳过移动端测试")
-          version, _, name, device, device_type, runtime_id = max(candidates)
-          print(f"MOBILE_DEVICE={device}")
-          print(f"MOBILE_DEVICE_NAME={name}")
-          print(f"MOBILE_DEVICE_TYPE={device_type}")
-          print(f"MOBILE_RUNTIME_ID={runtime_id}")
-          print(f"MOBILE_RUNTIME={'.'.join(map(str, version))}")
-          PYTHON
-
-      - name: 构建移动应用与全部测试
-        working-directory: apple/Apps/DsmMobile
-        shell: bash
-        run: |
-          echo "Testing $MOBILE_DEVICE_NAME on iOS $MOBILE_RUNTIME"
-          xcrun simctl bootstatus "$MOBILE_DEVICE" -b
-          # 测试宿主临时签名仅用于模拟器钥匙串；不改变正式签名或权限文件。
-          xcodebuild build-for-testing \
-            -project DsmMobile.xcodeproj -scheme DsmMobile \
-            -sdk iphonesimulator -destination "platform=iOS Simulator,id=$MOBILE_DEVICE" \
-            -derivedDataPath "$RUNNER_TEMP/DsmMobile-build" -jobs 3 \
-            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-
-
-      - name: 分组运行全部移动单元与界面回归
-        working-directory: apple/Apps/DsmMobile
-        shell: bash
-        env:
-          MOBILE_TARGET: ${{ matrix.target }}
-          MOBILE_SUITE: ${{ matrix.suite }}
-        run: |
-          # 每台设备四组互补覆盖全部测试；服务设置单独运行，避免已发生的六小时超时。
-          set -o pipefail
-          administration_tests=(
-            MobileDDNSUITests MobileDirectoryUITests MobileNasReadUITests MobileNasStorageUITests
-            MobilePackageCenterUITests MobilePackageControlUITests MobilePackageInstallationUITests MobileRegionUITests
-            MobileScheduledTasksUITests MobileSystemActionsUITests
-          )
-          system_tests=(MobileFilesProviderUITests MobileShareExtensionUITests MobileTransferBackgroundUITests)
-          case "$MOBILE_SUITE" in
-            workspace)
-              test_selection=(-only-testing:DsmMobileUITests/MobileWorkspaceUITests)
-              ;;
-            modules)
-              test_selection=(-only-testing:DsmMobileTests -only-testing:DsmMobileUITests -skip-testing:DsmMobileUITests/MobileWorkspaceUITests -skip-testing:DsmMobileUITests/MobileServiceSettingsUITests)
-              for test_class in "${administration_tests[@]}"; do
-                test_selection+=("-skip-testing:DsmMobileUITests/$test_class")
-              done
-              for test_class in "${system_tests[@]}"; do
-                test_selection+=("-skip-testing:DsmMobileUITests/$test_class")
-              done
-              ;;
-            services)
-              test_selection=(-only-testing:DsmMobileUITests/MobileServiceSettingsUITests)
-              ;;
-            administration)
-              test_selection=()
-              for test_class in "${administration_tests[@]}"; do
-                test_selection+=("-only-testing:DsmMobileUITests/$test_class")
-              done
-              ;;
-            *) echo "未知移动测试分组：$MOBILE_SUITE" >&2; exit 1 ;;
-          esac
-          test_arguments=(
-            test-without-building -project DsmMobile.xcodeproj -scheme DsmMobile
-            -derivedDataPath "$RUNNER_TEMP/DsmMobile-build" -parallel-testing-enabled NO
-          )
-          capture_diagnostics=(
-            python3 "$GITHUB_WORKSPACE/tools/release/capture_apple_ui_hangs.py"
-            --output "$RUNNER_TEMP/DsmMobile-$MOBILE_TARGET-diagnostics"
-          )
-          system_result=0
-          if [[ "$MOBILE_SUITE" == modules ]]; then
-            # Files 服务曾晚于安装登记才发现扩展；只读等待实际提供器，不重试产品添加。
-            mobile_app="$RUNNER_TEMP/DsmMobile-build/Build/Products/Debug-iphonesimulator/DsmMobile.app"
-            files_bundle_id=$(python3 -c 'import plistlib, sys; print(plistlib.load(open(sys.argv[1], "rb"))["CFBundleIdentifier"])' "$mobile_app/PlugIns/DsmFiles.appex/Info.plist")
-            xcrun simctl install "$MOBILE_DEVICE" "$mobile_app"
-            files_tests=$(python3 - "$GITHUB_WORKSPACE/apple/Apps/DsmMobile/UITests/MobileFilesProviderUITests.swift" <<'PYTHON'
-          import re
-          import sys
-          from pathlib import Path
-          names = re.findall(r"\bfunc\s+(test\w+)\s*\(\s*\)", Path(sys.argv[1]).read_text())
-          if not names or len(names) != len(set(names)):
-              raise SystemExit("Files 系统用例列表为空或重复，不能跳过验证")
-          print("\n".join(names))
-          PYTHON
-            )
-            files_index=0
-            files_device=""
-            xcrun simctl shutdown "$MOBILE_DEVICE"
-            cleanup_files_device() {
-              if [[ -n "$files_device" ]]; then
-                xcrun simctl shutdown "$files_device" >/dev/null 2>&1 || true
-                xcrun simctl delete "$files_device" || true
-              fi
-            }
-            trap cleanup_files_device EXIT
-            while IFS= read -r test_name; do
-              files_index=$((files_index + 1))
-              # 每例新建同型号/运行时设备，不继承选择器缓存或克隆模板中的系统索引数据库。
-              files_device=$(xcrun simctl create "LanStash-$MOBILE_TARGET-files-$files_index" "$MOBILE_DEVICE_TYPE" "$MOBILE_RUNTIME_ID")
-              test -n "$files_device"
-              xcrun simctl bootstatus "$files_device" -b
-              xcrun simctl install "$files_device" "$mobile_app"
-              files_discovered=false
-              for attempt in {1..60}; do
-                discovered=$(xcrun simctl spawn "$files_device" fileproviderctl dump "$files_bundle_id")
-                if printf '%s\n' "$discovered" | grep -Fx "$files_bundle_id" >/dev/null; then
-                  files_discovered=true
-                  break
-                fi
-                sleep 2
-              done
-              if [[ "$files_discovered" != true ]]; then
-                echo "系统尚未发现 Files 扩展，当前用例未执行：$test_name" >&2
-                if [[ "$system_result" -eq 0 ]]; then system_result=1; fi
-              else
-                xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$files_device" \
-                  -resultBundlePath "$RUNNER_TEMP/DsmMobile-$MOBILE_TARGET-system-files-$files_index.xcresult" \
-                  "-only-testing:DsmMobileUITests/MobileFilesProviderUITests/$test_name" \
-                  2>&1 | "${capture_diagnostics[@]}" --device "$files_device" || {
-                    failed_result=$?
-                    if [[ "$system_result" -eq 0 ]]; then system_result=$failed_result; fi
-                  }
-              fi
-              # 用例仍须自行完成域清理；独立结果封存后只回收本例新建的模拟器。
-              xcrun simctl shutdown "$files_device"
-              xcrun simctl delete "$files_device"
-              files_device=""
-            done <<< "$files_tests"
-            trap - EXIT
-            xcrun simctl bootstatus "$MOBILE_DEVICE" -b
-            # 其余系统用例独立封存结果，Files 失败不能省略分享和后台回归。
-            system_selection=()
-            for test_class in "${system_tests[@]}"; do
-              if [[ "$test_class" != MobileFilesProviderUITests ]]; then
-                system_selection+=("-only-testing:DsmMobileUITests/$test_class")
-              fi
-            done
-            xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$MOBILE_DEVICE" \
-              -resultBundlePath "$RUNNER_TEMP/DsmMobile-$MOBILE_TARGET-system.xcresult" \
-              "${system_selection[@]}" 2>&1 | "${capture_diagnostics[@]}" --device "$MOBILE_DEVICE" || {
-                failed_result=$?
-                if [[ "$system_result" -eq 0 ]]; then system_result=$failed_result; fi
-              }
-          fi
-          suite_result=0
-          xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$MOBILE_DEVICE" \
-            -resultBundlePath "$RUNNER_TEMP/DsmMobile-$MOBILE_TARGET.xcresult" \
-            "${test_selection[@]}" 2>&1 | "${capture_diagnostics[@]}" --device "$MOBILE_DEVICE" || suite_result=$?
-          # 首段失败仍运行余下测试，两段任一失败均保留失败退出码。
-          if [[ "$system_result" -ne 0 ]]; then exit "$system_result"; fi
-          exit "$suite_result"
-
-      - name: 上传移动端测试结果
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: LanStash-Apple-mobile-tests-${{ matrix.target }}
-          path: |
-            ${{ runner.temp }}/DsmMobile-*.xcresult
-            ${{ runner.temp }}/DsmMobile-*-diagnostics
-          if-no-files-found: warn
-
-  apple-mobile-fast:
-    name: ${{ matrix.family }}-fast
-    needs: [scope, apple-macos]
-    if: always() && needs.scope.result == 'success' && (needs.apple-macos.result == 'success' || needs.apple-macos.result == 'skipped') && needs.scope.outputs.run_mobile == 'true' && needs.scope.outputs.mobile_mode == 'fast'
+    if: always() && needs.scope.result == 'success' && (needs.apple-macos.result == 'success' || needs.apple-macos.result == 'skipped') && needs.scope.outputs.run_mobile == 'true'
     runs-on: macos-26
     timeout-minutes: 90
     strategy:
@@ -514,55 +263,34 @@ jobs:
           print(f"MOBILE_RUNTIME={'.'.join(map(str, version))}")
           PYTHON
 
-      - name: 构建移动应用与全部测试
-        working-directory: apple/Apps/DsmMobile
-        shell: bash
-        run: |
-          echo "Testing $MOBILE_DEVICE_NAME on iOS $MOBILE_RUNTIME (fast gate)"
-          xcrun simctl bootstatus "$MOBILE_DEVICE" -b
-          # 完整编译主应用、扩展与全部单元/界面测试目标，第一时间拦截编译与符号回归。
-          xcodebuild build-for-testing \
-            -project DsmMobile.xcodeproj -scheme DsmMobile \
-            -sdk iphonesimulator -destination "platform=iOS Simulator,id=$MOBILE_DEVICE" \
-            -derivedDataPath "$RUNNER_TEMP/DsmMobile-build" -jobs 3 \
-            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-
-
-      - name: 运行全部移动单元测试与核心界面冒烟
+      - name: 构建并运行全部移动单元与界面测试
         working-directory: apple/Apps/DsmMobile
         shell: bash
         env:
           MOBILE_FAMILY: ${{ matrix.family }}
         run: |
           set -o pipefail
-          capture_diagnostics=(
-            python3 "$GITHUB_WORKSPACE/tools/release/capture_apple_ui_hangs.py"
-            --output "$RUNNER_TEMP/DsmMobile-$MOBILE_FAMILY-fast-diagnostics"
-          )
-          xcodebuild test-without-building \
+          echo "Testing $MOBILE_DEVICE_NAME on iOS $MOBILE_RUNTIME"
+          xcrun simctl bootstatus "$MOBILE_DEVICE" -b
+          # 测试宿主临时签名仅用于模拟器钥匙串；不改变正式签名或权限文件。
+          xcodebuild test \
             -project DsmMobile.xcodeproj -scheme DsmMobile \
-            -derivedDataPath "$RUNNER_TEMP/DsmMobile-build" -parallel-testing-enabled NO \
             -destination "platform=iOS Simulator,id=$MOBILE_DEVICE" \
-            -resultBundlePath "$RUNNER_TEMP/DsmMobile-$MOBILE_FAMILY-fast.xcresult" \
-            -only-testing:DsmMobileTests \
-            -only-testing:DsmMobileUITests/MobileSessionUITests \
-            -only-testing:DsmMobileUITests/MobileWorkspaceUITests/test文件页加载空内容和错误均有实际呈现 \
-            -only-testing:DsmMobileUITests/MobileWorkspaceUITests/test默认仅文件与App设置并按当前账号筛选开关 \
-            -only-testing:DsmMobileUITests/MobileWorkspaceUITests/test文件读取等待时仍能打开本机设置 \
-            2>&1 | "${capture_diagnostics[@]}" --device "$MOBILE_DEVICE"
+            -derivedDataPath "$RUNNER_TEMP/DsmMobile-build" -parallel-testing-enabled NO \
+            -resultBundlePath "$RUNNER_TEMP/DsmMobile-$MOBILE_FAMILY.xcresult" \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-
 
-      - name: 上传移动端快速测试结果
+      - name: 上传移动端测试结果
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: LanStash-Apple-mobile-fast-${{ matrix.family }}
-          path: |
-            ${{ runner.temp }}/DsmMobile-*-fast.xcresult
-            ${{ runner.temp }}/DsmMobile-*-fast-diagnostics
+          name: LanStash-Apple-mobile-tests-${{ matrix.family }}
+          path: ${{ runner.temp }}/DsmMobile-*.xcresult
           if-no-files-found: warn
 
   test-and-build:
     if: always()
-    needs: [scope, apple-macos, apple-mobile, apple-mobile-fast]
+    needs: [scope, apple-macos, apple-mobile]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -571,10 +299,8 @@ jobs:
           SCOPE_RESULT: ${{ needs.scope.result }}
           RUN_MACOS: ${{ needs.scope.outputs.run_macos }}
           RUN_MOBILE: ${{ needs.scope.outputs.run_mobile }}
-          MOBILE_MODE: ${{ needs.scope.outputs.mobile_mode }}
           MACOS_RESULT: ${{ needs.apple-macos.result }}
-          MOBILE_FULL_RESULT: ${{ needs.apple-mobile.result }}
-          MOBILE_FAST_RESULT: ${{ needs.apple-mobile-fast.result }}
+          MOBILE_RESULT: ${{ needs.apple-mobile.result }}
         run: |
           set -euo pipefail
           test "$SCOPE_RESULT" = "success"
@@ -584,15 +310,8 @@ jobs:
             test "$MACOS_RESULT" = "skipped"
           fi
           if [[ "$RUN_MOBILE" == "true" ]]; then
-            if [[ "$MOBILE_MODE" == "full" ]]; then
-              test "$MOBILE_FULL_RESULT" = "success"
-              test "$MOBILE_FAST_RESULT" = "skipped"
-            else
-              test "$MOBILE_FAST_RESULT" = "success"
-              test "$MOBILE_FULL_RESULT" = "skipped"
-            fi
+            test "$MOBILE_RESULT" = "success"
           else
-            test "$MOBILE_FAST_RESULT" = "skipped"
-            test "$MOBILE_FULL_RESULT" = "skipped"
+            test "$MOBILE_RESULT" = "skipped"
           fi
-          [[ "$MACOS_RESULT" == "success" || "$MOBILE_FAST_RESULT" == "success" || "$MOBILE_FULL_RESULT" == "success" ]]
+          [[ "$MACOS_RESULT" == "success" || "$MOBILE_RESULT" == "success" ]]

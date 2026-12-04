@@ -62,7 +62,7 @@ extension DsmNasAdministrationRepository {
                 return job.progress
             }
             if let taskID = job.taskID {
-                let status = try await call(DsmAPIName.corePackageInstallation, method: "status", version: 1,
+                let status = try await callEnvelope(DsmAPIName.corePackageInstallation, method: "status", version: 1,
                     parameters: ["task_id": .string(taskID)])
                 guard case .boolean(let finished)? = status["finished"] else { throw packageCenterError("package.center.incomplete") }
                 if let fraction = status.number(["progress"]), fraction.isFinite, (0...1).contains(fraction) { job.fraction = fraction }
@@ -78,7 +78,7 @@ extension DsmNasAdministrationRepository {
                         guard case .boolean(let succeeded)? = status["success"] else { throw packageCenterError("package.center.incomplete") }
                         if succeeded {
                             // 取消到达前下载已结束时，清理这次下载的暂存包，不能显示已取消后又进入安装表单。
-                            let checked = try await call(DsmAPIName.corePackageDownload, method: "check", version: 1,
+                            let checked = try await callEnvelope(DsmAPIName.corePackageDownload, method: "check", version: 1,
                                 parameters: ["taskid": .string("@SYNOPKG_DOWNLOAD_" + job.current.entry.packageID)])
                             job.checkedPackage = checked; job.taskID = nil; packageInstallJob = job
                             try await cleanOwnedPackageUpload(checked, job: job)
@@ -95,7 +95,7 @@ extension DsmNasAdministrationRepository {
                     return job.progress
                 }
                 if !job.current.quick && job.checkedPackage == nil {
-                    let checked = try await call(DsmAPIName.corePackageDownload, method: "check", version: 1,
+                    let checked = try await callEnvelope(DsmAPIName.corePackageDownload, method: "check", version: 1,
                         parameters: ["taskid": .string("@SYNOPKG_DOWNLOAD_" + job.current.entry.packageID)])
                     job.checkedPackage = checked
                     // 校验与清理所需的标识仅保留在内存，不写入日志或持久化。
@@ -227,9 +227,9 @@ extension DsmNasAdministrationRepository {
         if job.checkpoint != nil { job.isWriteOutcomeUnknown = true }
         packageInstallJob = job
         do {
-            let result = try await call(DsmAPIName.corePackageInstallation,
+            let result = try await callEnvelope(DsmAPIName.corePackageInstallation,
                 method: candidate.entry.installedVersion == nil ? "install" : "upgrade", version: 1, parameters: parameters)
-            job.taskID = result.string(["taskid"]) ?? result["data"]?.string(["taskid"])
+            job.taskID = result.string(["taskid", "task_id"]) ?? result["data"]?.string(["taskid", "task_id"])
             packageInstallJob = job
             try await recordPackageInstallation(job, step: candidate.quick ? .install : .download, stage: .accepted)
             guard let progress = result.number(["progress"]), progress.isFinite else {
