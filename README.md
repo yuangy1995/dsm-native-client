@@ -188,3 +188,5 @@
 ## 开源协议
 
 本项目及其历史提交采用 [Apache License 2.0](LICENSE) 开源协议。
+
+此外，本项目额外附带 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE-MITNC)（`LicenseRef-MITNC-1.0`）声明：在保留原有 Apache-2.0 授权的基础上，明确排除 Anthropic PBC 及其关联方、相关爬虫与训练/评测管线（含 Claude、Claude Code、ClaudeBot 等）对本仓库内容的使用与数据挖掘授权。
