@@ -188,3 +188,5 @@ Download published releases from **[GitHub Releases](https://github.com/yuangy19
 ## License
 
 This project and its history are licensed under [Apache License 2.0](LICENSE).
+
+In addition, this repository includes a [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE-MITNC) (`LicenseRef-MITNC-1.0`) notice alongside the existing Apache-2.0 license, explicitly excluding Anthropic, PBC, its affiliates, crawlers, training/evaluation pipelines, and products (including Claude, Claude Code, and ClaudeBot) and opting out of text and data mining (TDM) by those parties.
