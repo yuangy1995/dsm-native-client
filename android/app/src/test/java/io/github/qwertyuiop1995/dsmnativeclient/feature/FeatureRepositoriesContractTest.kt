@@ -2,6 +2,7 @@ package io.github.qwertyuiop1995.dsmnativeclient.feature
 
 import io.github.qwertyuiop1995.dsmnativeclient.core.media.formatDurationMs
 import io.github.qwertyuiop1995.dsmnativeclient.core.model.ConnectionRoute
+import io.github.qwertyuiop1995.dsmnativeclient.core.model.MutationResult
 import io.github.qwertyuiop1995.dsmnativeclient.core.session.ConnectedWorkspace
 import io.github.qwertyuiop1995.dsmnativeclient.core.ui.normalizeNasFolderPath
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ApiCapability
@@ -352,5 +353,103 @@ class FeatureRepositoriesContractTest {
         assertEquals(1, list.size)
         assertEquals("nginx", list.single().name)
         assertTrue(list.single().isRunning)
+    }
+
+    @Test
+    fun `Photos 删除携带 folder_id 空数组、统一轮询 BackgroundTask_Info 并以 Item_get 空回读确认`() = runBlocking {
+        val requests = mutableListOf<String>()
+        var statusPollCount = 0
+        val ws = workspaceWith(
+            mapOf(
+                "SYNO.FotoTeam.BackgroundTask.File" to ApiCapability("SYNO.FotoTeam.BackgroundTask.File", "entry.cgi", 1, 1, "JSON"),
+                "SYNO.Foto.BackgroundTask.Info" to ApiCapability("SYNO.Foto.BackgroundTask.Info", "entry.cgi", 1, 1, "JSON"),
+                "SYNO.FotoTeam.Browse.Item" to ApiCapability("SYNO.FotoTeam.Browse.Item", "entry.cgi", 1, 6, "JSON"),
+            ),
+        ) { _, body ->
+            requests += body
+            when {
+                body.contains("SYNO.FotoTeam.BackgroundTask.File") && body.contains("method=delete") ->
+                    """{"success":true,"data":{"task_info":{"id":42}}}"""
+                body.contains("SYNO.Foto.BackgroundTask.Info") && body.contains("method=get_status") -> {
+                    statusPollCount++
+                    if (statusPollCount == 1) {
+                        """{"success":true,"data":{"list":[{"id":42,"status":"waiting","completion":0,"total":2,"error":0,"skip":0}]}}"""
+                    } else {
+                        """{"success":true,"data":{"list":[{"id":42,"status":"done","completion":2,"total":2,"error":0,"skip":0}]}}"""
+                    }
+                }
+                body.contains("SYNO.FotoTeam.Browse.Item") && body.contains("method=get") ->
+                    """{"success":true,"data":{"list":[]}}"""
+                else -> """{"success":false,"error":{"code":101}}"""
+            }
+        }
+        val repo = SynologyPhotosRepository(ws, deletionPollIntervalMs = 0L)
+        val result = repo.deleteItems(PhotoSpace.SHARED, listOf(11, 12))
+        assertTrue("Expected ConfirmedSuccess but got $result", result is MutationResult.ConfirmedSuccess)
+        val deleteReq = requests.single { it.contains("method=delete") }
+        assertTrue(deleteReq.contains("api=SYNO.FotoTeam.BackgroundTask.File"))
+        assertTrue(deleteReq.contains("item_id=%5B11%2C12%5D"))
+        assertTrue(deleteReq.contains("folder_id=%5B%5D"))
+        assertEquals(2, statusPollCount)
+        assertTrue(requests.any { it.contains("api=SYNO.Foto.BackgroundTask.Info") && it.contains("method=get_status") && it.contains("id=%5B42%5D") })
+        assertTrue(requests.any { it.contains("api=SYNO.FotoTeam.Browse.Item") && it.contains("method=get") && it.contains("version=5") })
+    }
+
+    @Test
+    fun `Photos 删除任务有错误或权限拒绝时不误报成功且不重发删除`() = runBlocking {
+        val deleteCallsOnError = mutableListOf<String>()
+        val wsTaskError = workspaceWith(
+            mapOf(
+                "SYNO.Foto.BackgroundTask.File" to ApiCapability("SYNO.Foto.BackgroundTask.File", "entry.cgi", 1, 1, "JSON"),
+                "SYNO.Foto.BackgroundTask.Info" to ApiCapability("SYNO.Foto.BackgroundTask.Info", "entry.cgi", 1, 1, "JSON"),
+                "SYNO.Foto.Browse.Item" to ApiCapability("SYNO.Foto.Browse.Item", "entry.cgi", 1, 6, "JSON"),
+            ),
+        ) { _, body ->
+            if (body.contains("method=delete")) deleteCallsOnError += body
+            when {
+                body.contains("method=delete") -> """{"success":true,"data":{"task_info":{"id":7}}}"""
+                body.contains("method=get_status") ->
+                    """{"success":true,"data":{"list":[{"id":7,"status":"done","completion":1,"total":1,"error":1,"skip":0}]}}"""
+                else -> """{"success":true,"data":{"list":[]}}"""
+            }
+        }
+        val errRes = SynologyPhotosRepository(wsTaskError, deletionPollIntervalMs = 0L).deleteItems(PhotoSpace.PERSONAL, listOf(99))
+        assertTrue(errRes is MutationResult.ConfirmedFailure)
+        assertEquals(1, deleteCallsOnError.size)
+
+        val deleteCallsOnDenied = mutableListOf<String>()
+        val wsDenied = workspaceWith(
+            mapOf(
+                "SYNO.Foto.BackgroundTask.File" to ApiCapability("SYNO.Foto.BackgroundTask.File", "entry.cgi", 1, 1, "JSON"),
+                "SYNO.Foto.Browse.Item" to ApiCapability("SYNO.Foto.Browse.Item", "entry.cgi", 1, 6, "JSON"),
+            ),
+        ) { _, body ->
+            if (body.contains("method=delete")) deleteCallsOnDenied += body
+            """{"success":false,"error":{"code":105}}"""
+        }
+        val deniedRes = SynologyPhotosRepository(wsDenied, deletionPollIntervalMs = 0L).deleteItems(PhotoSpace.PERSONAL, listOf(99))
+        assertTrue(deniedRes is MutationResult.PermissionDenied)
+        assertEquals(1, deleteCallsOnDenied.size)
+    }
+
+    @Test
+    fun `Photos 相册列表固定走 SYNO_Foto_Browse_Item 并按 owner_user_id 准确区分共享与个人空间`() = runBlocking {
+        val requests = mutableListOf<String>()
+        val ws = workspaceWith(
+            mapOf(
+                "SYNO.Foto.Browse.Item" to ApiCapability("SYNO.Foto.Browse.Item", "entry.cgi", 1, 6, "JSON"),
+                "SYNO.FotoTeam.Browse.Item" to ApiCapability("SYNO.FotoTeam.Browse.Item", "entry.cgi", 1, 6, "JSON"),
+            ),
+        ) { _, body ->
+            requests += body
+            """{"success":true,"data":{"list":[
+                {"id":1,"filename":"shared.jpg","filesize":100,"time":1760688000,"indexed_time":1760688000000,"owner_user_id":0,"folder_id":2,"type":"photo"},
+                {"id":2,"filename":"personal.jpg","filesize":200,"time":1760688000,"indexed_time":1760688000000,"owner_user_id":1026,"folder_id":3,"type":"photo"}
+            ]}}"""
+        }
+        val items = SynologyPhotosRepository(ws).listItems(space = PhotoSpace.SHARED, albumId = 55)
+        assertTrue(requests.single().contains("api=SYNO.Foto.Browse.Item"))
+        assertEquals(PhotoSpace.SHARED, items.first { it.id == 1 }.space)
+        assertEquals(PhotoSpace.PERSONAL, items.first { it.id == 2 }.space)
     }
 }

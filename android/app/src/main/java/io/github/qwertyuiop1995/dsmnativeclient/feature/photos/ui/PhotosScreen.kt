@@ -1111,6 +1111,14 @@ fun PhotosScreen(
         }
     }
 
+    fun failureMessageFor(result: MutationResult<Unit>): String = when (result) {
+        is MutationResult.PermissionDenied -> result.failure.localize(context).message
+        is MutationResult.Unsupported -> result.failure.localize(context).message
+        is MutationResult.SubmittedButUnverified -> result.failure.localize(context).message
+        is MutationResult.ConfirmedFailure -> result.failure.localize(context).message
+        else -> operationNotCompletedLabel
+    }
+
     deleteCandidate?.let { target ->
         LanStashDestructiveConfirmDialog(
             title = stringResource(R.string.action_delete),
@@ -1119,8 +1127,14 @@ fun PhotosScreen(
             onConfirm = {
                 deleteCandidate = null
                 scope.launch {
-                    repository.deleteItems(target.space, listOf(target.id))
-                    loadCurrent()
+                    val res = repository.deleteItems(target.space, listOf(target.id))
+                    if (res is MutationResult.ConfirmedSuccess) {
+                        items = items.filterNot { it.space == target.space && it.id == target.id }
+                        toast.showSuccess(actionCompletedLabel)
+                    } else {
+                        toast.showError(failureMessageFor(res))
+                    }
+                    loadCurrent(silent = true)
                 }
             },
             onDismiss = { deleteCandidate = null },
@@ -1137,12 +1151,28 @@ fun PhotosScreen(
                 batchDeleteTargets = emptyList()
                 selectedPhotoKeys = emptySet()
                 scope.launch {
-                    var allOk = true
+                    val confirmedIdsBySpace = mutableMapOf<PhotoSpace, MutableSet<Int>>()
+                    var firstFailure: MutationResult<Unit>? = null
                     targets.groupBy { it.space }.forEach { (space, group) ->
-                        val res = repository.deleteItems(space, group.map { it.id })
-                        if (res !is MutationResult.ConfirmedSuccess) allOk = false
+                        val ids = group.map { it.id }
+                        val res = repository.deleteItems(space, ids)
+                        if (res is MutationResult.ConfirmedSuccess) {
+                            confirmedIdsBySpace.getOrPut(space) { mutableSetOf() }.addAll(ids)
+                        } else if (firstFailure == null) {
+                            firstFailure = res
+                        }
                     }
-                    if (allOk) toast.showSuccess(actionCompletedLabel) else toast.showError(operationNotCompletedLabel)
+                    if (confirmedIdsBySpace.isNotEmpty()) {
+                        items = items.filterNot { item ->
+                            confirmedIdsBySpace[item.space]?.contains(item.id) == true
+                        }
+                    }
+                    val failure = firstFailure
+                    if (failure == null) {
+                        toast.showSuccess(actionCompletedLabel)
+                    } else {
+                        toast.showError(failureMessageFor(failure))
+                    }
                     loadCurrent(silent = true)
                 }
             },

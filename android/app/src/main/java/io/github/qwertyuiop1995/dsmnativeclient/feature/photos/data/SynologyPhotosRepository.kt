@@ -16,6 +16,7 @@ import io.github.qwertyuiop1995.dsmnativeclient.network.objectValue
 import io.github.qwertyuiop1995.dsmnativeclient.network.string
 import java.io.InputStream
 import java.io.OutputStream
+import kotlinx.coroutines.delay
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -28,6 +29,7 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 class SynologyPhotosRepository(
     private val workspace: ConnectedWorkspace,
+    private val deletionPollIntervalMs: Long = 250L,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -90,7 +92,13 @@ class SynologyPhotosRepository(
             )
             return data.arrayValue("list").mapNotNull { (it as? JsonObject)?.toPhotoItem(space) }
         }
-        val cap = requireCap("${space.apiPrefix}.Browse.Item")
+        // 相册查询为统一入口，固定走 SYNO.Foto.Browse.Item，具体空间归属由每项的 owner_user_id 决定。
+        val browseApiName = if (albumId != null) {
+            "SYNO.Foto.Browse.Item"
+        } else {
+            "${space.apiPrefix}.Browse.Item"
+        }
+        val cap = requireCap(browseApiName)
         val params = buildMap {
             put("offset", offset.toString())
             put("limit", limit.toString())
@@ -548,20 +556,148 @@ class SynologyPhotosRepository(
         }
     }
 
-    /** 删除主流程必须走 <NS>.BackgroundTask.File.delete v1。 */
+    /**
+     * 删除主流程必须走 <NS>.BackgroundTask.File.delete v1（同时携带 item_id 与 folder_id 数组），
+     * 提交后只读确认统一后台任务状态及同空间 Browse.Item.get v5 空回读，不自动重放删除请求。
+     */
     suspend fun deleteItems(space: PhotoSpace, itemIds: List<Int>): MutationResult<Unit> {
+        val targetIds = itemIds.distinct()
+        if (targetIds.isEmpty()) return MutationResult.ConfirmedSuccess(Unit)
         var submitted = false
-        return try {
+        val receipt = try {
             val cap = requireCap("${space.apiPrefix}.BackgroundTask.File", 1)
             submitted = true
             workspace.api.call(
                 workspace.resolvedProfile, workspace.session, cap, "delete", preferredVersion = 1, oneShot = true,
-                parameters = mapOf("item_id" to json.encodeToString(itemIds)),
+                parameters = mapOf(
+                    "item_id" to json.encodeToString(targetIds),
+                    "folder_id" to "[]",
+                ),
             )
-            MutationResult.ConfirmedSuccess(Unit)
         } catch (error: DsmFailure) {
-            error.toMutationResult(submitted)
+            return error.toMutationResult(submitted)
         }
+        val taskId = receipt.objectValue("task_info")?.int("id")?.takeIf { it > 0 }
+        return verifyDeletedItems(space, targetIds, taskId)
+    }
+
+    private suspend fun verifyDeletedItems(
+        space: PhotoSpace,
+        targetIds: List<Int>,
+        taskId: Int?,
+    ): MutationResult<Unit> {
+        var taskDoneCleanly = false
+        val infoCap = workspace.capability("SYNO.Foto.BackgroundTask.Info")
+            ?.takeIf { 1 in it.minVersion..it.maxVersion }
+        if (taskId != null && infoCap != null) {
+            for (attempt in 0 until DELETE_STATUS_MAX_POLLS) {
+                val statusData = try {
+                    workspace.api.call(
+                        workspace.resolvedProfile, workspace.session, infoCap, "get_status", preferredVersion = 1,
+                        parameters = mapOf("id" to "[$taskId]"),
+                    )
+                } catch (error: DsmFailure) {
+                    if (error.kind == DsmErrorKind.PERMISSION_DENIED || error.kind == DsmErrorKind.SESSION_EXPIRED) {
+                        return error.toMutationResult(submitted = true)
+                    }
+                    break
+                }
+                val entry = statusData.arrayValue("list")
+                    .mapNotNull { it as? JsonObject }
+                    .firstOrNull { it.int("id") == taskId }
+                    ?: break
+                when (entry.string("status")) {
+                    "done" -> {
+                        val errors = entry.int("error") ?: 0
+                        val skips = entry.int("skip") ?: 0
+                        if (errors > 0 || skips > 0) {
+                            return MutationResult.ConfirmedFailure(
+                                DsmFailure(
+                                    null,
+                                    "Some items could not be deleted",
+                                    "Refresh and check permissions.",
+                                    kind = DsmErrorKind.REQUEST_FAILED,
+                                ),
+                            )
+                        }
+                        taskDoneCleanly = true
+                        break
+                    }
+                    "error", "failed", "aborted" -> {
+                        return MutationResult.ConfirmedFailure(
+                            DsmFailure(
+                                null,
+                                "Deletion task did not complete",
+                                "Refresh and try again.",
+                                kind = DsmErrorKind.REQUEST_FAILED,
+                            ),
+                        )
+                    }
+                    else -> {
+                        if (attempt + 1 < DELETE_STATUS_MAX_POLLS && deletionPollIntervalMs > 0L) {
+                            delay(deletionPollIntervalMs)
+                        }
+                    }
+                }
+            }
+        }
+
+        val itemCap = workspace.capability("${space.apiPrefix}.Browse.Item")
+            ?.takeIf { 5 in it.minVersion..it.maxVersion }
+        if (itemCap == null) {
+            return if (taskDoneCleanly) {
+                MutationResult.ConfirmedSuccess(Unit)
+            } else {
+                MutationResult.SubmittedButUnverified(
+                    DsmFailure(
+                        null,
+                        "Deletion could not be confirmed",
+                        "Refresh the list to check the result.",
+                        kind = DsmErrorKind.CHANGE_NOT_CONFIRMED,
+                    ),
+                )
+            }
+        }
+
+        val targetIdSet = targetIds.toSet()
+        for (attempt in 0 until DELETE_VERIFY_MAX_ATTEMPTS) {
+            var anyStillPresent = false
+            for (chunk in targetIds.chunked(100)) {
+                val data = try {
+                    workspace.api.call(
+                        workspace.resolvedProfile, workspace.session, itemCap, "get", preferredVersion = 5,
+                        parameters = mapOf("id" to json.encodeToString(chunk)),
+                    )
+                } catch (error: DsmFailure) {
+                    return if (error.kind == DsmErrorKind.PERMISSION_DENIED || error.kind == DsmErrorKind.SESSION_EXPIRED) {
+                        error.toMutationResult(submitted = true)
+                    } else {
+                        MutationResult.SubmittedButUnverified(error)
+                    }
+                }
+                val stillPresent = data.arrayValue("list")
+                    .mapNotNull { (it as? JsonObject)?.int("id") }
+                    .any { it in targetIdSet }
+                if (stillPresent) {
+                    anyStillPresent = true
+                    break
+                }
+            }
+            if (!anyStillPresent) {
+                return MutationResult.ConfirmedSuccess(Unit)
+            }
+            if (attempt + 1 < DELETE_VERIFY_MAX_ATTEMPTS && deletionPollIntervalMs > 0L) {
+                delay(deletionPollIntervalMs)
+            }
+        }
+        return MutationResult.SubmittedButUnverified(
+            DsmFailure(
+                null,
+                "Deletion is still being processed",
+                "Refresh the list to check the result.",
+                kind = DsmErrorKind.CHANGE_NOT_CONFIRMED,
+            ),
+        )
     }
 
     suspend fun triggerReindex(): MutationResult<Unit> {
@@ -577,13 +713,20 @@ class SynologyPhotosRepository(
     }
 
     internal companion object {
+        private const val DELETE_STATUS_MAX_POLLS = 16
+        private const val DELETE_VERIFY_MAX_ATTEMPTS = 3
         private val VIDEO_QUALITY_PRIORITY = listOf("raw", "orig_h264", "high", "medium", "low", "mobile")
         private const val ITEM_ADDITIONAL =
             """["thumbnail","resolution","orientation","video_meta","video_convert","exif","tag","description","rating"]"""
 
         fun JsonObject.toPhotoItem(defaultSpace: PhotoSpace): PhotoItem? {
             val id = int("id") ?: return null
-            val ownerUserId = int("owner_user_id") ?: 0
+            val rawOwnerUserId = int("owner_user_id")
+            val resolvedSpace = when {
+                rawOwnerUserId == null -> defaultSpace
+                rawOwnerUserId == 0 -> PhotoSpace.SHARED
+                else -> PhotoSpace.PERSONAL
+            }
             val add = objectValue("additional")
             val thumb = add?.objectValue("thumbnail")
             val res = add?.objectValue("resolution")
@@ -593,12 +736,12 @@ class SynologyPhotosRepository(
             return PhotoItem(
                 id = id,
                 unitId = thumb?.int("unit_id") ?: id,
-                space = if (defaultSpace == PhotoSpace.SHARED || ownerUserId == 0) defaultSpace else PhotoSpace.PERSONAL,
+                space = resolvedSpace,
                 filename = string("filename") ?: "item_$id",
                 filesize = long("filesize") ?: 0L,
                 takenEpochSeconds = long("time") ?: 0L,
                 indexedEpochMillis = long("indexed_time") ?: 0L,
-                ownerUserId = ownerUserId,
+                ownerUserId = rawOwnerUserId ?: 0,
                 folderId = int("folder_id") ?: 0,
                 mediaType = string("type") ?: "photo",
                 cacheKey = thumb?.string("cache_key"),
