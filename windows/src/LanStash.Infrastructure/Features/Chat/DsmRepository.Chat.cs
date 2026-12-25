@@ -560,7 +560,7 @@ public sealed partial class DsmRepository
             var extension = (FirstNonEmpty(file, "extension", "type")
                 ?? Path.GetExtension(name).TrimStart('.')).ToLowerInvariant();
             var kind = mediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true ||
-                       new[] { "jpg", "jpeg", "png", "gif", "heic", "webp" }.Contains(extension)
+                       new[] { "jpg", "jpeg", "jfif", "png", "gif", "heic", "webp" }.Contains(extension)
                 ? ChatAttachmentKind.Image
                 : mediaType?.StartsWith("video/", StringComparison.OrdinalIgnoreCase) == true ||
                   new[] { "mov", "mp4", "m4v", "webm" }.Contains(extension)

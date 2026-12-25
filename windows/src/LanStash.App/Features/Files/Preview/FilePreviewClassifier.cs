@@ -16,7 +16,7 @@ public static class FilePreviewClassifier
 
     private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        "jpg", "jpeg", "png", "gif", "bmp", "tif", "tiff", "heic", "heif", "webp",
+        "jpg", "jpeg", "jfif", "png", "gif", "bmp", "tif", "tiff", "heic", "heif", "webp",
     };
 
     private static readonly HashSet<string> AudioExtensions = new(StringComparer.OrdinalIgnoreCase)

@@ -148,7 +148,7 @@ internal sealed partial class WindowsTransferPickerService : IDisposable, IAsync
 {
     internal static readonly string[] MediaFileTypeFilters =
     [
-        ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff",
+        ".jpg", ".jpeg", ".jfif", ".png", ".gif", ".bmp", ".tif", ".tiff",
         ".heic", ".heif", ".webp", ".mp4", ".mov", ".m4v", ".avi",
         ".mkv", ".webm",
     ];

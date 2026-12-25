@@ -27,6 +27,18 @@ final class FileStationTests: XCTestCase {
         )
         XCTAssertEqual(
             PreviewKind.classify(
+                FileItem(profileID: profileID, name: "photo.jfif", path: "/photo/photo.jfif", kind: .file)
+            ),
+            .image
+        )
+        XCTAssertEqual(
+            PreviewKind.classify(
+                FileItem(profileID: profileID, name: "photo.JFIF", path: "/photo/photo.JFIF", kind: .file)
+            ),
+            .image
+        )
+        XCTAssertEqual(
+            PreviewKind.classify(
                 FileItem(profileID: profileID, name: "README.md", path: "/home/README.md", kind: .file)
             ),
             .text

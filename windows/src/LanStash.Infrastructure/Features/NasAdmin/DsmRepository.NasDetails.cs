@@ -1263,7 +1263,7 @@ public sealed partial class DsmRepository
         var extension = Path.GetExtension(name).ToLowerInvariant();
         return extension switch
         {
-            ".jpg" or ".jpeg" or ".png" or ".gif" or ".heic" or ".heif" or ".webp" or ".tif" or ".tiff" =>
+            ".jpg" or ".jpeg" or ".jfif" or ".png" or ".gif" or ".heic" or ".heif" or ".webp" or ".tif" or ".tiff" =>
                 NasStorageAnalysisCategory.Images,
             ".mov" or ".mp4" or ".m4v" or ".mkv" or ".webm" or ".avi" =>
                 NasStorageAnalysisCategory.Videos,

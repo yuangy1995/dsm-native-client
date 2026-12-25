@@ -345,7 +345,7 @@ public sealed partial class ChatPage
     private static string? MediaTypeForPath(string path) =>
         Path.GetExtension(path).ToLowerInvariant() switch
         {
-            ".jpg" or ".jpeg" => "image/jpeg",
+            ".jpg" or ".jpeg" or ".jfif" => "image/jpeg",
             ".png" => "image/png",
             ".gif" => "image/gif",
             ".webp" => "image/webp",

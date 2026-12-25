@@ -276,7 +276,7 @@ public actor StorageAnalysisEngine {
 
     private static func category(for file: FileItem) -> StorageAnalysisCategory.Kind {
         let ext = file.fileExtension?.lowercased() ?? ""
-        if ["jpg", "jpeg", "png", "gif", "heic", "heif", "webp", "tif", "tiff", "bmp", "raw"].contains(ext) {
+        if ["jpg", "jpeg", "jfif", "png", "gif", "heic", "heif", "webp", "tif", "tiff", "bmp", "raw"].contains(ext) {
             return .photos
         }
         if ["mp4", "m4v", "mov", "avi", "mkv", "webm", "mpeg", "mpg", "ts", "m2ts"].contains(ext) {

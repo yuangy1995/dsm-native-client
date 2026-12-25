@@ -1932,7 +1932,7 @@ final class ChatWorkspaceModel {
     private static func localAttachment(from url: URL) -> ChatAttachment {
         let ext = url.pathExtension.lowercased()
         let kind: ChatAttachmentKind
-        if ["jpg", "jpeg", "png", "gif", "heic", "heif", "webp", "tif", "tiff"].contains(ext) {
+        if ["jpg", "jpeg", "jfif", "png", "gif", "heic", "heif", "webp", "tif", "tiff"].contains(ext) {
             kind = .image
         } else if ["mov", "mp4", "m4v", "avi", "mkv", "3gp", "webm"].contains(ext) {
             kind = .video

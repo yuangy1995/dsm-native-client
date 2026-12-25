@@ -2,6 +2,7 @@ import DsmCore
 import DsmLocalization
 import DsmNetwork
 import Foundation
+import ImageIO
 import Observation
 import UIKit
 
@@ -16,6 +17,8 @@ final class MobileFilesModel {
     private static let pageSize = 200
     private static let maxThumbnails = 200
     private static let maxRecentLocations = 12
+    private static let maxLocalThumbnailFallbackBytes: Int64 = 12 * 1_024 * 1_024
+    private static let maxConcurrentLocalThumbnailFallbacks = 3
 
     let context: MobileWorkspaceContext
 
@@ -67,6 +70,8 @@ final class MobileFilesModel {
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var thumbnailTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var failedThumbnailPaths: Set<String> = []
+    @ObservationIgnored private var activeLocalThumbnailFallbackCount = 0
+    @ObservationIgnored private var localThumbnailFallbackWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var lastConnectionRevision = 0
     @ObservationIgnored private var nextOffset = 0
     @ObservationIgnored private var loadGeneration = 0
@@ -477,8 +482,9 @@ final class MobileFilesModel {
     // MARK: - 缩略图加载
 
     func loadThumbnailIfNeeded(for item: FileItem) {
+        let kind = PreviewKind.classify(item)
         guard !item.isDirectory,
-              PreviewKind.classify(item) == .image || PreviewKind.classify(item) == .video,
+              kind == .image || kind == .video,
               thumbnails[item.path] == nil,
               !failedThumbnailPaths.contains(item.path),
               thumbnailTasks[item.path] == nil else { return }
@@ -486,20 +492,90 @@ final class MobileFilesModel {
         let repo = repository
         thumbnailTasks[path] = Task { [weak self] in
             defer { self?.thumbnailTasks[path] = nil }
-            do {
-                let data = try await repo.getThumbnail(path: path, size: .medium)
-                guard !Task.isCancelled, let self, let image = UIImage(data: data) else {
-                    self?.failedThumbnailPaths.insert(path)
-                    return
-                }
-                if self.thumbnails.count >= Self.maxThumbnails {
-                    self.thumbnails.removeAll(keepingCapacity: true)
-                }
-                self.thumbnails[path] = image
-            } catch {
-                self?.failedThumbnailPaths.insert(path)
+            if let data = try? await repo.getThumbnail(path: path, size: .medium),
+               !Task.isCancelled,
+               let image = UIImage(data: data) {
+                self?.storeThumbnail(image, for: path)
+                return
+            }
+            guard !Task.isCancelled, let self else { return }
+            if kind == .image,
+               let fallback = await self.loadLocalImageThumbnailFallback(for: item, using: repo) {
+                self.storeThumbnail(fallback, for: path)
+                return
+            }
+            if !Task.isCancelled {
+                self.failedThumbnailPaths.insert(path)
             }
         }
+    }
+
+    private func storeThumbnail(_ image: UIImage, for path: String) {
+        if thumbnails.count >= Self.maxThumbnails {
+            thumbnails.removeAll(keepingCapacity: true)
+        }
+        thumbnails[path] = image
+    }
+
+    /// 当 DSM 服务端未为特定图片（如 JFIF / HEIC）生成缩略图时，对受限体积图片降采样生成本地缩略图。
+    private func loadLocalImageThumbnailFallback(for item: FileItem, using repo: DsmFileRepository) async -> UIImage? {
+        if let sizeBytes = item.sizeBytes, sizeBytes <= 0 || sizeBytes > Self.maxLocalThumbnailFallbackBytes {
+            return nil
+        }
+        guard await acquireLocalThumbnailFallbackSlot() else { return nil }
+        defer { releaseLocalThumbnailFallbackSlot() }
+        guard !Task.isCancelled else { return nil }
+
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("LanStashThumb-\(UUID().uuidString)-\(item.name)")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+        do {
+            try await repo.download(remotePath: item.path, to: tempURL, expectedSize: item.sizeBytes) { _, _ in }
+            guard !Task.isCancelled else { return nil }
+            let fileSize = (try? FileManager.default.attributesOfItem(atPath: tempURL.path)[.size] as? NSNumber)?.int64Value ?? 0
+            guard fileSize > 0, fileSize <= Self.maxLocalThumbnailFallbackBytes else { return nil }
+            return await Task.detached(priority: .utility) {
+                Self.decodeDownsampledImage(at: tempURL, maxPixelSize: 320)
+            }.value
+        } catch {
+            await repo.removePartialDownload(to: tempURL)
+            return nil
+        }
+    }
+
+    private func acquireLocalThumbnailFallbackSlot() async -> Bool {
+        while activeLocalThumbnailFallbackCount >= Self.maxConcurrentLocalThumbnailFallbacks {
+            if Task.isCancelled { return false }
+            await withCheckedContinuation { continuation in
+                localThumbnailFallbackWaiters.append(continuation)
+            }
+        }
+        guard !Task.isCancelled else { return false }
+        activeLocalThumbnailFallbackCount += 1
+        return true
+    }
+
+    private func releaseLocalThumbnailFallbackSlot() {
+        if activeLocalThumbnailFallbackCount > 0 {
+            activeLocalThumbnailFallbackCount -= 1
+        }
+        let waiters = localThumbnailFallbackWaiters
+        localThumbnailFallbackWaiters.removeAll()
+        waiters.forEach { $0.resume() }
+    }
+
+    private nonisolated static func decodeDownsampledImage(at url: URL, maxPixelSize: Int) -> UIImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        return UIImage(cgImage: cgImage)
     }
 
     // MARK: - 文件管理操作

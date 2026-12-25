@@ -452,4 +452,17 @@ class FeatureRepositoriesContractTest {
         assertEquals(PhotoSpace.SHARED, items.first { it.id == 1 }.space)
         assertEquals(PhotoSpace.PERSONAL, items.first { it.id == 2 }.space)
     }
+
+    @Test
+    fun `FileItem 正确将 jfif 识别为可预览图片格式`() {
+        val lower = io.github.qwertyuiop1995.dsmnativeclient.feature.files.model.FileItem(
+            name = "sample.jfif",
+            path = "/share/sample.jfif",
+            isDir = false,
+            extension = "jfif",
+        )
+        val upper = lower.copy(name = "SAMPLE.JFIF", path = "/share/SAMPLE.JFIF", extension = "JFIF")
+        assertTrue(lower.isImage)
+        assertTrue(upper.isImage)
+    }
 }

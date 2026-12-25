@@ -534,7 +534,7 @@ class ChatRepository(
 
         private val lenientJson = Json { ignoreUnknownKeys = true }
 
-        private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "gif", "heic", "heif", "webp", "tif", "tiff", "bmp")
+        private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "jfif", "png", "gif", "heic", "heif", "webp", "tif", "tiff", "bmp")
         private val VIDEO_EXTENSIONS = setOf("mov", "mp4", "m4v", "avi", "mkv", "3gp", "webm")
         private val AUDIO_EXTENSIONS = setOf("aac", "mp3", "m4a", "wav", "aiff", "aif", "caf", "flac", "ogg")
 

@@ -8,6 +8,8 @@ public sealed class FilePreviewClassifierTests
     [Theory]
     [InlineData("notes.md", FilePreviewKind.Text)]
     [InlineData("photo.JPEG", FilePreviewKind.Image)]
+    [InlineData("photo.jfif", FilePreviewKind.Image)]
+    [InlineData("photo.JFIF", FilePreviewKind.Image)]
     [InlineData("photo.HEIC", FilePreviewKind.Image)]
     [InlineData("photo.heif", FilePreviewKind.Image)]
     [InlineData("photo.WeBp", FilePreviewKind.Image)]
@@ -38,6 +40,7 @@ public sealed class FilePreviewClassifierTests
     [InlineData("photo.HEIC", "heic")]
     [InlineData("photo.HeIf", "heif")]
     [InlineData("photo.WEBP", "webp")]
+    [InlineData("photo.JFIF", "jfif")]
     [InlineData("movie.MKV", "mkv")]
     [InlineData("movie.WebM", "webm")]
     public void SafeExtensionNormalizesNewPreviewExtensions(string name, string expected) =>
@@ -59,6 +62,7 @@ public sealed class FilePreviewClassifierTests
     [InlineData("photo.heic")]
     [InlineData("photo.HEIF")]
     [InlineData("photo.WebP")]
+    [InlineData("photo.JFIF")]
     public void ImageExtensionsDoNotProduceMediaContentTypes(string name)
     {
         var item = Item(name, 1);

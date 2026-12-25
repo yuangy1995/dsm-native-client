@@ -3620,7 +3620,7 @@ public actor DsmChatRepository: ChatRepository {
         let media = mediaType?.lowercased() ?? ""
         let ext = (extensionName?.isEmpty == false ? extensionName : URL(fileURLWithPath: fileName).pathExtension)?
             .lowercased() ?? ""
-        if media.hasPrefix("image/") || ["jpg", "jpeg", "png", "gif", "heic", "heif", "webp", "tif", "tiff"].contains(ext) {
+        if media.hasPrefix("image/") || ["jpg", "jpeg", "jfif", "png", "gif", "heic", "heif", "webp", "tif", "tiff"].contains(ext) {
             return .image
         }
         if media.hasPrefix("video/") || ["mov", "mp4", "m4v", "avi", "mkv", "3gp", "webm"].contains(ext) {
