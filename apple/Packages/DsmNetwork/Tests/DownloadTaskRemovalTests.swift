@@ -100,14 +100,14 @@ final class DownloadTaskRemovalTests: XCTestCase {
         let calls = await transport.recordedRequests(); XCTAssertEqual(calls.count, 2)
         XCTAssertEqual(Self.field("offset", calls[1]), "1")
     }
-    func test在途移除阻止同目标并发但不发送虚构完成做种方法() async throws {
+    func test在途移除阻止同目标并发控制与结束做种() async throws {
         let transport = MockHTTPTransport(responses: [page(), response(#"[{"id":"task","error":0}]"#), empty()])
         let repo = try repository(transport), gate = RemovalTestGate(), value = removal()
         let operation = Task { try await repo.removeDownloadTask(value) { await gate.wait() } }
         await gate.started()
         do { _ = try await repo.removeDownloadTask(value, willSubmit: {}); XCTFail("重复") } catch {}
         do { _ = try await repo.controlDownloadTaskResult(.init(task: task(), action: .pause)); XCTFail("在途控制") } catch {}
-        do { try await repo.controlDownloadTasks(ids: ["task"], action: .finish); XCTFail("无 finish 方法") } catch {}
+        do { try await repo.controlDownloadTasks(ids: ["task"], action: .finish); XCTFail("在途移除或缺少能力不得结束做种") } catch {}
         await gate.release(); let result = try await operation.value; XCTAssertEqual(result, .removed)
         let calls = await transport.recordedRequests(); XCTAssertEqual(calls.count, 3)
     }

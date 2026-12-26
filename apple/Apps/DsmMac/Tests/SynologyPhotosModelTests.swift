@@ -197,6 +197,19 @@ final class SynologyPhotosModelTests: XCTestCase {
         }
     }
 
+    func test从人物分类再次选择相册标签返回相册总览() async throws {
+        let service = DatePhotoServiceStub()
+        let model = SynologyPhotosModel(repository: service, deletionReviewDelay: { _ in })
+        await model.refresh()
+        await model.selectSection(.albums)
+        await model.openCategory(.person)
+        XCTAssertEqual(model.selectedCategory, .person)
+        await model.selectSection(.albums)
+        XCTAssertEqual(model.section, .albums)
+        XCTAssertNil(model.selectedCategory)
+        XCTAssertNil(model.selectedAlbum)
+    }
+
     func test预览直接操作目录移动关闭而复制保留当前照片() async throws {
         for copying in [false, true] {
             let service = FolderCoverServiceStub(), model = SynologyPhotosModel(repository: service, deletionReviewDelay: { _ in })

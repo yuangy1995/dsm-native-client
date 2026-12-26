@@ -607,7 +607,7 @@ public sealed partial class DsmRepository
         var mutations = FileMutationState();
         lock (mutations.Sync)
         {
-            if (OfficeEditingConflicts(requested.Targets) || CrossNasRecoveryConflicts(requested.Targets) || CrossNasDeletionConflicts(mutations, requested.Targets)) return default;
+            if (CrossNasRecoveryConflicts(requested.Targets) || CrossNasDeletionConflicts(mutations, requested.Targets)) return default;
             lock (state.Sync)
             {
                 if (state.Reviews.TryGetValue(requested.Key, out var pending))

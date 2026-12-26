@@ -299,6 +299,16 @@ DDNS
 | --- | --- | --- | --- | --- | --- |
 | [system-update.check.synthetic-nas](../../../contracts/request-fixtures/system-update/check/synthetic-nas/request.json) | `SYNO.Core.Upgrade.Server`<br>`check` | `3` / `3`<br>`entry.cgi` | `POST` / `form` | `user_reading`: `boolean`<br>`need_auto_smallupdate`: `boolean`<br>`need_promotion`: `boolean` | `read`<br>`never`<br>回读 `none` |
 
+## task-scheduler
+
+计划任务
+
+| 场景与快照 | API / method | 版本；路径 | HTTP / 参数格式 | 业务参数（名称：类型） | 认证与执行约束 |
+| --- | --- | --- | --- | --- | --- |
+| [task-scheduler.delete.synthetic-task](../../../contracts/request-fixtures/task-scheduler/delete/synthetic-task/request.json) | `SYNO.Core.TaskScheduler`<br>`delete` | `2` / `2`<br>`entry.cgi` | `POST` / `form` | `tasks`: `objectArray` | `destructive`<br>`queryStateBeforeDecision`<br>回读 `required` |
+| [task-scheduler.run.synthetic-task](../../../contracts/request-fixtures/task-scheduler/run/synthetic-task/request.json) | `SYNO.Core.TaskScheduler`<br>`run` | `2` / `2`<br>`entry.cgi` | `POST` / `form` | `tasks`: `objectArray` | `highRisk`<br>`never`<br>回读 `required` |
+| [task-scheduler.set-enable.synthetic-task](../../../contracts/request-fixtures/task-scheduler/set-enable/synthetic-task/request.json) | `SYNO.Core.TaskScheduler`<br>`set_enable` | `2` / `2`<br>`entry.cgi` | `POST` / `form` | `status`: `objectArray` | `standardWrite`<br>`queryStateBeforeDecision`<br>回读 `required` |
+
 ## terminal
 
 终端

@@ -1,5 +1,5 @@
 <!-- doc-role: platform-readme -->
-<!-- last-reviewed: 2026-12-01 -->
+<!-- last-reviewed: 2026-12-26 -->
 
 # Apple 原生客户端
 
@@ -7,7 +7,7 @@ Swift 6、SwiftUI 与 Swift Package Manager；macOS 最低 14，iOS/iPadOS 最�
 
 | 入口 | 职责 |
 | --- | --- |
-| [DsmMac](Apps/DsmMac/README.md) | macOS 原生工作区、系统预览/本机编辑、Finder 与桌面生命周期 |
+| [DsmMac](Apps/DsmMac/README.md) | macOS 原生工作区、系统只读预览、Finder 与桌面生命周期 |
 | [DsmMobile](Apps/DsmMobile/README.md) | iPhone/iPad 通用 App、系统后台时间、分享扩展与 Files |
 | [DsmCore](Packages/DsmCore/Sources) | 连接、文件、照片、聊天、下载、NAS/容器/VMM 的领域模型、Repository 协议及恢复类型 |
 | [DsmNetwork](Packages/DsmNetwork/Sources) | HTTP/二进制/WebSocket、认证/证书/QuickConnect、能力发现、参数编码与各套件适配 |

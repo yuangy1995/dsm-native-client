@@ -441,7 +441,7 @@ private struct StatusBanner: View {
                     .controlSize(.small)
             } else {
                 Image(systemName: isError ? "exclamationmark.triangle.fill" : "info.circle.fill")
-                    .foregroundStyle(isError ? .red : .blue)
+                    .foregroundStyle(isError ? .red : MacAppearancePalette.adaptiveAccentText)
                     .accessibilityHidden(true)
             }
             Text(message)

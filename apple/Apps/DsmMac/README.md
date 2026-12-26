@@ -1,5 +1,5 @@
 <!-- doc-role: platform-readme -->
-<!-- last-reviewed: 2026-12-01 -->
+<!-- last-reviewed: 2026-12-26 -->
 
 # macOS 客户端
 
@@ -11,7 +11,7 @@
 
 上传暂停后继续可能重新发送未完成文件，公开 Upload 没有字节偏移续传契约；已经提交但结果不明时先只读恢复。下载续传和媒体预览需要可靠的 Range/版本证据。图片、PDF、音视频和 Office 的实际格式支持由系统组件决定。
 
-Office 编辑的回传条件、会话退出与 Finder 挂载的权限、缓存规则见[平台集成](../../../docs/development/PLATFORM_INTEGRATION.md)。跨 NAS 移动的待处理风险见[限制清单](../../../docs/progress/KNOWN_LIMITATIONS.md)，测试前先保留源文件。
+Finder 挂载的权限、缓存规则见[平台集成](../../../docs/development/PLATFORM_INTEGRATION.md)。跨 NAS 移动的待处理风险见[限制清单](../../../docs/progress/KNOWN_LIMITATIONS.md)，测试前先保留源文件。
 
 ## 构建与本机测试包
 
@@ -34,6 +34,6 @@ LANSTASH_NON_INTERACTIVE=1 LANSTASH_BUILD_TYPE=Release LANSTASH_TARGET_ARCH=nati
 LANSTASH_UI_TEST_FILTER='<相关 WorkspacePresentationTests 方法>' LANSTASH_UI_NATIVE_SCREENSHOTS=1 bash tools/codex/run_macos_ui_checks.sh "$PWD/build/mac-ui-check"
 ```
 
-原生用例应使用独立输出目录，实际检查双语、主题、文字及交互边界；默认共享测试中的条件跳过不替代这些检查。Office 真实编辑器、Finder、麦克风、VoiceOver、升级和 NAS 写入按[限制清单](../../../docs/progress/KNOWN_LIMITATIONS.md)及[云盘验收](../../../docs/compatibility/DESKTOP_CLOUD_DRIVE_RELEASE_ACCEPTANCE_ZH.md)执行。
+原生用例应使用独立输出目录，实际检查双语、主题、文字及交互边界；默认共享测试中的条件跳过不替代这些检查。Finder、麦克风、VoiceOver、升级和 NAS 写入按[限制清单](../../../docs/progress/KNOWN_LIMITATIONS.md)及[云盘验收](../../../docs/compatibility/DESKTOP_CLOUD_DRIVE_RELEASE_ACCEPTANCE_ZH.md)执行。
 
 工作区入口在 [WorkspaceView](Sources/WorkspaceView.swift)/[WorkspaceModel](Sources/WorkspaceModel.swift)，Photos/文件共用模块见 [Apple 结构](../../README.md)；请求与结果语义从 [API 目录](../../../docs/api/README.md)查阅。不要在本 README 复制逐次构建、截图和发布流水。

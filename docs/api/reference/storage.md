@@ -11,7 +11,7 @@
 | `SYNO.Storage.CGI.Storage` | `1...1` | `1` | `entry.cgi` / `JSON` | 内部 / `read-verified` |
 | `SYNO.Storage.CGI.Smart` | `1...1` | `1`（仅能力探测，Smart 检测主流程走 `Core.Storage.Disk`） | `entry.cgi` / `JSON` | 内部 / `static` |
 | `SYNO.Core.Storage.Disk` | `1...1` | `1` | `entry.cgi` / `JSON` | 内部 / `read-verified`（读） / `static`（写） |
-| `SYNO.Core.Storage.Volume` | `1...1` | `1`（仅能力探测，`StorageManager` 仅提供 `conf_get`/`get_space_usage`，无 `list`） | `entry.cgi` / `JSON` | 内部 / `static` |
+| `SYNO.Core.Storage.Volume` | `1...1` | `1`（仅能力探测；`list` v1 须传 `offset`/`limit`/`location:"internal"`，无参返回 `101`） | `entry.cgi` / `JSON` | 内部 / `read-verified`（有参 `list`） |
 | `SYNO.Core.ExternalDevice.Storage.USB` | `1...1` | `1` | `entry.cgi` / `JSON` | 内部 / `read-verified` |
 | `SYNO.Core.ExternalDevice.Storage.eSATA` | `1...1` | `1` | `entry.cgi` / `JSON` | 内部 / `read-verified` |
 
@@ -19,11 +19,11 @@
 
 | 领域操作 | API / Method / Version | 请求参数 | 返回值核心 JSON 结构与容错规则 |
 | --- | --- | --- | --- |
-| 存储总览（卷/存储池/硬盘） | `Storage.CGI.Storage` / `load_info` / `1` | 无业务参数 | `{ storagePools: [...], volumes: [...], disks: [{ id, device, name, model, vendor, size_total, temp, status, smart_status, ... }], detected_pools: [], missing_pools: [], env: {...}, overview_data: {...}, ports: [...] }`；磁盘 `id` 与 `device` 必须非空且唯一 |
+| 存储总览（卷/存储池/硬盘） | `Storage.CGI.Storage` / `load_info` / `1` | 无业务参数 | `{ storagePools: [{ ..., data_scrubbing: object, next_schedule_time: int, maximal_disk_size: string(digits), minimal_disk_size: string(digits), minimal_spare_size: string(digits), ... }], volumes: [{ ..., max_fs_size: string, ... }], disks: [{ id, device, name, model, vendor, size_total, temp, status, smart_status, ihm_testing: bool, ... }], detected_pools: [], missing_pools: [], env: { bay_number: string(digits), ... }, overview_data: {...}, ports: [...] }`（**注意 `storagePools[].data_scrubbing` 为对象而非布尔，`next_schedule_time == 0` 表示未排程而非 1970 年**）；磁盘 `id` 与 `device` 必须非空且唯一；同族 `Core.Storage.Disk` / `list` v1 亦已实测返回 `{ disks: [...] }` |
 | SMART 当前状态 | `Core.Storage.Disk` / `get_smart_test_log` / `1` | `device: string`（必须取自当前存储列表的原始 `device`，不可用 UI 磁盘 `id` 替代） | `{ latest_test_time: int, testInfo: [{ device, quickTime, extendTime, remain, latest_test_result, latest_test_type, ihm_testing: bool, perf_testing: bool }] }` |
 | SMART 检测历史 | `Core.Storage.Disk` / `disk_test_log_get` / `1` | `device: string`, `offset: int`, `limit: int`, `sort_by`, `sort_direction`, `type` | `{ total: int, testLog: [{ type, test_type, result, test_code, time }] }`，保留检测类型与实际结果 |
-| 外接 USB 存储列表 | `Core.ExternalDevice.Storage.USB` / `list` / `1` | 无（或标准附加参数） | `{ devices: [...] }`；只读展示，当前不开放弹出写操作；见[外接存储记录](../discovery/endpoints/dsm-hardware-and-power.md#dsm-external-storage) |
-| 外接 eSATA 存储列表 | `Core.ExternalDevice.Storage.eSATA` / `list` / `1` | 无（或标准附加参数） | `{ devices: [...] }`（无设备时为空数组 `[]`），与 USB 独立保留可用性 |
+| 外接 USB 存储列表 | `Core.ExternalDevice.Storage.USB` / `list` / `1` | 无（或标准附加参数） | `{ devices: [...] }`（DSM 7.2.1-69057 Update 13 空列表 `[]` 已实测 `read-verified`，非空元素字段待验证）；只读展示，当前不开放弹出写操作；见[外接存储记录](../discovery/endpoints/dsm-hardware-and-power.md#dsm-external-storage) |
+| 外接 eSATA 存储列表 | `Core.ExternalDevice.Storage.eSATA` / `list` / `1` | 无（或标准附加参数） | `{ devices: [...] }`（DSM 7.2.1-69057 Update 13 空列表 `[]` 已实测 `read-verified`，非空元素字段待验证），与 USB 独立保留可用性 |
 
 ## 3. 写操作接口规范
 

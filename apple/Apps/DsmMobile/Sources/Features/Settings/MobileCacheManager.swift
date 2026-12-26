@@ -18,7 +18,7 @@ struct MobileCacheManager: Sendable {
     ]
 
     /// `temporaryDirectory` 中允许清理的只读可重建预览缓存前缀。
-    /// 严禁纳入 `LanStashOffice-`、`LanStashTextSave-`、`ChatSending-` 等可能含未保存修改或进行中操作的目录。
+    /// 严禁纳入 `LanStashTextSave-`、`ChatSending-` 等可能含未保存修改或进行中操作的目录。
     static let regenerableTemporaryPrefixes: [String] = [
         "LanStashPhotos",
         "LanStashChatAudio",

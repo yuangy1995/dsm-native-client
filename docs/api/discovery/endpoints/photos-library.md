@@ -42,7 +42,7 @@ API.Info声明entry.cgi/JSON，POST表单内业务字符串和数组按JSON值�
 | `SYNO.Foto.Search.Search` | get_search_timeline / 2 | timeline_group_unit="day"、keyword:string | section 时间分组；合成关键词经官方 UI 搜索，成功响应已核对 |
 | `SYNO.Foto.Search.Search` | list_item / 1 | keyword、offset、limit、start_time、end_time、additional 同时间线 | list:[媒体项目]；使用合成关键词观察到非空成功响应 |
 
-媒体字段id/filename/filesize/time/indexed_time/owner_user_id/folder_id/type/additional保留原身份。time为Unix秒，indexed_time为整数毫秒且保留非整秒精度；不能按数值大小猜单位。10-16官方脚本与生产Windows只读复验确认该单位；Apple/Android已知适配缺口见[已知限制](../../../progress/KNOWN_LIMITATIONS.md)。旧错误恢复身份不自动换算或继续不匹配写入。
+媒体字段id/filename/filesize/time/indexed_time/owner_user_id/folder_id/type/additional保留原身份。time为10位Unix秒，indexed_time为13位整数毫秒且保留非整秒精度，additional.video_meta.duration为整数毫秒（2026-12-25 DSM 7.2.1-69057 Update 13 / Photos 1.9.1-10928 实机确认）；无GPS时不返回gps键，additional.exif全部6项字段实测均为字符串（含iso）。不能按数值大小猜单位。10-16与12-25官方脚本及实机只读复验确认上述单位与形态；Apple/Android已知适配缺口见[已知限制](../../../progress/KNOWN_LIMITATIONS.md)。旧错误恢复身份不自动换算或继续不匹配写入。
 
 时间线additional为thumbnail/resolution/orientation/video_convert/video_meta/address；目录不请求address。resolution含width/height，orientation与orientation_original为数值；thumbnail含unit_id/cache_key/m/xl/preview/sm。媒体类型已观察photo/video/live，不能凭同名文件拼Live Photo。根目录以Folder.get v2(name="/")解析，不能硬编码0或1。
 
@@ -156,7 +156,7 @@ similarGroupDetails允许读取已解散组为空，读取失败绝不伪造解�
 
 ### 标识与环境
 
-端点组 `photos-background-tasks`，组件 `synology-photos`，内部混合读写接口，风险 medium。首次静态发现及本次复核日期2026-10-01，来源为已登录官方Photos页面加载的react_bundle.js；[环境快照](../environments/INDEX.md#2026-10-01-photos-remaining-observation)尚未确认DSM/build/Update及Photos版本，不归入lab-a或任何已验证基线。证据仅static，未列出或修改真实NAS任务。
+端点组 `photos-background-tasks`，组件 `synology-photos`，内部混合读写接口，风险 medium。静态发现及复核日期 2026-10-01，来源为已登录官方Photos页面加载的react_bundle.js；[环境快照](../environments/INDEX.md#2026-10-01-photos-remaining-observation)尚未确认DSM/build/Update及Photos版本，不归入lab-a或任何已验证基线。证据仅static，未列出或修改真实NAS任务（2026-12-25 实测确认无 `list` 方法，调 `list` 返回 `103`）。
 
 ### 请求契约
 

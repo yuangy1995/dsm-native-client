@@ -95,12 +95,20 @@ struct PackageCenterView: View {
             .buttonStyle(.bordered).controlSize(.regular)
             .padding(12)
             HStack(spacing: 10) {
-                TextField(L10n.string("package.center.search"), text: $search).textFieldStyle(.roundedBorder)
+                MacInlineSearchField(
+                    text: $search,
+                    prompt: L10n.string("package.center.search"),
+                    height: 34,
+                    bindsCommandF: false
+                )
                 if section != .installed, let categories = model.packageCatalog?.categories, !categories.isEmpty {
                     Picker(L10n.string("package.center.category"), selection: $category) {
                         Text(L10n.string("package.center.all-categories")).tag("")
                         ForEach(categories) { Text($0.name).tag($0.id) }
-                    }.labelsHidden().frame(maxWidth: 180)
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .macFilterControl(height: 34)
                 }
                 if section == .updates, !updates.isEmpty {
                     Button(L10n.string("package.center.update-all")) { prepare(updates.map(\.id)) }.disabled(busy)

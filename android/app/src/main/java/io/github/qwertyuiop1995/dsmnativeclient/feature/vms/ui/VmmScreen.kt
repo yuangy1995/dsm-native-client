@@ -6,10 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,12 +20,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DesktopAccessDisabled
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -37,8 +37,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -59,17 +63,22 @@ import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdo
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownMenu
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashPillBadge
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashStateContainer
-import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.ToastFeedbackBridge
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.PageLoadState
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.ToastFeedbackBridge
 import io.github.qwertyuiop1995.dsmnativeclient.core.model.MutationResult
 import io.github.qwertyuiop1995.dsmnativeclient.core.model.WorkspaceSection
 import io.github.qwertyuiop1995.dsmnativeclient.core.session.ConnectedWorkspace
 import io.github.qwertyuiop1995.dsmnativeclient.core.ui.LocalTabActive
 import io.github.qwertyuiop1995.dsmnativeclient.core.ui.TabRefreshPolicy
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmFailure
+import io.github.qwertyuiop1995.dsmnativeclient.feature.vms.console.VmmConsoleConnectionState
+import io.github.qwertyuiop1995.dsmnativeclient.feature.vms.console.VmmConsoleController
+import io.github.qwertyuiop1995.dsmnativeclient.feature.vms.console.VmmConsoleShortcut
+import io.github.qwertyuiop1995.dsmnativeclient.feature.vms.console.VmmConsoleView
 import io.github.qwertyuiop1995.dsmnativeclient.feature.vms.data.*
 import io.github.qwertyuiop1995.dsmnativeclient.localization.localize
 import io.github.qwertyuiop1995.dsmnativeclient.ui.theme.LanStashTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private enum class VmmTab { GUESTS, NETWORKS, IMAGES }
@@ -269,11 +278,11 @@ fun VmmScreen(
                                             strokeWidth = 2.dp,
                                             color = LanStashTheme.palette.accent,
                                         )
-                                    } else if (vm.isRunning) {
+                                    } else if (vm.isRunning && repository.supportsConsole()) {
                                         IconButton(onClick = { consoleGuest = vm }) {
                                             Icon(Icons.Outlined.Terminal, contentDescription = stringResource(R.string.vms_console), tint = LanStashTheme.palette.accent)
                                         }
-                                    } else {
+                                    } else if (!vm.isRunning) {
                                         IconButton(enabled = busyVmId == null, onClick = { runVmPower("poweron") }) {
                                             Icon(Icons.Outlined.PlayArrow, contentDescription = stringResource(R.string.action_start), tint = LanStashTheme.palette.accent)
                                         }
@@ -359,19 +368,67 @@ fun VmmScreen(
     }
 
     consoleGuest?.let { vm ->
-        VmmConsoleOverlay(vm = vm, onDismiss = { consoleGuest = null })
+        VmmConsoleOverlay(
+            vm = vm,
+            repository = repository,
+            onDismiss = { consoleGuest = null },
+        )
     }
 }
 
-/** 移动端受限控制台视图：独立预览画布 + 移动端快捷组合键栏，网页零凭据隔离。 */
+/** 隔离控制台全屏弹窗：独立受控显示层 + 快捷键栏，网页零凭据隔离。 */
 @Composable
 private fun VmmConsoleOverlay(
     vm: VmmGuestItem,
+    repository: VmmRepository,
     onDismiss: () -> Unit,
 ) {
-    var trackpadMode by remember { mutableStateOf(true) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val shortcutFailedLabel = stringResource(R.string.vms_console_shortcut_failed)
+    val trackpadOnLabel = stringResource(R.string.vms_console_trackpad_on)
+    val trackpadOffLabel = stringResource(R.string.vms_console_trackpad_off)
+
+    var trackpadMode by rememberSaveable(vm.id) { mutableStateOf(true) }
+    var reconnectToken by remember { mutableIntStateOf(0) }
+    var preparing by remember { mutableStateOf(true) }
+    var prepFailure by remember { mutableStateOf<DsmFailure?>(null) }
+    var session by remember { mutableStateOf<VmmConsoleSession?>(null) }
+    var feedbackMessage by remember { mutableStateOf<String?>(null) }
+    var feedbackIsError by remember { mutableStateOf(false) }
+
+    val activeController = remember(session?.id) {
+        session?.let { VmmConsoleController(session = it, coroutineScope = scope) }
+    }
+
+    LaunchedEffect(vm.id, reconnectToken) {
+        session?.transport?.close()
+        session = null
+        preparing = true
+        prepFailure = null
+        try {
+            session = repository.openConsole(vm)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: DsmFailure) {
+            prepFailure = error
+        } finally {
+            preparing = false
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            activeController?.close()
+            session?.transport?.close()
+        }
+    }
+
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            activeController?.close()
+            onDismiss()
+        },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = LanStashTheme.palette.previewCanvas) {
@@ -385,37 +442,104 @@ private fun VmmConsoleOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        IconButton(onClick = onDismiss) {
+                        IconButton(onClick = {
+                            activeController?.close()
+                            onDismiss()
+                        }) {
                             Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.action_close))
                         }
                         Text(text = vm.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                         FilterChip(
                             selected = trackpadMode,
-                            onClick = { trackpadMode = !trackpadMode },
+                            onClick = {
+                                trackpadMode = !trackpadMode
+                                feedbackIsError = false
+                                feedbackMessage = if (trackpadMode) trackpadOnLabel else trackpadOffLabel
+                            },
                             label = { Text(stringResource(R.string.vms_console_trackpad)) },
                         )
                     }
                 }
-                Column(
+
+                ToastFeedbackBridge(
+                    message = feedbackMessage,
+                    isError = feedbackIsError,
+                    onConsumed = { feedbackMessage = null },
+                )
+
+                Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .fillMaxWidth(),
                 ) {
-                    Text(
-                        text = stringResource(R.string.vms_console_ready, vm.name),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.vms_console_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    when {
+                        preparing -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(32.dp),
+                                    color = LanStashTheme.palette.accent,
+                                )
+                                Text(
+                                    text = stringResource(R.string.vms_console_connecting),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                        prepFailure != null -> {
+                            val localized = prepFailure!!.localize(context)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DesktopAccessDisabled,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(40.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = localized.message,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Text(
+                                    text = localized.recovery,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Button(onClick = { reconnectToken++ }) {
+                                    Text(text = stringResource(R.string.vms_console_reconnect))
+                                }
+                            }
+                        }
+                        activeController != null -> {
+                            key(activeController.session.id) {
+                                VmmConsoleView(
+                                    controller = activeController,
+                                    onReconnect = {
+                                        activeController.close()
+                                        reconnectToken++
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                    }
                 }
+
                 Surface(color = LanStashTheme.palette.surface) {
                     Row(
                         modifier = Modifier
@@ -424,9 +548,20 @@ private fun VmmConsoleOverlay(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        listOf("Esc", "Tab", "Ctrl+Alt+Del", "Win").forEach { keyLabel ->
-                            OutlinedButton(onClick = {}, shape = RoundedCornerShape(10.dp)) {
-                                Text(text = keyLabel)
+                        val isConnected = activeController?.state == VmmConsoleConnectionState.CONNECTED
+                        VmmConsoleShortcut.entries.forEach { shortcut ->
+                            OutlinedButton(
+                                enabled = isConnected,
+                                onClick = {
+                                    val sent = activeController?.sendShortcut(shortcut) == true
+                                    if (!sent) {
+                                        feedbackIsError = true
+                                        feedbackMessage = shortcutFailedLabel
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Text(text = shortcut.label)
                             }
                         }
                     }

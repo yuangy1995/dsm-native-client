@@ -80,7 +80,7 @@ public sealed partial class DsmApiClient
                 new KeyValuePair<string, string>("api", capability.Name),
                 new KeyValuePair<string, string>("version", "2"),
                 new KeyValuePair<string, string>("method", "get"),
-                new KeyValuePair<string, string>("post_id", read.MessageId),
+                new KeyValuePair<string, string>("post_id", EncodeParameter(capability, read.MessageId)),
             }.Select(pair =>
                 $"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value)}"));
         var requestUri = new Uri($"{endpoint.AbsoluteUri}?{query}", UriKind.Absolute);
@@ -190,7 +190,8 @@ public sealed partial class DsmApiClient
         string.Equals(capability.Name, "SYNO.Chat.Post.File", StringComparison.Ordinal) &&
         capability.MinVersion <= ChatAttachmentFileVersion &&
         capability.MaxVersion >= ChatAttachmentFileVersion &&
-        string.Equals(capability.RequestFormat, "FORM", StringComparison.OrdinalIgnoreCase) &&
+        (string.Equals(capability.RequestFormat, "FORM", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(capability.RequestFormat, "JSON", StringComparison.OrdinalIgnoreCase)) &&
         IsSafeWebApiPath(capability.Path);
 
     private static bool ValidChatAttachmentContentReadRequest(

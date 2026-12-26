@@ -70,3 +70,50 @@ create成功回执的task_id为字符串。查询参数prefix=virtualization_gue
 来源和请求绑定固定VM、单窗口app_id及原会话，不接受任意网页、外部导航或通用HTTP代理。HTTP/WSS沿原证书策略，QuickConnect中继强制系统信任，不绕过错误或跟随重定向。Windows系统信任与固定指纹连接的宿主路径不同，详见[平台集成](../../../development/PLATFORM_INTEGRATION.md#虚拟机控制台)；不能宣称浏览器直连继承原生证书指纹检查。
 
 方法级观察见[环境索引](../environments/INDEX.md)：历史读取、09-20单台创建、10-06静态字段、10-07电源边界、10-16空保护清单分别适用各自版本与权限，不能互相提升。其他高风险写与真实控制台仍需专用目标验证。当前五端状态只维护于[平台矩阵](../../../progress/PLATFORM_MATRIX.md)和[已知限制](../../../progress/KNOWN_LIMITATIONS.md)。
+
+<a id="vmm-extended"></a>
+## Virtual Machine Manager 保护策略、高可用、许可与 VNC 分享扩展内部 API
+
+### 标识与范围
+
+| 字段 | 值 |
+| --- | --- |
+| 端点或端点组标识 | `vmm-extended` |
+| 项目组件标识 | `virtual-machine-manager` |
+| 所属范围 | Virtual Machine Manager |
+| 能力名称 | Virtual Machine Manager 快照与保护策略、高可用、VNC 分享、P2V 转换、SR-IOV 与许可管理扩展接口 |
+| 分类 | `internal` |
+| 操作性质 | `mixed` |
+| 风险等级 | `high` |
+| 证据等级 | `static` + 部分 `read-verified`（15 个 API；15 个已提取方法候选、12 个含参数候选、15 个含响应字段/骨架，其中 7 个完成脱敏只读响应骨架核验，0 个未提取方法） |
+| 覆盖环境 | 待归属观察（DSM `7.2.1-69057 Update 13`，见 [2026-12-25 全量只读能力与前端静态发现](../environments/INDEX.md#2026-12-25-full-api-static-discovery)） |
+
+### 请求契约与静态提取明细
+
+- **路径与编码**：运行时统一经 `SYNO.API.Info` 发现真实路径（本快照涉及 `/webapi/entry.cgi`）与 `requestFormat`（`JSON` 格式须对表单值逐字段做 JSON 编码）。
+- **HTTP 方法与鉴权**：默认 `POST`（只读查询部分支持 `GET`），使用现有 DSM 会话 Cookie 与 `X-SYNO-TOKEN` 请求头；不记录或拼接会话凭据到 URL。
+- **静态边界**：下表参数键与响应字段键提取自官方前端脚本静态调用上下文，不代表字段完整列表、必填性或运行时成功响应；标记为“未知（不猜测）”的项不得凭空构造请求。
+
+| API 名称 | 注册版本 / 路径与格式 | 静态提取方法（及调用版本） | 请求参数候选键 | 响应字段候选键 | 静态来源 |
+| --- | --- | --- | --- | --- | --- |
+| `SYNO.Virtualization.Guest.P2V` | `v1` / `entry.cgi` (JSON) | `list` (v1)、`repo_p2v_speed_get` (v1) | `additional`、`vdisk_struct` | `has_fail` | `Virtualization/virtualization.js` |
+| `SYNO.Virtualization.GuestProtect.Policy` | `v1` / `entry.cgi` (JSON) | `create` (v1)、`delete` (v1)、`get` (v1)、`list` (v1)、`set` (v1) | `policy_ids`、`additional`、`policy_id`、`policy_format` | `code`、`plan`、`policy_id`、`policy`、`guest_name`、`has_fail`、`policies` | `Virtualization/virtualization.js` |
+| `SYNO.Virtualization.GuestProtect.Snap` | `v1` / `entry.cgi` (JSON) | `can_do` (v1)、`clone_start` (v1)、`create_start` (v1)、`delete_start` (v1)、`get` (v1)、`get_basic` (v1)、`list` (v1)、`list_basic` (v1)、`request` (v1)、`restore_start` (v1)、`set` (v1)、`transfer_start` (v1) | `action`、`additional`、`guest_id`、`mode`、`protect_id`、`gsnap_id`、`is_gsnap_created`、`poweroff_guest`、`synovmm_ui_id`、`desc`、`is_user_locked` | `read-verified`（`list_basic` v1）：`{"guest_snaps":{"<key>":"object"}}`；静态补充：`code`、`gsnaps`、`guest`、`has_fail`、`main_site`、`result` | `Virtualization/virtualization.js` |
+| `SYNO.Virtualization.HA` | `v1` / `entry.cgi` (JSON) | `check_move` (v1)、`check_poweron` (v1)、`disable` (v1)、`enable` (v1)、`host_evacuate` (v1)、`host_evacuate_check` (v1)、`list` (v1)、`list_host` (v1)、`set` (v1) | `guest_id`、`host_ids`、`host_id`、`name`、`hosts_add`、`hosts_del` | `code`、`has_fail`、`name`、`status`、`enabled`、`errors`、`guest_id`、`is_stor_node`、`items`、`guest_names`、`running_host_name`、`hosts` | `Virtualization/virtualization.js` |
+| `SYNO.Virtualization.HA.Setting` | `v1` / `entry.cgi` (JSON) | `set` (v1) | `interval`、`load_avg`、`load_avg_threshold`、`set`、`ups` | `interval`、`load_avg`、`load_avg_threshold`、`ups` | `Virtualization/virtualization.js` |
+| `SYNO.Virtualization.License` | `v1` / `entry.cgi` (JSON) | `check_server_connectable` (v1)、`get_purchase_params` (v1) | 静态调用未提取显式键名（待实机观察） | `read-verified`（`get_purchase_params` v1）：`{"auth_key":"string","ds_build":"string","ds_major":"string","ds_minor":"string","ds_timezone":"string","ds_token":"string","ds_unique":"string","myPayBaseURL":"string","my...`；静态补充：`code` | `Virtualization/virtualization.js` |
+| `SYNO.Virtualization.License.Pro` | `v1` / `entry.cgi` (JSON) | `add_pre_check` (v1)、`add_trial` (v1)、`check_if_no_pro` (v1)、`get` (v1)、`list` (v1)、`update_cache` (v1) | `add_host_num`、`is_pro`、`interval`、`appName`、`appType` | `read-verified`（`list` v1）：`{"licenses":"array"}`；静态补充：`has_fail`、`code`、`licenseCode`、`inuse`、`licenses` | `Virtualization/virtualization.js` |
+| `SYNO.Virtualization.License.VDSM` | `v1` / `entry.cgi` (JSON) | `activate` (v1)、`deactivate` (v1)、`get_ds_info` (v1)、`get_license_info` (v1)、`list` (v1)、`map` (v1)、`try_map` (v1)、`unmap` (v1)、`update_cache` (v1) | `guest_uuid`、`host_uuid`、`licenseCode`、`interval`、`appName`、`appType`、`guest_ids` | `read-verified`（`list` v1）：`{"licenses":["object"]}`；静态补充：`code`、`licenseCode`、`host_id`、`guest_id`、`license_status`、`name` | `Virtualization/virtualization.js` |
+| `SYNO.Virtualization.Network.SRIOV` | `v1` / `entry.cgi` (JSON) | `validate` (v1) | `network_id`、`vdsm_version` | `code`、`error_msgs` | `Virtualization/virtualization.js` |
+| `SYNO.Virtualization.Package` | `v1` / `entry.cgi` (JSON) | `list` (v1) | 静态调用未提取显式键名（待实机观察） | `read-verified`（`list` v1）：`{"hosts":["object"]}`；静态补充：`has_fail` | `Virtualization/virtualization.js` |
+| `SYNO.Virtualization.Setting.Notify` | `v1` / `entry.cgi` (JSON) | `get_smtp_status` (v1)、`send_testmail` (v1)、`set` (v1) | `enable_mail`、`mail_recipient`、`send_smtp_test`、`set`、`smtp_count`、`smtp_host_list`、`smtp_warn_msg`、`subject_prefix` | `read-verified`（`get_smtp_status` v1）：`{"smtp_info_list":["object"]}`；静态补充：`smtp_info_list`、`enable_mail`、`mail_recipient`、`send_smtp_test`、`smtp_count`、`smtp_host_list` | `Virtualization/virtualization.js` |
+| `SYNO.Virtualization.Setting.UI` | `v1` / `entry.cgi` (JSON) | `get_column` (v1)、`set_column` (v1) | `columns`、`page_name` | `read-verified`（`get_column` v1）：`{"Host":"array","Plan":"array","VM":"array","VM_VDisk":["string"],"VM_VNic":"string","VNCSharing":"array"}`；静态补充：`className`、`code`、`cpu_vendor`、`disable_reasons`、`innerText`、`item` | `Virtualization/virtualization.js` |
+| `SYNO.Virtualization.Sharing.VNC` | `v1` / `entry.cgi` (JSON) | `can_connect` (v1)、`can_create` (v1)、`cleanup_invalid` (v1)、`delete` (v1)、`get` (v1)、`list` (v1)、`set` (v1) | `guest_id`、`link_host_id`、`sharing_id`、`sharing_hashes`、`all_entry`、`limit`、`offset`、`project_name` | `reasons`、`code`、`errors`、`hash`、`sharings`、`total` | `Virtualization/virtualization.js` |
+| `SYNO.Virtualization.User` | `v1` / `entry.cgi` (JSON) | `get_login_info` (v1) | 静态调用未提取显式键名（待实机观察） | `code`、`level` | `Virtualization/virtualization.js` |
+| `SYNO.Virtualization.Utils` | `v1` / `entry.cgi` (JSON) | `activate_mem_cache` (v1)、`avoid_timeout` (v1)、`check_vnc_connected` (v1) | `app_id`、`interval` | `code`、`has_fail`、`vnc_connected` | `Virtualization/virtualization.js` |
+
+### 权限、副作用与降级
+
+- **权限与能力探测**：调用前必须先通过 `SYNO.API.Info` 确认目标 API 名称与版本在当前 NAS 注册范围内，并结合当前账号角色与套件授权判定可用性；不得按 DSM 或套件精确版本号白名单禁用。
+- **副作用与安全约束**：包含配置修改、任务控制、文件/数据写入或同步策略变更候选；禁止仅凭静态提取结果直接放开写操作，调用前须先完成能力发现、账号权限检查、用户确认与结果复查。
+- **失败语义与降级**：目标 API 缺失、版本不支持、套件未运行或返回 `101`/`102`/`103`/`105`/`106` 等通用错误时，按[通用标准](../../reference/common.md)局部降级对应功能分区，不阻断无关页面；结果未知的写操作仅查询状态，不盲目重放。

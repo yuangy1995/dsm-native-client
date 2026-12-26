@@ -43,6 +43,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Backspace
+import androidx.compose.material.icons.automirrored.outlined.Forward
+import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Groups
@@ -52,8 +54,10 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PushPin
@@ -62,6 +66,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SentimentSatisfied
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -104,6 +109,7 @@ import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashPillBa
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDialogTextField
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownItem
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownMenu
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashModalDialog
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSearchBar
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashStateContainer
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSubPage
@@ -188,13 +194,65 @@ fun ChatScreen(
     var composerDrawer by remember { mutableStateOf(ChatComposerDrawer.NONE) }
     var editingPost by remember { mutableStateOf<ChatPost?>(null) }
     var deletingPost by remember { mutableStateOf<ChatPost?>(null) }
+    var forwardingPost by remember { mutableStateOf<ChatPost?>(null) }
+    var closingChannel by remember { mutableStateOf<ChatChannel?>(null) }
+    var closingInFlight by remember { mutableStateOf(false) }
+    var showChannelMenu by remember { mutableStateOf(false) }
+    var activeThreadRootPost by remember(workspace.owner) { mutableStateOf<ChatPost?>(null) }
+    var threadReplies by remember(workspace.owner) { mutableStateOf<List<ChatPost>>(emptyList()) }
+    var threadLoading by remember(workspace.owner) { mutableStateOf(false) }
+    var threadErrorFailure by remember(workspace.owner) { mutableStateOf<DsmFailure?>(null) }
+    var threadComposerText by remember(workspace.owner) { mutableStateOf("") }
+    var threadFeedbackMessage by remember(workspace.owner) { mutableStateOf<String?>(null) }
+    var sendingThreadReply by remember(workspace.owner) { mutableStateOf(false) }
     var previewingMediaPostId by remember { mutableStateOf<String?>(null) }
     var pendingDownloadPost by remember { mutableStateOf<ChatPost?>(null) }
     var actionFeedback by remember { mutableStateOf<String?>(null) }
+    var actionFeedbackIsError by remember { mutableStateOf(false) }
     val thumbCache = remember(workspace.owner) { LruCache<String, Bitmap>(64) }
     val thumbSemaphore = remember(workspace.owner) { Semaphore(3) }
     val attachmentSavedText = stringResource(R.string.chat_attachment_saved)
     val attachmentSaveFailedText = stringResource(R.string.chat_attachment_save_failed)
+    val forwardSuccessText = stringResource(R.string.chat_forward_success)
+    val closeChannelSuccessText = stringResource(R.string.chat_close_conversation_success)
+    val unconfirmedText = stringResource(R.string.common_mutation_unconfirmed)
+    val operationNotCompletedText = stringResource(R.string.operation_not_completed)
+
+    fun showChatFeedback(message: String, isError: Boolean) {
+        actionFeedbackIsError = isError
+        actionFeedback = message
+    }
+
+    fun reportChatMutation(result: MutationResult<*>, successMessage: String? = null): Boolean {
+        return when (classifyChatMutationOutcome(result)) {
+            ChatMutationOutcome.SUCCESS -> {
+                if (!successMessage.isNullOrBlank()) {
+                    showChatFeedback(successMessage, isError = false)
+                }
+                true
+            }
+            ChatMutationOutcome.UNCONFIRMED -> {
+                showChatFeedback(unconfirmedText, isError = true)
+                false
+            }
+            ChatMutationOutcome.FAILURE -> {
+                val msg = when (result) {
+                    is MutationResult.ConfirmedFailure -> result.failure.localize(context).message
+                    is MutationResult.PermissionDenied -> result.failure.localize(context).message
+                    is MutationResult.Unsupported -> result.failure.localize(context).message
+                    else -> operationNotCompletedText
+                }
+                showChatFeedback(msg, isError = true)
+                false
+            }
+        }
+    }
+
+    ToastFeedbackBridge(
+        message = actionFeedback,
+        isError = actionFeedbackIsError,
+        onConsumed = { actionFeedback = null },
+    )
 
     val downloadAttachmentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val targetPost = pendingDownloadPost
@@ -212,7 +270,10 @@ fun ChatScreen(
                     } ?: error("Output stream unavailable")
                 }
             }.isSuccess
-            actionFeedback = if (saved) attachmentSavedText else attachmentSaveFailedText
+            showChatFeedback(
+                message = if (saved) attachmentSavedText else attachmentSaveFailedText,
+                isError = !saved,
+            )
         }
     }
 
@@ -273,8 +334,44 @@ fun ChatScreen(
         }
     }
 
+    fun loadThreadReplies(channel: ChatChannel, rootPost: ChatPost, silent: Boolean = false) {
+        scope.launch {
+            if (!silent) {
+                threadLoading = true
+                threadErrorFailure = null
+            }
+            try {
+                // 严格遵守 SYNO.Chat.Post.list v5 线程语义：传根消息 ID 为 thread_id，初始页不传 post_id。
+                val fetched = repository.listPosts(
+                    channelId = channel.channelId,
+                    threadId = rootPost.postId,
+                )
+                threadReplies = extractThreadReplies(rootPost.postId, fetched)
+            } catch (error: DsmFailure) {
+                if (!silent) threadErrorFailure = error
+            } finally {
+                threadLoading = false
+            }
+        }
+    }
+
     LaunchedEffect(workspace.owner) { loadChannels() }
-    LaunchedEffect(activeChannel?.channelId) { activeChannel?.let { loadPosts(it) } }
+    LaunchedEffect(activeChannel?.channelId) {
+        activeThreadRootPost = null
+        threadReplies = emptyList()
+        threadComposerText = ""
+        threadFeedbackMessage = null
+        threadErrorFailure = null
+        showChannelMenu = false
+        activeChannel?.let { loadPosts(it) }
+    }
+    LaunchedEffect(activeChannel?.channelId, activeThreadRootPost?.postId) {
+        val channel = activeChannel
+        val root = activeThreadRootPost
+        if (channel != null && root != null) {
+            loadThreadReplies(channel, root)
+        }
+    }
     LaunchedEffect(isTabActive) {
         if (isTabActive &&
             !wasTabActive &&
@@ -283,6 +380,7 @@ fun ChatScreen(
             val current = activeChannel
             if (current != null) {
                 loadPosts(current, silent = true)
+                activeThreadRootPost?.let { loadThreadReplies(current, it, silent = true) }
             } else {
                 loadChannels(silent = true)
             }
@@ -296,6 +394,7 @@ fun ChatScreen(
                 val current = activeChannel
                 if (current != null) {
                     loadPosts(current, silent = true)
+                    activeThreadRootPost?.let { loadThreadReplies(current, it, silent = true) }
                 } else {
                     loadChannels(silent = true)
                 }
@@ -511,6 +610,11 @@ fun ChatScreen(
     } else {
         BackHandler(enabled = isTabActive) {
             when {
+                activeThreadRootPost != null -> {
+                    activeThreadRootPost = null
+                    threadReplies = emptyList()
+                    threadComposerText = ""
+                }
                 composerDrawer != ChatComposerDrawer.NONE -> composerDrawer = ChatComposerDrawer.NONE
                 showSearchBar || searchQuery.isNotBlank() -> {
                     searchQuery = ""
@@ -563,6 +667,21 @@ fun ChatScreen(
                     IconButton(onClick = { loadPosts(currentChannel) }) {
                         Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.action_refresh))
                     }
+                    Box {
+                        IconButton(onClick = { showChannelMenu = true }) {
+                            Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.action_more))
+                        }
+                        LanStashDropdownMenu(expanded = showChannelMenu, onDismissRequest = { showChannelMenu = false }) {
+                            LanStashDropdownItem(
+                                text = stringResource(R.string.chat_close_conversation),
+                                icon = Icons.Outlined.VisibilityOff,
+                                onClick = {
+                                    showChannelMenu = false
+                                    closingChannel = currentChannel
+                                },
+                            )
+                        }
+                    }
                 }
             }
             if (showSearchBar || searchQuery.isNotBlank()) {
@@ -574,11 +693,6 @@ fun ChatScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
             }
-            ToastFeedbackBridge(
-                message = actionFeedback,
-                isError = false,
-                onConsumed = { actionFeedback = null },
-            )
             val pageState = when {
                 loading -> PageLoadState.LOADING
                 errorFailure != null -> PageLoadState.ERROR
@@ -789,13 +903,34 @@ fun ChatScreen(
                                                     },
                                                 )
                                             }
+                                            if (canOpenThread(currentChannel, post)) {
+                                                LanStashDropdownItem(
+                                                    text = stringResource(R.string.chat_thread_reply),
+                                                    icon = Icons.AutoMirrored.Outlined.Reply,
+                                                    onClick = {
+                                                        menuExpanded = false
+                                                        activeThreadRootPost = post
+                                                    },
+                                                )
+                                            }
+                                            if (canForwardPost(currentChannel, post)) {
+                                                LanStashDropdownItem(
+                                                    text = stringResource(R.string.chat_forward),
+                                                    icon = Icons.AutoMirrored.Outlined.Forward,
+                                                    onClick = {
+                                                        menuExpanded = false
+                                                        forwardingPost = post
+                                                    },
+                                                )
+                                            }
                                             LanStashDropdownItem(
                                                 text = stringResource(R.string.chat_pin),
                                                 icon = Icons.Outlined.PushPin,
                                                 onClick = {
                                                     menuExpanded = false
                                                     scope.launch {
-                                                        repository.setPin(currentChannel.channelId, post.postId, pin = !post.isSticky)
+                                                        val res = repository.setPin(currentChannel.channelId, post.postId, pin = !post.isSticky)
+                                                        reportChatMutation(res)
                                                         loadPosts(currentChannel)
                                                     }
                                                 },
@@ -821,6 +956,34 @@ fun ChatScreen(
                                                         menuExpanded = false
                                                         deletingPost = post
                                                     },
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (post.commentCount > 0 && canOpenThread(currentChannel, post)) {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = LanStashTheme.palette.glassTint,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .clickable { activeThreadRootPost = post },
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Forum,
+                                                    contentDescription = null,
+                                                    tint = LanStashTheme.palette.accent,
+                                                    modifier = Modifier.size(13.dp),
+                                                )
+                                                Text(
+                                                    text = stringResource(R.string.chat_thread_replies_count, post.commentCount),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = LanStashTheme.palette.accent,
                                                 )
                                             }
                                         }
@@ -1392,6 +1555,438 @@ fun ChatScreen(
             },
             onDismiss = { deletingPost = null },
         )
+    }
+
+    forwardingPost?.let { post ->
+        val originChannelId = activeChannel?.channelId ?: post.channelId
+        val targetChannels = remember(channels, originChannelId) {
+            selectableForwardTargets(channels, originChannelId)
+        }
+        var selectedChannelIds by remember(post.postId) { mutableStateOf<Set<String>>(emptySet()) }
+        var forwardingInFlight by remember(post.postId) { mutableStateOf(false) }
+        val previewText = remember(post.message, post.fileName) {
+            ChatEmojiShortcodes.replaceShortcodes(post.message).ifBlank { post.fileName.orEmpty() }
+        }
+        LanStashModalDialog(
+            onDismiss = { if (!forwardingInFlight) forwardingPost = null },
+            title = stringResource(R.string.chat_forward_title),
+        ) {
+            if (previewText.isNotBlank()) {
+                LanStashCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = previewText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+            if (targetChannels.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.chat_forward_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 280.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(targetChannels, key = { it.channelId }) { target ->
+                        val checked = target.channelId in selectedChannelIds
+                        val title = target.name.ifBlank { stringResource(R.string.chat_direct_conversation) }
+                        LanStashCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            selected = checked,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            onClick = {
+                                if (!forwardingInFlight) {
+                                    selectedChannelIds = if (checked) {
+                                        selectedChannelIds - target.channelId
+                                    } else {
+                                        selectedChannelIds + target.channelId
+                                    }
+                                }
+                            },
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Checkbox(
+                                    checked = checked,
+                                    enabled = !forwardingInFlight,
+                                    onCheckedChange = { isChecked ->
+                                        selectedChannelIds = if (isChecked) {
+                                            selectedChannelIds + target.channelId
+                                        } else {
+                                            selectedChannelIds - target.channelId
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    enabled = !forwardingInFlight,
+                    onClick = { forwardingPost = null },
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+                Spacer(modifier = Modifier.size(8.dp))
+                Button(
+                    enabled = selectedChannelIds.isNotEmpty() && !forwardingInFlight,
+                    onClick = {
+                        val targets = selectedChannelIds.toList()
+                        forwardingInFlight = true
+                        scope.launch {
+                            val res = repository.forwardMessage(post.postId, targets)
+                            forwardingInFlight = false
+                            forwardingPost = null
+                            reportChatMutation(res, successMessage = forwardSuccessText)
+                        }
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    if (forwardingInFlight) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                        Spacer(modifier = Modifier.size(6.dp))
+                    }
+                    Text(stringResource(R.string.chat_forward_action, selectedChannelIds.size))
+                }
+            }
+        }
+    }
+
+    closingChannel?.let { target ->
+        val channelTitle = target.name.ifBlank { stringResource(R.string.chat_direct_conversation) }
+        AlertDialog(
+            onDismissRequest = { if (!closingInFlight) closingChannel = null },
+            containerColor = LanStashTheme.palette.surface,
+            title = { Text(stringResource(R.string.chat_close_conversation)) },
+            text = { Text(stringResource(R.string.chat_close_conversation_confirm, channelTitle)) },
+            confirmButton = {
+                Button(
+                    enabled = !closingInFlight,
+                    onClick = {
+                        if (closingInFlight) return@Button
+                        closingInFlight = true
+                        scope.launch {
+                            try {
+                                val res = repository.closeChannel(target.channelId)
+                                closingChannel = null
+                                val ok = reportChatMutation(res, successMessage = closeChannelSuccessText)
+                                if (ok) {
+                                    activeThreadRootPost = null
+                                    searchQuery = ""
+                                    showSearchBar = false
+                                    activeChannelId = null
+                                    loadChannels()
+                                } else {
+                                    loadChannels(silent = true)
+                                }
+                            } finally {
+                                closingInFlight = false
+                            }
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.action_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !closingInFlight,
+                    onClick = { closingChannel = null },
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
+    val openThreadChannel = activeChannel
+    val openThreadRoot = activeThreadRootPost
+    if (openThreadChannel != null && openThreadRoot != null) {
+        val threadTimeFmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
+        val rootAuthor = users[openThreadRoot.creatorId]?.displayName ?: "#${openThreadRoot.creatorId}"
+        val rootText = remember(openThreadRoot.message, openThreadRoot.fileName) {
+            ChatEmojiShortcodes.replaceShortcodes(openThreadRoot.message).ifBlank { openThreadRoot.fileName.orEmpty() }
+        }
+        LanStashSubPage(
+            title = stringResource(R.string.chat_thread_title),
+            subtitle = openThreadChannel.name.ifBlank { stringResource(R.string.chat_direct_conversation) },
+            onBack = {
+                activeThreadRootPost = null
+                threadReplies = emptyList()
+                threadComposerText = ""
+                threadFeedbackMessage = null
+            },
+            trailingAction = {
+                IconButton(onClick = { loadThreadReplies(openThreadChannel, openThreadRoot) }) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.action_refresh))
+                }
+            },
+        ) {
+            // 顶部展示线程根消息，确保回复上下文清晰。
+            Surface(color = LanStashTheme.palette.surface) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = rootAuthor,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = LanStashTheme.palette.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        openThreadRoot.createAt.takeIf { it > 0L }?.let { raw ->
+                            val millis = if (raw < 10_000_000_000L) raw * 1000L else raw
+                            Text(
+                                text = threadTimeFmt.format(Date(millis)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (rootText.isNotBlank()) {
+                        Text(
+                            text = rootText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = LanStashTheme.palette.separator)
+
+            val threadState = when {
+                threadLoading -> PageLoadState.LOADING
+                threadErrorFailure != null -> PageLoadState.ERROR
+                threadReplies.isEmpty() -> PageLoadState.EMPTY
+                else -> PageLoadState.CONTENT
+            }
+            LanStashStateContainer(
+                state = threadState,
+                modifier = Modifier.weight(1f),
+                emptyIcon = Icons.Outlined.Forum,
+                emptyTitle = stringResource(R.string.chat_thread_empty_title),
+                emptyDescription = stringResource(R.string.chat_thread_empty_desc),
+                errorTitle = threadErrorFailure?.localize(context)?.message ?: stringResource(R.string.state_error_title),
+                errorDescription = threadErrorFailure?.localize(context)?.recovery,
+                onRetry = { loadThreadReplies(openThreadChannel, openThreadRoot) },
+            ) {
+                LazyColumn(
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(threadReplies, key = { it.postId }) { reply ->
+                        val author = users[reply.creatorId]?.displayName ?: "#${reply.creatorId}"
+                        val body = ChatEmojiShortcodes.replaceShortcodes(reply.message)
+                        val millis = reply.createAt.takeIf { it > 0L }?.let { raw ->
+                            if (raw < 10_000_000_000L) raw * 1000L else raw
+                        }
+                        LanStashCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                ChatAvatarCircle(
+                                    letter = author.firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                                    isMine = false,
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = author,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (millis != null) {
+                                            Text(
+                                                text = threadTimeFmt.format(Date(millis)),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    if (!reply.fileName.isNullOrBlank()) {
+                                        Text(
+                                            text = reply.fileName,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = LanStashTheme.palette.accent,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (body.isNotBlank()) {
+                                        Text(
+                                            text = body,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!openThreadChannel.encrypted) {
+                Surface(color = LanStashTheme.palette.surface) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(color = LanStashTheme.palette.separator)
+                        threadFeedbackMessage?.let { feedback ->
+                            Text(
+                                text = feedback,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = LanStashTheme.palette.card,
+                                border = BorderStroke(1.dp, LanStashTheme.palette.edge),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 40.dp, max = 112.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    if (threadComposerText.isEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.chat_thread_input_hint),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = threadComposerText,
+                                        onValueChange = {
+                                            threadComposerText = it
+                                            if (threadFeedbackMessage != null) threadFeedbackMessage = null
+                                        },
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        ),
+                                        cursorBrush = SolidColor(LanStashTheme.palette.accent),
+                                        maxLines = 4,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                            Button(
+                                enabled = threadComposerText.isNotBlank() && !sendingThreadReply,
+                                onClick = {
+                                    val replyText = threadComposerText.trim()
+                                    if (replyText.isEmpty() || sendingThreadReply) return@Button
+                                    sendingThreadReply = true
+                                    threadFeedbackMessage = null
+                                    scope.launch {
+                                        try {
+                                            val res = repository.sendMessage(
+                                                channelId = openThreadChannel.channelId,
+                                                message = replyText,
+                                                threadId = openThreadRoot.postId,
+                                            )
+                                            when (classifyChatMutationOutcome(res)) {
+                                                ChatMutationOutcome.SUCCESS -> {
+                                                    threadComposerText = ""
+                                                    loadThreadReplies(openThreadChannel, openThreadRoot, silent = true)
+                                                    loadPosts(openThreadChannel, silent = true)
+                                                }
+                                                ChatMutationOutcome.UNCONFIRMED -> {
+                                                    threadFeedbackMessage = unconfirmedText
+                                                    loadThreadReplies(openThreadChannel, openThreadRoot, silent = true)
+                                                }
+                                                ChatMutationOutcome.FAILURE -> {
+                                                    threadFeedbackMessage = when (res) {
+                                                        is MutationResult.ConfirmedFailure -> res.failure.localize(context).message
+                                                        is MutationResult.PermissionDenied -> res.failure.localize(context).message
+                                                        is MutationResult.Unsupported -> res.failure.localize(context).message
+                                                        else -> operationNotCompletedText
+                                                    }
+                                                }
+                                            }
+                                        } finally {
+                                            sendingThreadReply = false
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                modifier = Modifier.height(38.dp),
+                            ) {
+                                if (sendingThreadReply) {
+                                    CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = Color.White)
+                                } else {
+                                    Text(stringResource(R.string.action_send), style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     previewingMediaPostId?.let { targetId ->

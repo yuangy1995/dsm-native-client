@@ -52,9 +52,20 @@ public sealed class NasPerformanceTests
     {
         using var f = new Fixture(); using var cancelled = new CancellationTokenSource(); cancelled.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Repository.LoadPerformanceAsync(cancelled.Token));
-        foreach (var capability in new[] { new ApiCapability(ApiName, "entry.cgi", 2, 3, "FORM"), new(ApiName, "entry.cgi", 1, 1, "JSON"), new(ApiName, "https://other.invalid", 1, 1, "FORM") })
+        foreach (var capability in new[] { new ApiCapability(ApiName, "entry.cgi", 2, 3, "FORM"), new(ApiName, "entry.cgi", 1, 1, "XML"), new(ApiName, "https://other.invalid", 1, 1, "FORM") })
         { f.Capabilities[ApiName] = capability; Assert.False(f.Repository.CanReadPerformance); await Assert.ThrowsAsync<NotSupportedException>(() => f.Repository.LoadPerformanceAsync()); }
         Assert.Empty(f.Calls);
+    }
+    [Fact]
+    public async Task JsonRequestFormatEncodesUtilizationStringParameters()
+    {
+        using var f = new Fixture();
+        f.Capabilities[ApiName] = new(ApiName, "entry.cgi", 1, 1, "JSON");
+        Assert.True(f.Repository.CanReadPerformance);
+        var result = await f.Repository.LoadPerformanceAsync();
+        Assert.Equal(32.5, result[NasPerformanceMetric.Cpu]);
+        var call = Assert.Single(f.Calls);
+        Assert.Equal("\"all\"", call["resource"]); Assert.Equal("\"current\"", call["type"]);
     }
     [Fact]
     public async Task HistoryIsBoundedDeduplicatedAndResetsOnClockChange()

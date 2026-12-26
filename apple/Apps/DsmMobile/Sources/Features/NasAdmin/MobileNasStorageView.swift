@@ -5,6 +5,7 @@ import SwiftUI
 /// 设备管理 — 存储页：总览容量卡、存储池（含已分配进度条与本地化 RAID/健康状态）、存储空间、硬盘列表与居中详情弹窗（S.M.A.R.T 检测）、只读外接存储。
 struct MobileNasStorageView: View {
     let store: MobileNasAdminStore
+    var onOpenStorageAnalysis: (() -> Void)? = nil
 
     @State private var selectedDisk: NasDisk?
     @Environment(\.lsPalette) private var palette
@@ -29,6 +30,9 @@ struct MobileNasStorageView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18) {
                         summaryCapacityCard(snapshot)
+                        if let onOpenStorageAnalysis {
+                            storageAnalysisEntryCard(action: onOpenStorageAnalysis)
+                        }
                         if !snapshot.pools.isEmpty {
                             poolsSection(snapshot.pools)
                         }
@@ -114,6 +118,36 @@ struct MobileNasStorageView: View {
             Text(value)
                 .font(.caption.weight(.semibold).monospacedDigit())
         }
+    }
+
+    private func storageAnalysisEntryCard(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: "chart.pie.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(palette.accent)
+                    .frame(width: 38, height: 38)
+                    .background(palette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L10n.string("ios.nas.storage.analysis.title"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text(L10n.string("ios.nas.storage.analysis.entry.subtitle"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(14)
+            .lsCard()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("nas.storage.analysis.open")
     }
 
     // MARK: - 存储池

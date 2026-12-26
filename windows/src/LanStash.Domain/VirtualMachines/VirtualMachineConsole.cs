@@ -61,6 +61,7 @@ public sealed class VirtualMachineConsolePolicy
         if (!path.StartsWith(_assetPrefix, StringComparison.Ordinal)) return null;
         var relative = path[_assetPrefix.Length..];
         if (relative == "app/sounds/bell.oga") return "audio/ogg";
+        if (relative == "app/sounds/bell.mp3") return "audio/mpeg";
         if (relative.StartsWith("app/locale/", StringComparison.Ordinal) && relative.EndsWith(".json", StringComparison.Ordinal))
         {
             var locale = relative[11..^5].Split(['-', '_']);

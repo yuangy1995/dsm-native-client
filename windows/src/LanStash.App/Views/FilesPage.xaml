@@ -147,7 +147,6 @@
               </AppBarButton.Icon>
             </AppBarButton>
             <AppBarButton x:Uid="FilePreviewOpen" x:Name="PreviewButton" Click="Preview_Click" Icon="View" MinHeight="44"/>
-            <AppBarButton x:Uid="OfficeSessions" x:Name="OfficeSessionsButton" Click="OfficeSessions_Click" Icon="Document" MinHeight="44" Visibility="Collapsed"/>
             <AppBarButton x:Uid="FilePermissionsAction" x:Name="FilePermissionsButton" Click="FilePermissions_Click" Icon="Permissions" MinHeight="44"/>
             <AppBarButton x:Uid="IsoAction" x:Name="IsoMountsButton" Click="IsoMounts_Click" Icon="Library" MinHeight="44"/>
             <AppBarButton x:Uid="VfsAction" x:Name="VfsButton" Click="Vfs_Click" Icon="Globe" MinHeight="44"/>

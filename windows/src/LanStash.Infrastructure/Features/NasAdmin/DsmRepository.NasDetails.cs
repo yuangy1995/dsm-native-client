@@ -119,7 +119,8 @@ public sealed partial class DsmRepository
         string.Equals(capability.Name, apiName, StringComparison.Ordinal) &&
         capability.MinVersion <= SystemActivityApiVersion &&
         capability.MaxVersion >= SystemActivityApiVersion &&
-        string.Equals(capability.RequestFormat, "FORM", StringComparison.OrdinalIgnoreCase);
+        (string.Equals(capability.RequestFormat, "FORM", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(capability.RequestFormat, "JSON", StringComparison.OrdinalIgnoreCase));
 
     private async Task<NasDetailsSection<NasSystemActivitySummary>> LoadSystemActivitySectionAsync(
         CancellationToken cancellationToken)
@@ -141,7 +142,7 @@ public sealed partial class DsmRepository
                 "list",
                 parameters,
                 cancellationToken).ConfigureAwait(false);
-            var processRows = SystemActivityRequiredArray(data, "processes", "items");
+            var processRows = SystemActivityRequiredArray(data, "process", "processes", "items");
             if (processRows.Count > SystemActivitySourceLimit)
             {
                 throw new InvalidDataException("System process list exceeded its bound.");
@@ -172,7 +173,7 @@ public sealed partial class DsmRepository
                         "list",
                         SystemActivityParameters(),
                         cancellationToken).ConfigureAwait(false);
-                    var groupRows = SystemActivityRequiredArray(groupData, "groups", "items");
+                    var groupRows = SystemActivityRequiredArray(groupData, "slices", "groups", "items");
                     if (groupRows.Count > SystemActivitySourceLimit)
                     {
                         throw new InvalidDataException("System process group list exceeded its bound.");
@@ -229,16 +230,17 @@ public sealed partial class DsmRepository
 
     private static JsonArray SystemActivityRequiredArray(
         JsonObject data,
-        string primaryKey,
-        string fallbackKey)
+        params string[] keys)
     {
-        if (data.ContainsKey(primaryKey))
+        foreach (var key in keys)
         {
-            return data[primaryKey] as JsonArray
-                ?? throw new InvalidDataException("Invalid system activity list.");
+            if (data.ContainsKey(key))
+            {
+                return data[key] as JsonArray
+                    ?? throw new InvalidDataException("Invalid system activity list.");
+            }
         }
-        return data[fallbackKey] as JsonArray
-            ?? throw new InvalidDataException("Missing system activity list.");
+        throw new InvalidDataException("Missing system activity list.");
     }
 
     private static int? SystemActivityOptionalTotal(JsonObject data)
@@ -263,7 +265,8 @@ public sealed partial class DsmRepository
             var item = node as JsonObject
                 ?? throw new InvalidDataException("Invalid system process item.");
             var processId = SystemActivityProcessId(item);
-            var name = SystemActivityDisplayName(item, "name", "process_name");
+            var name = SystemActivityDisplayName(item, "name", "process_name")
+                ?? SystemActivityCommandName(item);
             if (processId is null || name is null || !seen.Add(processId.Value))
             {
                 continue;
@@ -333,6 +336,23 @@ public sealed partial class DsmRepository
         return SystemActivityNormalizeText(components.LastOrDefault() ?? value, 160);
     }
 
+    private static string? SystemActivityCommandName(JsonObject item)
+    {
+        // 真实 DSM Process.list 返回 command 命令行；仅提取首个可执行路径基名，不保留命令行参数。
+        var command = SystemActivityText(item, 512, "command");
+        if (command is null)
+        {
+            return null;
+        }
+        var executable = command.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(executable))
+        {
+            return null;
+        }
+        var components = executable.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        return SystemActivityNormalizeText(components.LastOrDefault() ?? executable, 160);
+    }
+
     private static string? SystemActivityGroupId(JsonObject item, params string[] keys)
     {
         var value = SystemActivityText(item, 128, keys);
@@ -391,7 +411,8 @@ public sealed partial class DsmRepository
         string.Equals(capability.Name, "SYNO.FileStation.List", StringComparison.Ordinal) &&
         capability.MinVersion <= ShareAccessApiVersion &&
         capability.MaxVersion >= ShareAccessApiVersion &&
-        string.Equals(capability.RequestFormat, "FORM", StringComparison.OrdinalIgnoreCase);
+        (string.Equals(capability.RequestFormat, "FORM", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(capability.RequestFormat, "JSON", StringComparison.OrdinalIgnoreCase));
 
     private async Task<NasDetailsSection<NasShareAccessSummary>> LoadShareAccessSectionAsync(
         CancellationToken cancellationToken)
@@ -406,21 +427,22 @@ public sealed partial class DsmRepository
             var offset = 0;
             int? expectedTotal = null;
             var sourceTruncated = false;
+            var capability = Required("SYNO.FileStation.List");
             while (offset < ShareAccessSourceLimit)
             {
                 var requestLimit = Math.Min(ShareAccessPageSize, ShareAccessSourceLimit - offset);
                 var data = await _api.CallReadJsonObjectAsync(
                     _profile,
                     _session,
-                    Required("SYNO.FileStation.List"),
+                    capability,
                     ShareAccessApiVersion,
                     "list_share",
                     new Dictionary<string, string>(StringComparer.Ordinal)
                     {
                         ["offset"] = offset.ToString(CultureInfo.InvariantCulture),
                         ["limit"] = requestLimit.ToString(CultureInfo.InvariantCulture),
-                        ["sort_by"] = "name",
-                        ["sort_direction"] = "asc",
+                        ["sort_by"] = DsmApiClient.EncodeParameter(capability, "name"),
+                        ["sort_direction"] = DsmApiClient.EncodeParameter(capability, "asc"),
                         ["additional"] = "[\"mount_point_type\",\"perm\"]",
                     },
                     cancellationToken).ConfigureAwait(false);
@@ -592,7 +614,8 @@ public sealed partial class DsmRepository
         string.Equals(capability.Name, "SYNO.FileStation.List", StringComparison.Ordinal) &&
         capability.MinVersion <= StorageAnalysisApiVersion &&
         capability.MaxVersion >= StorageAnalysisApiVersion &&
-        string.Equals(capability.RequestFormat, "FORM", StringComparison.OrdinalIgnoreCase);
+        (string.Equals(capability.RequestFormat, "FORM", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(capability.RequestFormat, "JSON", StringComparison.OrdinalIgnoreCase));
 
     private async Task<NasDetailsSection<NasStorageAnalysisSummary>> LoadStorageAnalysisSectionAsync(
         CancellationToken cancellationToken)
@@ -758,18 +781,19 @@ public sealed partial class DsmRepository
     private async Task<StorageAnalysisSharePage> LoadStorageAnalysisSharesAsync(
         CancellationToken cancellationToken)
     {
+        var capability = Required("SYNO.FileStation.List");
         var data = await _api.CallReadJsonObjectAsync(
             _profile,
             _session,
-            Required("SYNO.FileStation.List"),
+            capability,
             StorageAnalysisApiVersion,
             "list_share",
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["offset"] = "0",
                 ["limit"] = StorageAnalysisShareLimit.ToString(CultureInfo.InvariantCulture),
-                ["sort_by"] = "name",
-                ["sort_direction"] = "asc",
+                ["sort_by"] = DsmApiClient.EncodeParameter(capability, "name"),
+                ["sort_direction"] = DsmApiClient.EncodeParameter(capability, "asc"),
                 ["additional"] = "[\"mount_point_type\",\"perm\"]",
             },
             cancellationToken).ConfigureAwait(false);
@@ -814,20 +838,21 @@ public sealed partial class DsmRepository
         {
             return new([], false);
         }
+        var capability = Required("SYNO.FileStation.List");
         var data = await _api.CallReadJsonObjectAsync(
             _profile,
             _session,
-            Required("SYNO.FileStation.List"),
+            capability,
             StorageAnalysisApiVersion,
             "list",
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                ["folder_path"] = sharePath,
+                ["folder_path"] = DsmApiClient.EncodeParameter(capability, sharePath),
                 ["offset"] = "0",
                 ["limit"] = limit.ToString(CultureInfo.InvariantCulture),
-                ["sort_by"] = "size",
-                ["sort_direction"] = "desc",
-                ["filetype"] = "file",
+                ["sort_by"] = DsmApiClient.EncodeParameter(capability, "size"),
+                ["sort_direction"] = DsmApiClient.EncodeParameter(capability, "desc"),
+                ["filetype"] = DsmApiClient.EncodeParameter(capability, "file"),
                 ["additional"] = "[\"size\",\"time\"]",
             },
             cancellationToken).ConfigureAwait(false);
@@ -876,21 +901,22 @@ public sealed partial class DsmRepository
         string folderPath,
         CancellationToken cancellationToken)
     {
+        var capability = Required("SYNO.FileStation.List");
         var data = await _api.CallReadJsonObjectAsync(
             _profile,
             _session,
-            Required("SYNO.FileStation.List"),
+            capability,
             StorageAnalysisApiVersion,
             "list",
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                ["folder_path"] = folderPath,
+                ["folder_path"] = DsmApiClient.EncodeParameter(capability, folderPath),
                 ["offset"] = "0",
                 ["limit"] = Math.Max(
                     DeepStorageAnalysisFilesPerFolder,
                     DeepStorageAnalysisFoldersPerParent).ToString(CultureInfo.InvariantCulture),
-                ["sort_by"] = "name",
-                ["sort_direction"] = "asc",
+                ["sort_by"] = DsmApiClient.EncodeParameter(capability, "name"),
+                ["sort_direction"] = DsmApiClient.EncodeParameter(capability, "asc"),
                 ["additional"] = "[\"size\",\"owner\",\"time\"]",
             },
             cancellationToken).ConfigureAwait(false);
@@ -1363,6 +1389,7 @@ public sealed partial class DsmRepository
             var latestVersion = update is null
                 ? null
                 : RequiredDisplayString(update, "version");
+            var availableFlag = update?.Bool("available");
             var releaseNotes = update is null
                 ? null
                 : RequiredDisplayString(update, "release_note")
@@ -1372,7 +1399,7 @@ public sealed partial class DsmRepository
             return Available<NasSystemUpdateSummary>(
             [
                 new(
-                    latestVersion is not null && latestVersion != currentVersion,
+                    availableFlag != false && latestVersion is not null && latestVersion != currentVersion,
                     currentVersion,
                     latestVersion,
                     releaseNotes),
@@ -1409,7 +1436,8 @@ public sealed partial class DsmRepository
                 RequiredDisplayString(data, "model"),
                 RequiredDisplayString(data, "firmware_ver")
                     ?? RequiredDisplayString(data, "version"),
-                ParseUptimeSeconds(data.String("up_time") ?? data.String("uptime")),
+                ParseUptimeSeconds(data.String("up_time") ?? data.String("uptime"))
+                    ?? Nonnegative(data.Long("up_time") ?? data.Long("uptime")),
                 RequiredDisplayString(data, "cpu_series")
                     ?? RequiredDisplayString(data, "cpu_family")
                     ?? RequiredDisplayString(data, "cpu_model"),

@@ -3389,7 +3389,9 @@ public actor DsmChatRepository: ChatRepository {
         let rawName = object.firstString(for: ["name", "channel_name"])?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let type = object.firstString(for: ["type", "channel_type"]) ?? ""
-        let declaredMemberCount = object.firstInt(for: ["member_count", "members_count", "total_members"])
+        let declaredMemberCount = object.firstInt(
+            for: ["total_member_count", "member_count", "members_count", "total_members"]
+        )
         let resolvedMemberCount = declaredMemberCount ?? memberIDs.count
         let normalizedType = type.lowercased()
         let isDirect = normalizedType == "direct"
@@ -3413,7 +3415,7 @@ public actor DsmChatRepository: ChatRepository {
             lastMessageSummary: lastPost?.firstString(for: ["message", "text", "content"])
                 ?? object.firstString(for: ["last_message", "last_message_summary", "last_post_message"]),
             lastActivityAt: Self.date(from: lastPost?.firstDouble(for: ["create_at", "created_at"])
-                ?? object.firstDouble(for: ["update_at", "last_activity_at"])),
+                ?? object.firstDouble(for: ["last_post_at", "update_at", "last_activity_at"])),
             unreadCount: object.firstInt(for: ["unread", "unread_count"]) ?? 0,
             isEncrypted: object.firstBool(for: ["encrypted", "is_encrypted"]) ?? false,
             lastViewedAt: Self.date(from: object.firstDouble(for: ["last_view_at"]))
@@ -3633,7 +3635,7 @@ public actor DsmChatRepository: ChatRepository {
     }
 
     private static func date(from raw: Double?) -> Date? {
-        guard let raw else { return nil }
+        guard let raw, raw > 0 else { return nil }
         return Date(timeIntervalSince1970: raw > 10_000_000_000 ? raw / 1_000 : raw)
     }
 

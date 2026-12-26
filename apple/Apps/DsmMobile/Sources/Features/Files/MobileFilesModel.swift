@@ -895,27 +895,79 @@ final class MobileFilesModel {
 
     // MARK: - 下载与上传（均走流量保护分级与统一任务中心）
 
-    func enqueueDownloads(for targets: [FileItem]) {
-        let filesOnly = targets.filter { !$0.isDirectory }
-        guard !filesOnly.isEmpty else {
-            context.toasts.show(L10n.string("ios.files.error.download-files-only"), kind: .info)
-            return
+    enum DownloadPlan: Equatable {
+        case empty
+        case singleFile(FileItem)
+        case archive(remotePaths: [String], archiveFileName: String, estimatedBytes: Int64, itemCount: Int)
+    }
+
+    static func downloadPlan(for targets: [FileItem]) -> DownloadPlan {
+        let eligible = targets.filter { item in
+            let path = item.path.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !path.isEmpty, path != "/" else { return false }
+            if item.isDirectory && item.isRecyclePath { return false }
+            return true
         }
-        let totalBytes = filesOnly.reduce(Int64(0)) { $0 + max(0, $1.sizeBytes ?? 0) }
-        guardTransfer(isCrossNas: false, estimatedBytes: totalBytes) { [weak self] confirmedCellular in
-            guard let self else { return }
-            for item in filesOnly {
+        guard !eligible.isEmpty else { return .empty }
+        if eligible.count == 1, let item = eligible.first {
+            if !item.isDirectory {
+                return .singleFile(item)
+            }
+            return .archive(
+                remotePaths: [item.path],
+                archiveFileName: "\(item.name).zip",
+                estimatedBytes: 0,
+                itemCount: 1
+            )
+        }
+        let hasDirectory = eligible.contains(where: \.isDirectory)
+        let estimatedBytes: Int64 = hasDirectory
+            ? 0
+            : eligible.reduce(Int64(0)) { $0 + max(0, $1.sizeBytes ?? 0) }
+        let archiveName = L10n.string("ios.files.download.batch-archive-name", eligible.count)
+        return .archive(
+            remotePaths: eligible.map(\.path),
+            archiveFileName: archiveName,
+            estimatedBytes: estimatedBytes,
+            itemCount: eligible.count
+        )
+    }
+
+    func enqueueDownloads(for targets: [FileItem]) {
+        switch Self.downloadPlan(for: targets) {
+        case .empty:
+            context.toasts.show(L10n.string("ios.files.error.download-unavailable"), kind: .info)
+        case .singleFile(let item):
+            let totalBytes = max(0, item.sizeBytes ?? 0)
+            guardTransfer(isCrossNas: false, estimatedBytes: totalBytes) { [weak self] confirmedCellular in
+                guard let self else { return }
                 self.context.tasks.enqueueDownload(
                     profileID: self.context.id,
                     profileName: self.context.profile.displayName,
                     remotePath: item.path,
                     fileName: item.name,
-                    expectedSize: item.sizeBytes ?? 0,
+                    expectedSize: totalBytes,
                     bypassInitialCellularPause: confirmedCellular
                 )
+                self.selection.exit()
+                self.context.toasts.show(L10n.string("ios.files.toast.added-to-tasks", 1))
             }
-            self.selection.exit()
-            self.context.toasts.show(L10n.string("ios.files.toast.added-to-tasks", filesOnly.count))
+        case .archive(let remotePaths, let archiveFileName, let estimatedBytes, let itemCount):
+            guardTransfer(isCrossNas: false, estimatedBytes: estimatedBytes) { [weak self] confirmedCellular in
+                guard let self else { return }
+                let task = self.context.tasks.enqueueArchiveDownload(
+                    profileID: self.context.id,
+                    profileName: self.context.profile.displayName,
+                    remotePaths: remotePaths,
+                    archiveFileName: archiveFileName,
+                    bypassInitialCellularPause: confirmedCellular
+                )
+                self.selection.exit()
+                let toastMessage = itemCount == 1
+                    ? L10n.string("ios.files.toast.archive-folder-download-added", task.fileName)
+                    : L10n.string("ios.files.toast.archive-batch-download-added", itemCount)
+                self.context.toasts.show(toastMessage)
+            }
         }
     }
 

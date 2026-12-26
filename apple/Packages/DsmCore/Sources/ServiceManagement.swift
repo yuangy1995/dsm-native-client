@@ -808,6 +808,7 @@ public protocol ServiceManagementRepository: Sendable {
     ) async throws
     func loadDownloadStationSettings() async throws -> DownloadStationSettings
     func saveDownloadStationSettings(_ settings: DownloadStationSettings) async throws
+    var supportsDownloadFinishSeeding: Bool { get }
     func controlDownloadTasks(ids: [String], action: DownloadStationTaskAction) async throws
     func controlDownloadTaskResult(
         _ request: DownloadTaskControlRequest
@@ -873,6 +874,8 @@ public protocol ServiceManagementRepository: Sendable {
 }
 
 public extension ServiceManagementRepository {
+    var supportsDownloadFinishSeeding: Bool { false }
+
     func createDownloadTaskResult(
         _ request: DownloadTaskCreateRequest
     ) async throws -> DownloadTaskCreateOutcome {

@@ -2,6 +2,7 @@ import DsmCore
 import DsmFileFeature
 import DsmLocalization
 import PDFKit
+import QuickLook
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -51,81 +52,101 @@ struct MobileFileMediaViewer: View {
     }
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            TabView(selection: $currentID) {
-                ForEach(mediaItems) { item in
-                    MobileFileMediaSlide(
-                        context: context,
-                        item: item,
-                        isSelected: item.id == currentID
-                    ) {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            showChrome.toggle()
-                        }
-                    }
-                    .tag(item.id)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .ignoresSafeArea()
-        }
-        .overlay(alignment: .top) {
-            if showChrome {
-                HStack(spacing: 12) {
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 36, height: 36)
-                            .background(Color.black.opacity(0.55), in: Circle())
-                    }
-                    .accessibilityLabel(L10n.string("ios.files.action.close"))
+        GeometryReader { proxy in
+            let isLandscape = proxy.size.width > proxy.size.height
+            let isCurrentVideo = PreviewKind.classify(currentItem) == .video
+            let showsFooter = showChrome && !currentFooterSummary.isEmpty && !(isCurrentVideo && isLandscape)
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(currentItem.name)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        if mediaItems.count > 1 {
-                            Text("\(currentIndex) / \(mediaItems.count)")
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.75))
-                        }
+            ZStack {
+                Color.black.ignoresSafeArea()
+                TabView(selection: $currentID) {
+                    ForEach(mediaItems) { item in
+                        MobileFileMediaSlide(
+                            context: context,
+                            item: item,
+                            isSelected: item.id == currentID,
+                            bottomChromeInset: showsFooter ? 44 : 0,
+                            onToggleChrome: {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    showChrome.toggle()
+                                }
+                            },
+                            onControlsVisibilityChanged: { visible in
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    showChrome = visible
+                                }
+                            }
+                        )
+                        .tag(item.id)
                     }
-                    Spacer(minLength: 8)
-                    Button { onDownload(currentItem) } label: {
-                        Image(systemName: "arrow.down.circle")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 36, height: 36)
-                            .background(Color.black.opacity(0.55), in: Circle())
-                    }
-                    .accessibilityLabel(L10n.string("ios.files.action.download"))
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(
-                    LinearGradient(colors: [Color.black.opacity(0.65), Color.clear], startPoint: .top, endPoint: .bottom)
-                        .ignoresSafeArea(edges: .top)
-                )
-                .transition(.opacity)
+                .tabViewStyle(.page(indexDisplayMode: .never))
             }
-        }
-        .overlay(alignment: .bottom) {
-            if showChrome && !currentFooterSummary.isEmpty {
-                Text(currentFooterSummary)
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.85))
-                    .frame(maxWidth: .infinity)
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .overlay(alignment: .top) {
+                if showChrome {
+                    HStack(spacing: 12) {
+                        Button {
+                            MobileOrientationController.shared.resetToDefault()
+                            dismiss()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 36, height: 36)
+                                .background(Color.black.opacity(0.55), in: Circle())
+                        }
+                        .accessibilityLabel(L10n.string("ios.files.action.close"))
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(currentItem.name)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            if mediaItems.count > 1 {
+                                Text("\(currentIndex) / \(mediaItems.count)")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.white.opacity(0.75))
+                            }
+                        }
+                        Spacer(minLength: 8)
+                        Button { onDownload(currentItem) } label: {
+                            Image(systemName: "arrow.down.circle")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 36, height: 36)
+                                .background(Color.black.opacity(0.55), in: Circle())
+                        }
+                        .accessibilityLabel(L10n.string("ios.files.action.download"))
+                    }
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
+                    .padding(.vertical, 10)
                     .background(
-                        LinearGradient(colors: [Color.clear, Color.black.opacity(0.65)], startPoint: .top, endPoint: .bottom)
-                            .ignoresSafeArea(edges: .bottom)
+                        LinearGradient(colors: [Color.black.opacity(0.65), Color.clear], startPoint: .top, endPoint: .bottom)
+                            .ignoresSafeArea(edges: .top)
                     )
                     .transition(.opacity)
+                }
             }
+            .overlay(alignment: .bottom) {
+                if showsFooter {
+                    Text(currentFooterSummary)
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .background(
+                            LinearGradient(colors: [Color.clear, Color.black.opacity(0.65)], startPoint: .top, endPoint: .bottom)
+                                .ignoresSafeArea(edges: .bottom)
+                        )
+                        .transition(.opacity)
+                }
+            }
+        }
+        .statusBarHidden(!showChrome)
+        .onDisappear {
+            MobileOrientationController.shared.resetToDefault()
         }
     }
 }
@@ -134,7 +155,9 @@ private struct MobileFileMediaSlide: View {
     let context: MobileWorkspaceContext
     let item: FileItem
     let isSelected: Bool
+    let bottomChromeInset: CGFloat
     let onToggleChrome: () -> Void
+    let onControlsVisibilityChanged: (Bool) -> Void
 
     @State private var image: UIImage?
     @State private var streamSource: MediaStreamSource?
@@ -149,9 +172,19 @@ private struct MobileFileMediaSlide: View {
 
     var body: some View {
         ZStack {
-            if kind == .video {
+            if kind == .video || kind == .audio {
                 if let streamSource {
-                    MobileMediaPlayer(source: streamSource, title: item.name, isPlaying: isSelected)
+                    MobileMediaPlayer(
+                        source: streamSource,
+                        title: item.name,
+                        isPlaying: isSelected,
+                        showsControls: true,
+                        isAudioOnly: kind == .audio,
+                        allowsFullscreenToggle: kind == .video,
+                        qualityOptions: [],
+                        bottomChromeInset: bottomChromeInset,
+                        onControlsVisibilityChanged: onControlsVisibilityChanged
+                    )
                 } else if isLoading {
                     ProgressView().tint(.white)
                 } else {
@@ -277,7 +310,7 @@ private struct MobileFileMediaSlide: View {
         errorMessage = nil
         defer { isLoading = false }
         do {
-            if kind == .video {
+            if kind == .video || kind == .audio {
                 streamSource = try await context.files.mediaStreamSource(
                     remotePath: item.path,
                     fileExtension: item.fileExtension,
@@ -542,141 +575,111 @@ struct MobileFileTextEditorView: View {
     }
 }
 
-// MARK: - Office 文档副本下载／导出与回传
+// MARK: - Office 文档只读预览（系统 Quick Look）
 
-struct MobileFileOfficeCopyView: View {
+struct MobileFileOfficePreviewView: View {
     let context: MobileWorkspaceContext
     let item: FileItem
-    let onUploaded: () -> Void
 
-    @Environment(\.lsPalette) private var palette
-    @State private var localCopyURL: URL?
-    @State private var isDownloading = false
-    @State private var isUploading = false
-    @State private var isImporterPresented = false
+    @State private var localURL: URL?
+    @State private var isLoading = true
     @State private var errorMessage: String?
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
+        Group {
+            if let localURL {
+                MobileQuickLookRepresentable(url: localURL)
+                    .ignoresSafeArea(edges: .bottom)
+            } else if isLoading {
                 VStack(spacing: 12) {
-                    Image(systemName: "doc.richtext.fill")
-                        .font(.system(size: 36))
-                        .foregroundStyle(palette.accent)
-                        .frame(width: 72, height: 72)
-                        .background(palette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    Text(item.name)
-                        .font(.headline)
-                        .multilineTextAlignment(.center)
-                    Text(L10n.string("ios.files.office.description"))
+                    ProgressView()
+                    Text(L10n.string("ios.files.loading"))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
                 }
-                .padding(20)
-                .frame(maxWidth: .infinity)
-                .lsCard()
-
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundStyle(palette.danger)
-                        .padding(.horizontal, 6)
-                }
-
-                VStack(spacing: 12) {
-                    if let localCopyURL {
-                        ShareLink(item: localCopyURL) {
-                            Label(L10n.string("ios.files.office.export-copy"), systemImage: "square.and.arrow.up")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: .infinity, minHeight: LSMetrics.rowHeight)
-                                .background(palette.accent, in: RoundedRectangle(cornerRadius: LSMetrics.fieldRadius + 2, style: .continuous))
-                        }
-                    } else {
-                        Button {
-                            Task { await downloadCopy() }
-                        } label: {
-                            if isDownloading {
-                                ProgressView().tint(.white)
-                            } else {
-                                Text(L10n.string("ios.files.office.download-copy"))
-                            }
-                        }
-                        .buttonStyle(LSPrimaryButtonStyle())
-                        .disabled(isDownloading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                LSEmptyState(
+                    systemImage: "doc.richtext",
+                    title: L10n.string("ios.files.preview.load-failed"),
+                    message: errorMessage
+                ) {
+                    Button(L10n.string("ios.files.action.retry")) {
+                        Task { await loadOffice() }
                     }
-
-                    Button {
-                        isImporterPresented = true
-                    } label: {
-                        if isUploading {
-                            ProgressView()
-                        } else {
-                            Text(L10n.string("ios.files.office.reupload-copy"))
-                        }
-                    }
-                    .buttonStyle(LSSecondaryButtonStyle())
-                    .disabled(isUploading || item.permissions?.canWrite == false)
+                    .buttonStyle(LSPrimaryButtonStyle())
                 }
             }
-            .padding(LSMetrics.pagePadding)
         }
         .lsPageBackground()
-        .navigationTitle(L10n.string("ios.files.office.title"))
+        .navigationTitle(item.name)
         .navigationBarTitleDisplayMode(.inline)
-        .fileImporter(isPresented: $isImporterPresented, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
-            switch result {
-            case .success(let urls):
-                if let url = urls.first {
-                    Task { await uploadModifiedCopy(from: url) }
-                }
-            case .failure:
-                context.toasts.show(L10n.string("ios.files.error.upload-read"), kind: .error)
+        .task { await loadOffice() }
+        .onDisappear {
+            if let localURL {
+                try? FileManager.default.removeItem(at: localURL)
+                self.localURL = nil
             }
         }
-        .onDisappear {
-            if let localCopyURL { try? FileManager.default.removeItem(at: localCopyURL) }
-        }
     }
 
-    private func downloadCopy() async {
-        isDownloading = true
+    private func loadOffice() async {
+        isLoading = true
         errorMessage = nil
-        defer { isDownloading = false }
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("LanStashOffice-\(UUID().uuidString)-\(item.name)")
+        defer { isLoading = false }
+        let targetURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("LanStashPreview-\(UUID().uuidString)-\(item.name)")
         do {
-            try await context.files.download(remotePath: item.path, to: url, expectedSize: item.sizeBytes) { _, _ in }
-            localCopyURL = url
-            context.toasts.show(L10n.string("ios.files.office.toast.downloaded"))
-        } catch {
-            try? FileManager.default.removeItem(at: url)
-            errorMessage = MobileFilesModel.userMessage(for: error)
-        }
-    }
-
-    private func uploadModifiedCopy(from url: URL) async {
-        isUploading = true
-        errorMessage = nil
-        defer { isUploading = false }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let parent = MobileFilesHelpers.parentPath(of: item.path)
-        do {
-            let snapshot = try OfficeUploadSnapshot.create(from: url, remoteName: item.name)
-            defer { try? FileManager.default.removeItem(at: snapshot.directory) }
-            try await context.files.upload(localURL: snapshot.url, to: parent, overwrite: true) { _, _ in }
-            let info = try await context.files.getInfo(paths: [item.path])
-            guard let updated = info.first(where: { $0.path == item.path }),
-                  updated.sizeBytes == nil || updated.sizeBytes == snapshot.fingerprint.size else {
-                errorMessage = L10n.string("ios.files.office.reupload-failed")
+            try await context.files.download(remotePath: item.path, to: targetURL, expectedSize: item.sizeBytes) { _, _ in }
+            if Task.isCancelled {
+                try? FileManager.default.removeItem(at: targetURL)
                 return
             }
-            onUploaded()
-            context.toasts.show(L10n.string("ios.files.office.toast.reuploaded"))
+            if let previous = localURL, previous != targetURL {
+                try? FileManager.default.removeItem(at: previous)
+            }
+            localURL = targetURL
+        } catch is CancellationError {
+            try? FileManager.default.removeItem(at: targetURL)
         } catch {
+            try? FileManager.default.removeItem(at: targetURL)
             errorMessage = MobileFilesModel.userMessage(for: error)
+        }
+    }
+}
+
+private struct MobileQuickLookRepresentable: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(url: url)
+    }
+
+    func makeUIViewController(context: Context) -> QLPreviewController {
+        let controller = QLPreviewController()
+        controller.dataSource = context.coordinator
+        return controller
+    }
+
+    func updateUIViewController(_ uiViewController: QLPreviewController, context: Context) {
+        guard context.coordinator.url != url else { return }
+        context.coordinator.url = url
+        uiViewController.reloadData()
+    }
+
+    final class Coordinator: NSObject, QLPreviewControllerDataSource {
+        var url: URL
+
+        init(url: URL) {
+            self.url = url
+        }
+
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int {
+            1
+        }
+
+        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem {
+            url as NSURL
         }
     }
 }

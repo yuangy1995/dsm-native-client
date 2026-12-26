@@ -8,6 +8,7 @@ struct MobileSecureRangePayload: Sendable {
     let contentType: String?
     let totalLength: Int64
     let strongETag: String?
+    let supportsByteRange: Bool
 }
 
 protocol MobileSecureRangeReading: Sendable {
@@ -63,9 +64,11 @@ private final class MobileSecureRangeTransaction: NSObject,
     private var session: URLSession?
     private var received = Data()
     private var expectedResponseLength: Int?
+    private var truncateAtMaximumLength = false
     private var contentType: String?
     private var totalLength: Int64?
     private var strongETag: String?
+    private var supportsByteRange = false
     private var completed = false
 
     init(
@@ -86,14 +89,14 @@ private final class MobileSecureRangeTransaction: NSObject,
 
     func run() async throws -> MobileSecureRangePayload {
         guard source.request.url?.host?.lowercased() == source.expectedHost.lowercased(),
-              let total = source.expectedContentLength,
-              total > 0,
               offset >= 0,
-              offset < total,
               maximumLength > 0,
               maximumLength <= MobileSecureRangeReader.maximumRangeLength,
               !offset.addingReportingOverflow(Int64(maximumLength) - 1).overflow else {
             throw URLError(.badURL)
+        }
+        if let expected = source.expectedContentLength {
+            guard expected > 0, offset < expected else { throw URLError(.badURL) }
         }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -134,27 +137,8 @@ private final class MobileSecureRangeTransaction: NSObject,
         didReceive response: URLResponse,
         completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
     ) {
-        guard let response = response as? HTTPURLResponse else {
-            completionHandler(.cancel)
-            finish(throwing: URLError(.badServerResponse))
-            return
-        }
-        let declaredLength = response.value(forHTTPHeaderField: "Content-Length")
-            .flatMap(Int64.init)
-        guard response.value(forHTTPHeaderField: "Content-Length") == nil || declaredLength != nil,
-              response.statusCode == 206,
-              let range = Self.parseContentRange(
-                response.value(forHTTPHeaderField: "Content-Range")
-              ),
-              range.start == offset,
-              range.end >= range.start,
-              range.end - range.start + 1 <= Int64(maximumLength),
-              declaredLength == nil || declaredLength == range.end - range.start + 1,
-              response.expectedContentLength < 0
-                || response.expectedContentLength == range.end - range.start + 1,
-              let expectedTotal = source.expectedContentLength,
-              expectedTotal >= 0,
-              range.total == expectedTotal else {
+        guard let response = response as? HTTPURLResponse,
+              (200..<300).contains(response.statusCode) else {
             completionHandler(.cancel)
             finish(throwing: URLError(.badServerResponse))
             return
@@ -167,34 +151,126 @@ private final class MobileSecureRangeTransaction: NSObject,
             finish(throwing: URLError(.cannotDecodeContentData))
             return
         }
-        let responseETag = Self.strongETag(
-            response.value(forHTTPHeaderField: "ETag")
-        )
+
+        let declaredLength = response.value(forHTTPHeaderField: "Content-Length").flatMap(Int64.init)
+        guard response.value(forHTTPHeaderField: "Content-Length") == nil || declaredLength != nil else {
+            completionHandler(.cancel)
+            finish(throwing: URLError(.badServerResponse))
+            return
+        }
+
+        let responseETag = Self.strongETag(response.value(forHTTPHeaderField: "ETag"))
         guard (!requiresStrongETag || responseETag != nil),
               ifMatch == nil || responseETag == ifMatch else {
             completionHandler(.cancel)
             finish(throwing: URLError(.resourceUnavailable))
             return
         }
+
+        let parsedRange = Self.parseContentRange(response.value(forHTTPHeaderField: "Content-Range"))
+        let isPartial = response.statusCode == 206 && parsedRange != nil
+
+        if offset > 0 && !isPartial {
+            completionHandler(.cancel)
+            finish(throwing: URLError(.badServerResponse))
+            return
+        }
+
+        let resolvedExpectedLength: Int?
+        let resolvedTotalLength: Int64
+        let shouldTruncate: Bool
+
+        if let range = parsedRange, response.statusCode == 206 {
+            let chunkLen = range.end - range.start + 1
+            guard range.start == offset,
+                  chunkLen > 0,
+                  chunkLen <= Int64(maximumLength),
+                  declaredLength == nil || declaredLength == chunkLen,
+                  response.expectedContentLength < 0 || response.expectedContentLength == chunkLen else {
+                completionHandler(.cancel)
+                finish(throwing: URLError(.badServerResponse))
+                return
+            }
+            if let expectedTotal = source.expectedContentLength, expectedTotal > 0, range.total != expectedTotal {
+                completionHandler(.cancel)
+                finish(throwing: URLError(.badServerResponse))
+                return
+            }
+            resolvedExpectedLength = Int(chunkLen)
+            resolvedTotalLength = range.total
+            shouldTruncate = false
+        } else {
+            // 部分 Synology Photos / 实况流在首包或小文件上返回 200 OK；仅允许 offset == 0，并按需截断到本次请求上限。
+            guard offset == 0 else {
+                completionHandler(.cancel)
+                finish(throwing: URLError(.badServerResponse))
+                return
+            }
+            let total = declaredLength
+                ?? (response.expectedContentLength > 0 ? response.expectedContentLength : nil)
+                ?? source.expectedContentLength
+                ?? 0
+            if let expectedTotal = source.expectedContentLength, expectedTotal > 0, total > 0, total != expectedTotal {
+                completionHandler(.cancel)
+                finish(throwing: URLError(.badServerResponse))
+                return
+            }
+            resolvedTotalLength = total
+            if total > 0, total <= Int64(maximumLength) {
+                resolvedExpectedLength = Int(total)
+                shouldTruncate = false
+            } else {
+                resolvedExpectedLength = nil
+                shouldTruncate = true
+            }
+        }
+
         lock.withLock {
-            expectedResponseLength = Int(range.end - range.start + 1)
+            expectedResponseLength = resolvedExpectedLength
+            truncateAtMaximumLength = shouldTruncate
             contentType = type
-            totalLength = range.total
+            totalLength = resolvedTotalLength
             strongETag = responseETag
+            supportsByteRange = isPartial
         }
         completionHandler(.allow)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        let acceptsData = lock.withLock { () -> Bool in
-            guard !completed,
-                  let expectedResponseLength,
+        enum Action { case keep, finish(MobileSecureRangePayload), overflow }
+        let action = lock.withLock { () -> Action in
+            guard !completed else { return .keep }
+            if truncateAtMaximumLength {
+                let remaining = maximumLength - received.count
+                if remaining > 0 {
+                    received.append(data.prefix(remaining))
+                }
+                if received.count >= maximumLength {
+                    let total = max(totalLength ?? 0, Int64(received.count))
+                    return .finish(MobileSecureRangePayload(
+                        data: received,
+                        contentType: contentType,
+                        totalLength: total,
+                        strongETag: strongETag,
+                        supportsByteRange: supportsByteRange
+                    ))
+                }
+                return .keep
+            }
+            guard let expectedResponseLength,
                   received.count + data.count <= expectedResponseLength,
-                  received.count + data.count <= maximumLength else { return false }
+                  received.count + data.count <= maximumLength else {
+                return .overflow
+            }
             received.append(data)
-            return true
+            return .keep
         }
-        if !acceptsData {
+        switch action {
+        case .keep:
+            break
+        case .finish(let payload):
+            finish(returning: payload)
+        case .overflow:
             finish(throwing: URLError(.dataLengthExceedsMaximum))
         }
     }
@@ -210,14 +286,18 @@ private final class MobileSecureRangeTransaction: NSObject,
             return
         }
         let result = lock.withLock { () -> MobileSecureRangePayload? in
-            guard let expectedResponseLength,
-                  received.count == expectedResponseLength,
-                  let totalLength else { return nil }
+            guard !completed else { return nil }
+            if let expectedResponseLength {
+                guard received.count == expectedResponseLength else { return nil }
+            }
+            let total = max(totalLength ?? 0, Int64(received.count))
+            guard total > 0 || !received.isEmpty else { return nil }
             return MobileSecureRangePayload(
                 data: received,
                 contentType: contentType,
-                totalLength: totalLength,
-                strongETag: strongETag
+                totalLength: total,
+                strongETag: strongETag,
+                supportsByteRange: supportsByteRange
             )
         }
         if let result {

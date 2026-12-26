@@ -63,14 +63,17 @@ public sealed class DownloadStationPageSourceContractTests
         Assert.Contains("SelectedTask.LeechesText", xaml);
         Assert.Contains("x:Name=\"PauseButton\"", xaml);
         Assert.Contains("x:Name=\"ResumeButton\"", xaml);
+        Assert.Contains("x:Name=\"FinishSeedingButton\"", xaml);
         Assert.Contains("x:Name=\"DeleteButton\"", xaml);
         Assert.Contains("Click=\"Pause_Click\"", xaml);
         Assert.Contains("Click=\"Resume_Click\"", xaml);
+        Assert.Contains("Click=\"FinishSeeding_Click\"", xaml);
         Assert.Contains("Click=\"Delete_Click\"", xaml);
         Assert.Contains("x:Name=\"DownloadControlNotice\"", xaml);
         Assert.Contains("x:Name=\"DownloadDeleteNotice\"", xaml);
         Assert.Contains("_viewModel.ControlSelectedTaskAsync(DownloadTaskControlAction.Pause)", source);
         Assert.Contains("_viewModel.ControlSelectedTaskAsync(DownloadTaskControlAction.Resume)", source);
+        Assert.Contains("_viewModel.ControlSelectedTaskAsync(DownloadTaskControlAction.FinishSeeding)", source);
         Assert.Contains("_viewModel.DeleteConfirmedTaskAsync(selected.Task, _repository)", source);
         Assert.Contains("_deleteDialog?.Hide()", source);
         Assert.Contains("DownloadTaskControlNoticeKind.NeedsReview", source);
@@ -151,7 +154,11 @@ public sealed class DownloadStationPageSourceContractTests
         Assert.Contains("ShowDeleteTaskDialogAsync", downloadFeature, StringComparison.Ordinal);
         Assert.Contains("DownloadStationDeleteConfirmMessage", downloadFeature, StringComparison.Ordinal);
         Assert.Contains("new DownloadTaskDeleteRequest(", downloadFeature, StringComparison.Ordinal);
-        Assert.DoesNotContain("DownloadTaskControlAction.Finish", downloadFeature, StringComparison.Ordinal);
+        Assert.Contains("FinishSeeding_Click", downloadFeature, StringComparison.Ordinal);
+        Assert.Contains("ShowFinishSeedingDialogAsync", downloadFeature, StringComparison.Ordinal);
+        Assert.Contains("DownloadStationFinishSeedingConfirmMessage", downloadFeature, StringComparison.Ordinal);
+        Assert.Contains("DownloadTaskControlAction.FinishSeeding", downloadFeature, StringComparison.Ordinal);
+        Assert.DoesNotContain("DownloadTaskControlAction.FinishIncomplete", downloadFeature, StringComparison.Ordinal);
         Assert.DoesNotContain("SYNO.DownloadStation2.Task", downloadFeature, StringComparison.Ordinal);
     }
 

@@ -801,6 +801,7 @@ actor ChatRepositoryStub: ChatRepository {
     private var storedReminders: [ChatReminder] = []
     private var storedScheduledMessages: [ChatScheduledMessage] = []
     private let attachmentThumbnailShouldFail: Bool
+    private let thumbnailsByMessageID: [String: Data]
     private let downloadedAttachmentData: Data
     private let attachmentDownloadDelay: Duration?
     private var attachmentDestinations: [URL] = []
@@ -817,6 +818,7 @@ actor ChatRepositoryStub: ChatRepository {
         queuedMessagePagesByConversation: [String: [ChatMessagePage]] = [:],
         sendFailuresRemaining: Int = 0,
         attachmentThumbnailShouldFail: Bool = false,
+        thumbnailsByMessageID: [String: Data] = [:],
         downloadedAttachmentData: Data = Data("attachment".utf8),
         attachmentDownloadDelay: Duration? = nil,
         availableFeatures: Set<ChatFeature> = [
@@ -846,6 +848,7 @@ actor ChatRepositoryStub: ChatRepository {
         self.queuedMessagePagesByConversation = queuedMessagePagesByConversation
         self.sendFailuresRemaining = sendFailuresRemaining
         self.attachmentThumbnailShouldFail = attachmentThumbnailShouldFail
+        self.thumbnailsByMessageID = thumbnailsByMessageID
         self.downloadedAttachmentData = downloadedAttachmentData
         self.attachmentDownloadDelay = attachmentDownloadDelay
         self.availableFeatures = availableFeatures
@@ -1119,6 +1122,9 @@ actor ChatRepositoryStub: ChatRepository {
                 isRetryable: true,
                 safeUserMessage: "没有可用缩略图。"
             )
+        }
+        if let custom = thumbnailsByMessageID[messageID] {
+            return custom
         }
         return Data(base64Encoded:
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="

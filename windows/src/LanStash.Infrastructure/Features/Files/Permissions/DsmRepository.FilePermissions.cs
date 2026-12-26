@@ -247,7 +247,7 @@ public sealed partial class DsmRepository
     private static bool PermissionPathValid(string path) => path.StartsWith('/') && path.Length > 1 && !path.EndsWith('/') &&
         !path.Contains('\0') && !path.Contains('\\') && !path.Split('/').Skip(1).Any(part => part is "" or "." or "..");
     private static bool PermissionTargetEditable(string path, string? mount) => PermissionPathValid(path) &&
-        path.Split('/').Length >= 3 && mount is "" or "normal" && !path.Split('/').Any(part => part.Equals("#recycle", StringComparison.OrdinalIgnoreCase));
+        path.Split('/').Length >= 3 && mount is null or "" or "normal" && !path.Split('/').Any(part => part.Equals("#recycle", StringComparison.OrdinalIgnoreCase));
     private static bool ValidPosixMode(string? mode) => mode is { Length: 3 } && mode.All(ch => ch is >= '0' and <= '7');
     private static string BoolText(bool value) => value ? "true" : "false";
     private static string PermissionText(JsonObject obj, string key) => obj[key] is JsonValue value && value.TryGetValue<string>(out var text)

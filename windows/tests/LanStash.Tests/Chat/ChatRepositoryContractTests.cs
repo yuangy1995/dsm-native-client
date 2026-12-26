@@ -244,6 +244,36 @@ public sealed class ChatRepositoryContractTests
     }
 
     [Fact]
+    public async Task ConversationsParseLiveDsmTotalMemberCountAndLastPostAt()
+    {
+        var api = new RecordingApiClient(request => request.ApiName switch
+        {
+            "SYNO.Chat.User" => Users(),
+            "SYNO.Chat.Channel" => new JsonObject
+            {
+                ["channels"] = new JsonArray(new JsonObject
+                {
+                    ["channel_id"] = 42,
+                    ["name"] = "Engineering",
+                    ["type"] = "public",
+                    ["total_member_count"] = 9,
+                    ["last_post_at"] = 1700000123000L,
+                    ["unread"] = 2,
+                    ["encrypted"] = false,
+                }),
+            },
+            _ => throw new InvalidOperationException(request.ApiName),
+        });
+
+        var conversation = Assert.Single(await CreateRepository(api).ListConversationsAsync());
+
+        Assert.Equal("42", conversation.Id);
+        Assert.Equal("Engineering", conversation.Title);
+        Assert.Equal(9, conversation.MemberCount);
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(1700000123000L), conversation.LastActivityAt);
+    }
+
+    [Fact]
     public async Task PinnedMessagesRejectForeignConversationAndUnsupportedContractBeforeTransport()
     {
         var foreignApi = new RecordingApiClient(_ => new JsonObject

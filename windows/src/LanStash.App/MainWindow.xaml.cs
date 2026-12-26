@@ -26,12 +26,10 @@ public sealed partial class MainWindow : Window
     private bool _isExplicitExit;
     private bool _photoViewerOwnsFullScreen;
     private bool _restorePhotoViewerMaximized;
-    private bool _officeExitDialogOpen;
+    private bool _exitDialogOpen;
     private bool _windowActive;
     private ChatNotificationTarget? _pendingChatTarget;
     private readonly Dictionary<string, ChatNotificationTarget> _chatNotificationTargets = new(StringComparer.Ordinal);
-    internal Task ValidateOfficeCopyDestinationAsync(Guid profileId, string remotePath, string localPath, CancellationToken token) =>
-        _viewModel.ValidateOfficeLocationAsync(profileId, remotePath, localPath, token);
 
     public MainWindow()
     {
@@ -283,35 +281,33 @@ public sealed partial class MainWindow : Window
     {
         DispatcherQueue.TryEnqueue(async () =>
         {
-            if (_officeExitDialogOpen || _isExplicitExit) return;
-            _officeExitDialogOpen = true;
+            if (_exitDialogOpen || _isExplicitExit) return;
+            _exitDialogOpen = true;
             try
             {
                 if (RootFrame.Content is ShellPage shell && !await shell.PrepareExitAsync()) return;
-                var office = _viewModel.OfficeEdits.HasActiveSessions;
-                var busy = _viewModel.OfficeEdits.HasBusySessions || _viewModel.HasSendingChat;
+                var busy = _viewModel.HasSendingChat;
                 var desktop = _viewModel.HasRunningTransfers || _viewModel.HasChatDrafts || _viewModel.HasVoiceDrafts;
-                if (office || desktop || busy)
+                if (desktop || busy)
                 {
                     var l = LocalizationService.Current;
                     var messages = new List<string>();
                     if (_viewModel.HasSendingChat) messages.Add(l.Get("DesktopQuitSendingDetail"));
-                    if (office) messages.Add(l.Get(_viewModel.OfficeEdits.HasBusySessions ? "OfficeQuitBusyDetail" : "OfficeQuitDetail"));
                     if (_viewModel.HasRunningTransfers) messages.Add(l.Get("DesktopQuitTransfersDetail"));
                     if (_viewModel.HasChatDrafts) messages.Add(l.Get("DesktopQuitDraftsDetail"));
                     if (_viewModel.HasVoiceDrafts) messages.Add(l.Get("DesktopQuitVoiceDetail"));
                     var dialog = new Microsoft.UI.Xaml.Controls.ContentDialog
                     {
                         XamlRoot = WindowRoot.XamlRoot, RequestedTheme = WindowRoot.ActualTheme,
-                        Title = l.Get(desktop || _viewModel.HasSendingChat ? "DesktopQuitTitle" : busy ? "OfficeQuitBusyTitle" : "OfficeQuitTitle"),
+                        Title = l.Get("DesktopQuitTitle"),
                         Content = string.Join("\n\n", messages),
-                        PrimaryButtonText = busy ? string.Empty : l.Get(desktop ? "DesktopQuitAction" : "OfficeQuitKeepCopies"),
-                        CloseButtonText = l.Get("OfficeKeepRunning"), DefaultButton = Microsoft.UI.Xaml.Controls.ContentDialogButton.Close,
+                        PrimaryButtonText = busy ? string.Empty : l.Get("DesktopQuitAction"),
+                        CloseButtonText = l.Get("ActionCancel"), DefaultButton = Microsoft.UI.Xaml.Controls.ContentDialogButton.Close,
                     };
                     if (await dialog.ShowAsync() != Microsoft.UI.Xaml.Controls.ContentDialogResult.Primary) return;
                 }
-                // 等待确认期间状态可能变化，仍必须复查在途消息和文档保存。
-                if (_viewModel.HasSendingChat || !_viewModel.OfficeEdits.TryPrepareExit()) return;
+                // 等待确认期间状态可能变化，仍必须复查在途消息。
+                if (_viewModel.HasSendingChat) return;
                 _isExplicitExit = true;
                 ExitPhotoViewerFullScreen();
                 await _viewModel.ShutdownAsync();
@@ -321,7 +317,7 @@ public sealed partial class MainWindow : Window
                 Close();
             }
             catch (InvalidOperationException) { ShowMainWindow(); }
-            finally { _officeExitDialogOpen = false; }
+            finally { _exitDialogOpen = false; }
         });
     }
 

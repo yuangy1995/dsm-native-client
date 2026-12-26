@@ -32,6 +32,11 @@
 "download-task.finish-incomplete.permission-denied" = "Your account cannot end these tasks. Check access in Download Station.";
 "download-task.finish-incomplete.unsupported" = "This NAS does not support ending these tasks through this action.";
 "download-task.finish-incomplete.failed" = "Could not confirm that the tasks ended. Refresh the task list and check the download destination.";
+"download-task.finish-seeding.action" = "Finish Seeding";
+"download-task.finish-seeding.confirm-action" = "Finish Seeding";
+"download-task.finish-seeding.confirm-message" = "Seeding will stop and the selected tasks will be marked as completed. Downloaded files will be kept.";
+"download-task.finish-seeding.confirm-title" = "Finish seeding the selected tasks?";
+"download-task.finish-seeding.unverified" = "The request was sent, but the task status has not updated yet. Refresh the task list before trying again.";
 "download-task.delete.failed" = "The download tasks could not be deleted. Refresh the task list, check that they still exist, then try again.";
 "download-task.delete.partial" = "Some download tasks were deleted, but the rest could not be confirmed. Refresh the task list before trying again.";
 "download-task.delete.permission-denied" = "This account cannot delete these download tasks. Use an administrator account or ask an administrator for access.";

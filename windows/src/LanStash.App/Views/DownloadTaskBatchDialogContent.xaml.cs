@@ -21,7 +21,10 @@ public sealed partial class DownloadTaskBatchDialogContent : UserControl, IDispo
     {
         InitializeComponent(); _model = model;
         ActionPicker.Header = _l.Get("DownloadBatchAction");
-        _actions = Enum.GetValues<DownloadBatchAction>().Where(action => action != DownloadBatchAction.FinishIncomplete || model.CanFinishIncomplete).ToArray();
+        _actions = Enum.GetValues<DownloadBatchAction>()
+            .Where(action => (action != DownloadBatchAction.FinishIncomplete || model.CanFinishIncomplete) &&
+                             (action != DownloadBatchAction.FinishSeeding || model.CanFinishSeeding))
+            .ToArray();
         ActionPicker.ItemsSource = _actions.Select(action => _l.Get(ActionKey(action))).ToArray();
         _options = new(model.Options, "", taskFile: false); LocationOptions.Content = _options;
         _options.StateChanged += OptionsChanged;
@@ -32,13 +35,13 @@ public sealed partial class DownloadTaskBatchDialogContent : UserControl, IDispo
         _model.PropertyChanged += ModelChanged; _ready = true; Render();
     }
     private static string ActionKey(DownloadBatchAction action) => action switch
-    { DownloadBatchAction.Pause => "DownloadBatchPause", DownloadBatchAction.Resume => "DownloadBatchResume", DownloadBatchAction.RemoveTask => "DownloadBatchRemove", DownloadBatchAction.EditDestination => "DownloadEditDestination", _ => "DownloadBatchFinish" };
+    { DownloadBatchAction.Pause => "DownloadBatchPause", DownloadBatchAction.Resume => "DownloadBatchResume", DownloadBatchAction.RemoveTask => "DownloadBatchRemove", DownloadBatchAction.FinishSeeding => "DownloadBatchFinishSeeding", DownloadBatchAction.EditDestination => "DownloadEditDestination", _ => "DownloadBatchFinish" };
     private void OptionsChanged() => StateChanged?.Invoke();
     internal string PrimaryText => _l.Get(_model.RequiresReview ? "DownloadBatchReview" : _model.CanContinue ? "DownloadBatchContinue" : _model.Action switch
-    { DownloadBatchAction.Pause => "DownloadBatchPause", DownloadBatchAction.Resume => "DownloadBatchResume", DownloadBatchAction.RemoveTask => "DownloadBatchRemove", DownloadBatchAction.EditDestination => "DownloadEditDestination", _ => "DownloadBatchFinish" });
+    { DownloadBatchAction.Pause => "DownloadBatchPause", DownloadBatchAction.Resume => "DownloadBatchResume", DownloadBatchAction.RemoveTask => "DownloadBatchRemove", DownloadBatchAction.FinishSeeding => "DownloadBatchFinishSeeding", DownloadBatchAction.EditDestination => "DownloadEditDestination", _ => "DownloadBatchFinish" });
     internal bool CanSubmit => !_completed && !_model.IsLoading && !_model.IsBusy && _model.ErrorKey is null &&
         (_model.RequiresReview || ((!NeedsConfirmation || Confirmation.IsChecked == true) && (_model.CanContinue || (!_model.HasPending && _model.HasDestination && _options.CanSubmit && TaskChoices.SelectedItems.Count > 0))));
-    private bool NeedsConfirmation => _model.Action is DownloadBatchAction.RemoveTask or DownloadBatchAction.FinishIncomplete;
+    private bool NeedsConfirmation => _model.Action is DownloadBatchAction.RemoveTask or DownloadBatchAction.FinishIncomplete or DownloadBatchAction.FinishSeeding;
     internal async Task SubmitAsync()
     {
         if (!CanSubmit) return;
@@ -66,7 +69,7 @@ public sealed partial class DownloadTaskBatchDialogContent : UserControl, IDispo
         Confirmation.IsEnabled = !_model.IsBusy && !_model.IsLoading && !_model.RequiresReview;
         ImpactText.Visibility = Show(NeedsConfirmation || _model.Action == DownloadBatchAction.EditDestination);
         ImpactText.Text = _l.Get(_model.Action switch
-        { DownloadBatchAction.RemoveTask => "DownloadBatchRemoveWarning", DownloadBatchAction.FinishIncomplete => "DownloadBatchFinishWarning", DownloadBatchAction.EditDestination => "DownloadEditDestinationHint", _ => "DownloadBatchControlWarning" });
+        { DownloadBatchAction.RemoveTask => "DownloadBatchRemoveWarning", DownloadBatchAction.FinishIncomplete => "DownloadBatchFinishWarning", DownloadBatchAction.FinishSeeding => "DownloadBatchFinishSeedingWarning", DownloadBatchAction.EditDestination => "DownloadEditDestinationHint", _ => "DownloadBatchControlWarning" });
         _rendering = false; StateChanged?.Invoke();
     }
     private void ApplyFilter()

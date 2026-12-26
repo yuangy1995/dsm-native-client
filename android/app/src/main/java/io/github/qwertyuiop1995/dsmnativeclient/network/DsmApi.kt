@@ -5,6 +5,7 @@ import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmFailure
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmErrorKind
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmSession
 import io.github.qwertyuiop1995.dsmnativeclient.domain.NasProfile
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.File
@@ -57,9 +58,95 @@ class DsmApiClient(
         DsmApiClient(http, json, { name -> authorizeRequest(name); check(name) },
             { onAccessFailure(); onFailure() })
 
-    internal fun openWebSocket(request: Request, listener: WebSocketListener): WebSocket {
-        authorizeRequest("SYNO.Chat.Channel")
+    internal fun openWebSocket(
+        request: Request,
+        listener: WebSocketListener,
+        apiName: String = "SYNO.Chat.Channel",
+    ): WebSocket {
+        authorizeRequest(apiName)
         return http.newWebSocket(request, listener)
+    }
+
+    /** 仅向受控控制台资源拉取静态资源；凭据仅走请求头且绝不跟随重定向。 */
+    internal suspend fun readProtectedConsoleResource(
+        profile: NasProfile,
+        session: DsmSession,
+        url: String,
+        acceptMediaType: String,
+        maxBytes: Long,
+        apiName: String = "SYNO.Virtualization.Guest",
+    ): ConsoleHttpResponse = withContext(Dispatchers.IO) {
+        authorizeRequest(apiName)
+        require(maxBytes > 0) { "Max console resource bytes must be positive" }
+        val expectedBase = endpoint(profile).toHttpUrl()
+        val parsedUrl = url.toHttpUrl()
+        if (parsedUrl.scheme != "https" ||
+            parsedUrl.host != expectedBase.host ||
+            parsedUrl.port != expectedBase.port
+        ) {
+            throw DsmFailure(
+                null,
+                "The console resource address is not allowed",
+                "Close the console and try again.",
+                kind = DsmErrorKind.INVALID_RESPONSE,
+            )
+        }
+        val request = Request.Builder()
+            .url(parsedUrl)
+            .get()
+            .header("Accept", acceptMediaType)
+            .header("Cache-Control", "no-store")
+            .header("User-Agent", "LanStash-Android/0.1")
+            .header("Cookie", "id=${session.sid}")
+            .apply {
+                session.synoToken?.takeIf { it.isNotBlank() }?.let { header("X-SYNO-TOKEN", it) }
+            }
+            .build()
+        http.newCall(request).await().use { response ->
+            if (response.code in 300..399) {
+                throw DsmFailure(
+                    response.code,
+                    "The NAS returned an unexpected redirect",
+                    "Close the console and try again.",
+                    kind = DsmErrorKind.INVALID_RESPONSE,
+                )
+            }
+            if (!response.isSuccessful) {
+                throw reportAccessFailure(httpFailure(response.code))
+            }
+            val body = response.body ?: throw invalidBinaryResponse()
+            val declared = body.contentLength()
+            if (declared > maxBytes) {
+                throw invalidBinaryResponse()
+            }
+            val output = ByteArrayOutputStream()
+            var total = 0L
+            body.byteStream().use { input ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    val nextTotal = total + count
+                    if (nextTotal > maxBytes) {
+                        throw invalidBinaryResponse()
+                    }
+                    output.write(buffer, 0, count)
+                    total = nextTotal
+                }
+            }
+            val mediaType = response.header("Content-Type")
+                ?.substringBefore(';')
+                ?.trim()
+                ?.lowercase()
+            val csp = response.header("Content-Security-Policy")
+            ConsoleHttpResponse(
+                statusCode = response.code,
+                mediaType = mediaType,
+                serverPolicy = csp,
+                bytes = output.toByteArray(),
+            )
+        }
     }
 
     fun endpoint(profile: NasProfile): String {
@@ -867,6 +954,13 @@ class DsmApiClient(
         val CONTENT_RANGE_PATTERN = Regex("bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)", RegexOption.IGNORE_CASE)
     }
 }
+
+internal data class ConsoleHttpResponse(
+    val statusCode: Int,
+    val mediaType: String?,
+    val serverPolicy: String?,
+    val bytes: ByteArray,
+)
 
 internal fun JsonObject.string(key: String): String? =
     (this[key] as? JsonPrimitive)?.contentOrNull

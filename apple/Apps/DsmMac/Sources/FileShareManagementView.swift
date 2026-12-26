@@ -44,14 +44,23 @@ struct ShareLinksView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                TextField(L10n.string("files.sharing.filter"), text: $filter).textFieldStyle(.roundedBorder)
+            HStack(spacing: 10) {
+                MacInlineSearchField(
+                    text: $filter,
+                    prompt: L10n.string("files.sharing.filter"),
+                    height: 34,
+                    bindsCommandF: false
+                )
                 Button(L10n.string("files.sharing.refresh")) { Task { await model.loadShareLinks() } }
+                    .buttonStyle(MacToolbarButtonStyle())
                 Menu(L10n.string("files.sharing.selectedActions")) {
                     Button(L10n.string("files.sharing.copySelected")) { copy(selected) }
                     Button(L10n.string("files.sharing.edit")) { editTargets = selected }
                     Button(L10n.string("ui.21d728b6664ca9bc"), role: .destructive) { deleteTargets = selected }
-                }.disabled(selected.isEmpty || model.isManagingShareLinks)
+                }
+                .fixedSize()
+                .macFilterControl(height: 34)
+                .disabled(selected.isEmpty || model.isManagingShareLinks)
             }.padding(16)
             if model.isLoadingShareLinks {
                 ProgressView(L10n.string("ui.fe59090f0d4bc698")).fillsAvailableContentArea()
@@ -67,7 +76,7 @@ struct ShareLinksView: View {
                 List(selection: $selection) {
                     ForEach(visible) { link in
                         HStack(spacing: 12) {
-                            Image(systemName: "link.circle.fill").foregroundStyle(.blue)
+                            Image(systemName: "link.circle.fill").foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(link.name)
                                 Text(statusTitle(link.status ?? .unknown))

@@ -926,6 +926,22 @@ private struct FilePermissionPayload: Decodable, Sendable {
         case acl
         case isACLMode = "is_acl_mode"
     }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let value = try? container.decode(Int.self, forKey: .posix) {
+            posix = value
+        } else if let text = try? container.decode(String.self, forKey: .posix),
+                  !text.isEmpty, text.utf8.allSatisfy({ (48...57).contains($0) }),
+                  let value = Int(text) {
+            posix = value
+        } else {
+            posix = nil
+        }
+        advRight = try? container.decodeIfPresent([String: Bool].self, forKey: .advRight)
+        acl = try? container.decodeIfPresent([String: Bool].self, forKey: .acl)
+        isACLMode = try? container.decodeIfPresent(Bool.self, forKey: .isACLMode)
+    }
 }
 
 private struct TaskStartPayload: Decodable, Sendable {
@@ -1164,7 +1180,6 @@ public actor DsmFileRepository: FileRepository {
         // 用户可按实际接口能力测试恢复；证据等级不作为功能开关。
         let restoreCapability = capabilities[DsmAPIName.fileStationCopyMove]
         allowsVerifiedRestore = restoreCapability?.selectedVersion == 3
-            && restoreCapability?.requestFormat == .form
             && (capabilities[DsmAPIName.fileStationList]?.selectedVersion ?? 0) >= 2
             && capabilities[DsmAPIName.fileStationCheckPermission]?.selectedVersion != nil
         allowsRemoteMountManagement = capabilities[DsmAPIName.fileStationMount]?.selectedVersion == 1
@@ -1173,7 +1188,6 @@ public actor DsmFileRepository: FileRepository {
         let sharingCapability = capabilities[DsmAPIName.fileStationSharing]
         let listCapability = capabilities[DsmAPIName.fileStationList]
         fileShareLinkAvailability = sharingCapability?.selectedVersion == 3 &&
-            sharingCapability?.requestFormat.rawValue == DsmRequestFormat.form.rawValue &&
             (listCapability?.selectedVersion ?? 0) >= 2
             ? FileShareLinkAvailability(status: .available, resolvedVersion: 3)
             : .unsupported
@@ -2993,7 +3007,7 @@ public actor DsmFileRepository: FileRepository {
                 api: capability.name,
                 version: 2,
                 method: "create",
-                requestFormat: .form,
+                requestFormat: capability.requestFormat,
                 parameters: [
                     "folder_path": .string(parent),
                     "name": .string(normalizedName),
@@ -3077,7 +3091,7 @@ public actor DsmFileRepository: FileRepository {
                 api: capability.name,
                 version: 2,
                 method: "rename",
-                requestFormat: .form,
+                requestFormat: capability.requestFormat,
                 parameters: [
                     "path": .stringArray([source]),
                     "name": .stringArray([normalizedName])
@@ -3181,7 +3195,6 @@ public actor DsmFileRepository: FileRepository {
 
         guard let capability = capabilities[DsmAPIName.fileStationCopyMove],
               capability.selectedVersion == 3,
-              capability.requestFormat == .form,
               let listCapability = capabilities[DsmAPIName.fileStationList],
               (listCapability.selectedVersion ?? 0) >= 2,
               capabilities[DsmAPIName.fileStationCheckPermission]?.selectedVersion != nil else {
@@ -3253,7 +3266,6 @@ public actor DsmFileRepository: FileRepository {
 
         guard let capability = capabilities[DsmAPIName.fileStationDelete],
               capability.selectedVersion == 2,
-              capability.requestFormat == .form,
               let listCapability = capabilities[DsmAPIName.fileStationList],
               (listCapability.selectedVersion ?? 0) >= 2 else {
             return try recycleMutationOutcome(
@@ -3319,7 +3331,6 @@ public actor DsmFileRepository: FileRepository {
 
         guard let capability = capabilities[DsmAPIName.fileStationCopyMove],
               capability.selectedVersion == 3,
-              capability.requestFormat == .form,
               let listCapability = capabilities[DsmAPIName.fileStationList],
               (listCapability.selectedVersion ?? 0) >= 2,
               capabilities[DsmAPIName.fileStationCheckPermission]?.selectedVersion != nil else {
@@ -3527,7 +3538,7 @@ public actor DsmFileRepository: FileRepository {
                 api: capability.name,
                 version: 3,
                 method: "start",
-                requestFormat: .form,
+                requestFormat: capability.requestFormat,
                 parameters: [
                     "path": .stringArray([prepared.sourcePath]),
                     "dest_folder_path": .string(prepared.destinationFolderPath),
@@ -3571,7 +3582,7 @@ public actor DsmFileRepository: FileRepository {
                 api: capability.name,
                 version: 2,
                 method: "start",
-                requestFormat: .form,
+                requestFormat: capability.requestFormat,
                 parameters: [
                     "path": .stringArray([prepared.sourcePath]),
                     "recursive": .boolean(true),
@@ -6479,7 +6490,6 @@ public actor DsmFileRepository: FileRepository {
             : DsmAPIName.fileStationRename
         guard let capability = capabilities[apiName],
               capability.selectedVersion == 2,
-              capability.requestFormat == .form,
               let listCapability = capabilities[DsmAPIName.fileStationList],
               (listCapability.selectedVersion ?? 0) >= 2,
               capabilities[DsmAPIName.fileStationCheckPermission]?.selectedVersion != nil else {

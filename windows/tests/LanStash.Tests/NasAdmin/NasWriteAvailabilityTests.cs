@@ -85,6 +85,15 @@ public sealed class NasWriteAvailabilityTests
         { var repository = f.WithSession(session); Assert.False((await repository.PrepareServiceSettingsAsync()).CanSaveTerminal); }
         Assert.Empty(f.Methods);
     }
+    [Fact]
+    public async Task LoggedOutInitdataSessionNeverOpensSystemWrites()
+    {
+        using var f = new Fixture();
+        var session = new JsonObject { ["productversion"] = "7.2.1", ["version"] = "69057", ["smallfixnumber"] = "13", ["isLogined"] = false, ["is_admin"] = true };
+        f.Responses.Enqueue(Task.FromResult(new DsmHTTPReply(JsonSerializer.Serialize(new { success = true, data = new JsonObject { ["Session"] = session } }))));
+        var availability = await f.Repository.PrepareServiceSettingsAsync();
+        Assert.False(availability.CanSaveTerminal); Assert.False(availability.CanSaveSecurity); Assert.False(f.Repository.CanSaveScheduledTasks);
+    }
     private sealed record DsmHTTPReply(string Body);
     private static DsmHTTPReply Metadata(string admin)
     {

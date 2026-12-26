@@ -260,6 +260,52 @@ final class ServiceManagementModelTests: XCTestCase {
         XCTAssertEqual(calls[1].action, .pause)
     }
 
+    func test结束做种动作仅在能力可用且任务处于做种时开放并校验确认选择() async {
+        let seeding = DownloadStationTask(id: "seed-1", title: "做种任务", status: "seeding", sizeBytes: 2048, downloadedBytes: 2048)
+        let zeroSeeding = DownloadStationTask(id: "seed-0", title: "零字节做种", status: "seeding", sizeBytes: 2048, downloadedBytes: 0)
+        let downloading = DownloadStationTask(id: "dl-1", title: "下载任务", status: "downloading", sizeBytes: 2048, downloadedBytes: 1024)
+
+        XCTAssertFalse(ServiceManagementModel.supportsDownloadAction(.finish, task: seeding, supportsFinishSeeding: false))
+        XCTAssertTrue(ServiceManagementModel.supportsDownloadAction(.finish, task: seeding, supportsFinishSeeding: true))
+        XCTAssertFalse(ServiceManagementModel.supportsDownloadAction(.finish, task: zeroSeeding, supportsFinishSeeding: true))
+        XCTAssertFalse(ServiceManagementModel.supportsDownloadAction(.finish, task: downloading, supportsFinishSeeding: true))
+
+        let repository = ServiceManagementRepositoryStub(
+            downloadTasks: [seeding, downloading],
+            supportsDownloadFinishSeeding: true
+        )
+        let model = ServiceManagementModel(repository: repository)
+        await model.activate(.downloads)
+        XCTAssertTrue(model.supportsDownloadFinishSeeding)
+
+        model.downloadSelection = ["seed-1"]
+        XCTAssertTrue(model.canControlDownloads(.finish))
+        let driftRejected = await model.controlDownloads(.finish, confirmedIDs: ["other"])
+        XCTAssertFalse(driftRejected)
+        XCTAssertTrue(model.messageIsError)
+        let callsAfterDrift = await repository.downloadControlCalls
+        XCTAssertTrue(callsAfterDrift.isEmpty)
+
+        let succeeded = await model.controlDownloads(.finish, confirmedIDs: ["seed-1"])
+        XCTAssertTrue(succeeded)
+        let calls = await repository.downloadControlCalls
+        XCTAssertEqual(calls.count, 1)
+        XCTAssertEqual(calls[0].ids, ["seed-1"])
+        XCTAssertEqual(calls[0].action, .finish)
+
+        // 混合多选（做种中 + 下载中）时仅确认并提交做种任务，不误报选区已变
+        model.downloadSelection = ["seed-1", "dl-1"]
+        XCTAssertTrue(model.canControlDownloads(.finish))
+        let eligibleIDs = Set(model.downloadActionIDs(.finish))
+        XCTAssertEqual(eligibleIDs, ["seed-1"])
+        let mixedSucceeded = await model.controlDownloads(.finish, confirmedIDs: eligibleIDs)
+        XCTAssertTrue(mixedSucceeded)
+        let mixedCalls = await repository.downloadControlCalls
+        XCTAssertEqual(mixedCalls.count, 2)
+        XCTAssertEqual(mixedCalls[1].ids, ["seed-1"])
+        XCTAssertEqual(mixedCalls[1].action, .finish)
+    }
+
     func test容器删除只有确认成功才显示完成并清空选择() async {
         let repository = ServiceManagementRepositoryStub(
             containerStatus: .confirmedSuccess
@@ -607,6 +653,7 @@ actor ServiceManagementRepositoryStub: ServiceManagementRepository {
     private(set) var networkCreationRequests: [ContainerNetworkCreation] = []
     private let virtualMachineStorages: [VirtualizationResource]
     private let containerSnapshot: ContainerManagerSnapshot?
+    private let virtualMachineSnapshot: VirtualMachineManagerSnapshot?
 
     private var downloadTasks = [
         DownloadStationTask(
@@ -658,6 +705,7 @@ actor ServiceManagementRepositoryStub: ServiceManagementRepository {
         )
     ]
     private let hasBTSearch: Bool
+    nonisolated let supportsDownloadFinishSeeding: Bool
     private let containerStatus: MutationResultStatus
     private let virtualMachineStatus: MutationResultStatus
     private let removeVirtualMachineOnDelete: Bool
@@ -674,11 +722,14 @@ actor ServiceManagementRepositoryStub: ServiceManagementRepository {
         virtualMachineStorages: [VirtualizationResource] = [],
         downloadTasks: [DownloadStationTask]? = nil,
         hasBTSearch: Bool = false,
+        supportsDownloadFinishSeeding: Bool = false,
         containerSnapshot: ContainerManagerSnapshot? = nil,
+        virtualMachineSnapshot: VirtualMachineManagerSnapshot? = nil,
         virtualMachines: [VirtualMachine]? = nil,
         deletionResultOverride: MutationResult? = nil
     ) {
         self.hasBTSearch = hasBTSearch
+        self.supportsDownloadFinishSeeding = supportsDownloadFinishSeeding
         self.containerStatus = containerStatus
         self.virtualMachineStatus = virtualMachineStatus
         self.removeVirtualMachineOnDelete = removeVirtualMachineOnDelete
@@ -686,6 +737,7 @@ actor ServiceManagementRepositoryStub: ServiceManagementRepository {
         self.removeSecondaryOnDelete = removeSecondaryOnDelete
         self.virtualMachineStorages = virtualMachineStorages
         self.containerSnapshot = containerSnapshot
+        self.virtualMachineSnapshot = virtualMachineSnapshot
         self.deletionResultOverride = deletionResultOverride
         if let virtualMachines { self.machines = virtualMachines }
         if let downloadTasks { self.downloadTasks = downloadTasks }
@@ -714,7 +766,8 @@ actor ServiceManagementRepositoryStub: ServiceManagementRepository {
     }
 
     func loadVirtualMachineManager() async throws -> VirtualMachineManagerSnapshot {
-        VirtualMachineManagerSnapshot(
+        if let virtualMachineSnapshot { return virtualMachineSnapshot }
+        return VirtualMachineManagerSnapshot(
             source: .official,
             machines: machines,
             hosts: [],

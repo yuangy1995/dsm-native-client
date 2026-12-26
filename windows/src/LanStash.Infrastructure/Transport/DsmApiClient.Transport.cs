@@ -119,6 +119,28 @@ public sealed partial class DsmApiClient
             if (!TryGetNativeBoolean(envelope, "success", out var success)) throw InvalidReadEnvelope();
             if (success)
             {
+                if (parameters.TryGetValue("api", out var succeededApi) &&
+                    string.Equals(succeededApi, "SYNO.Core.Package.Installation", StringComparison.Ordinal))
+                {
+                    // 真实 DSM 套件安装接口可能在顶层直接返回 taskid/progress/finished 而无 data 包裹，或与 data 并存。
+                    if (!envelope.ContainsKey("data"))
+                    {
+                        return (JsonObject)envelope.DeepClone();
+                    }
+                    if (envelope["data"] is JsonObject packageData)
+                    {
+                        var merged = (JsonObject)packageData.DeepClone();
+                        foreach (var pair in envelope)
+                        {
+                            if (pair.Key is "data" or "success" || merged.ContainsKey(pair.Key))
+                            {
+                                continue;
+                            }
+                            merged[pair.Key] = pair.Value?.DeepClone();
+                        }
+                        return merged;
+                    }
+                }
                 return envelope["data"] switch
                 {
                     JsonObject dataObject => dataObject,

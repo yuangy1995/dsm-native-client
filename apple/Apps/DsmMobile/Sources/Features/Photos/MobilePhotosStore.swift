@@ -1442,6 +1442,10 @@ final class MobilePhotosStore {
         try await context.photos.videoSource(for: photo)
     }
 
+    func videoQualities(for photo: SynologyPhoto) async throws -> [SynologyPhotoVideoQualityOption] {
+        try await context.photos.videoQualities(for: photo)
+    }
+
     private func deduplicatedImageLoad(
         key: String,
         loader: @escaping @Sendable () async throws -> Data

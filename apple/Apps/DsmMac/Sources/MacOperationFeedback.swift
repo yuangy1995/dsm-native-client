@@ -28,7 +28,7 @@ struct MacOperationFeedback<Actions: View>: View {
                             ProgressView().controlSize(.small).padding(.top, 2)
                         } else {
                             Image(systemName: isError ? "exclamationmark.triangle.fill" : "info.circle.fill")
-                                .foregroundStyle(isError ? Color.red : Color.accentColor)
+                                .foregroundStyle(isError ? Color.red : MacAppearancePalette.adaptiveAccentText)
                         }
                         Text(message).font(.callout.weight(.medium))
                             .fixedSize(horizontal: false, vertical: true)

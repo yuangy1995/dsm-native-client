@@ -19,10 +19,18 @@ public sealed partial class DsmRepository
         if (!directory && (!NativeLong(row, "size", out size) && !NativeLong(additional, "size", out size) || size < 0))
             throw new InvalidDataException("file.metadata.invalid_size");
         var permission = FileStationPermissions.Parse(additional["perm"]);
-        foreach (var key in new[] { "type", "mount_point_type" })
-            if (additional[key] is not null && NativeString(additional, key) is null) throw new InvalidDataException("file.metadata.invalid_type");
+        // 真实 DSM 普通本地共享与目录的 type/mount_point_type 返回空串 ""，空串归一化为 null，非字符串类型仍拒绝。
+        static string? OptionalMetadataText(JsonObject obj, string key)
+        {
+            if (!obj.ContainsKey(key) || obj[key] is null) return null;
+            if (obj[key] is JsonValue value && value.TryGetValue<string>(out var text))
+                return text.Length == 0 ? null : text;
+            throw new InvalidDataException("file.metadata.invalid_type");
+        }
+        var type = OptionalMetadataText(additional, "type");
+        var mountPointType = OptionalMetadataText(additional, "mount_point_type");
         return new(new(path, NativeString(row, "name")!, directory, size, OptionalMutationTime(row, additional), null,
-            permission.Write ?? false, permission.Delete ?? false), NativeString(additional, "type"), NativeString(additional, "mount_point_type"));
+            permission.Write ?? false, permission.Delete ?? false), type, mountPointType);
     }
 
     private async Task<JsonObject?> ReadFileInfoRowAsync(string path, string? additional, CancellationToken cancellationToken)

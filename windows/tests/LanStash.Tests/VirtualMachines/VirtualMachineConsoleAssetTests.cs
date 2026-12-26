@@ -11,6 +11,7 @@ public sealed class VirtualMachineConsoleAssetTests
     [InlineData("app/locale/zh.json", "application/json")]
     [InlineData("app/locale/pt_BR.json", "application/json")]
     [InlineData("app/sounds/bell.oga", "audio/ogg")]
+    [InlineData("app/sounds/bell.mp3", "audio/mpeg")]
     [InlineData("../images/VirtualManagement_32.png", "image/png")]
     public void DocumentedAssetsAreAliasBound(string relative, string mediaType)
     {
@@ -33,6 +34,9 @@ public sealed class VirtualMachineConsoleAssetTests
     [InlineData("app/locale/zh.json", "application/json")]
     [InlineData("app/sounds/bell.oga", "application/octet-stream")]
     [InlineData("app/sounds/bell.oga", "audio/ogg")]
+    [InlineData("app/sounds/bell.mp3", "audio/mpeg")]
+    [InlineData("app/sounds/bell.mp3", "application/octet-stream")]
+    [InlineData("app/styles/Orbitron700.ttf", "application/octet-stream")]
     public async Task LocaleAndKnownBellUseTheSameAuthenticatedTransport(string relative, string contentType)
     {
         var profile = Profile() with { Host = "https://nas.invalid/vmm-alias" };

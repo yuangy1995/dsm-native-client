@@ -10,7 +10,7 @@
 | --- | --- |
 | 请求编码与会话注入 | [DsmRequest.swift](../../../apple/Packages/DsmNetwork/Sources/DsmRequest.swift) |
 | HTTP/DSM 响应信封与大小保护 | [DsmAPIClient.swift](../../../apple/Packages/DsmNetwork/Sources/DsmAPIClient.swift) |
-| 全量 209 个 API 能力名与版本区间 | [DsmCapabilityDiscovery.swift](../../../apple/Packages/DsmNetwork/Sources/DsmCapabilityDiscovery.swift) |
+| 客户端能力清单与版本区间（207 项） | [DsmCapabilityDiscovery.swift](../../../apple/Packages/DsmNetwork/Sources/DsmCapabilityDiscovery.swift) |
 | 错误分类与码表 | [DsmErrorMapper.swift](../../../apple/Packages/DsmNetwork/Sources/DsmErrorMapper.swift)、[DsmErrorMapping.kt](../../../android/app/src/main/java/io/github/qwertyuiop1995/dsmnativeclient/network/DsmErrorMapping.kt)、[DsmApiClient.Transport.cs](../../../windows/src/LanStash.Infrastructure/Transport/DsmApiClient.Transport.cs) |
 | 写操作结果语义 | [MutationResult.swift](../../../apple/Packages/DsmCore/Sources/MutationResult.swift)、[Schema](../../../contracts/schemas/mutation-result.schema.json) |
 | 合成请求快照目录（自动生成） | [请求参数目录](requests.md) |
@@ -86,7 +86,7 @@
 > **通用容错解码规则（五端统一）**：
 > - 未知 JSON 字段必须忽略，不得导致解码失败。
 > - DSM 不同版本间同一数值字段偶尔会以数字、数字字符串（如 `"1024"`）或 `null` 返回，适配器应对易变字段做宽松标量解码。
-> - **顶层数组与 `data: null` 特例**：少量 DSM 接口直接把 `data` 返回为顶层 JSON 数组（实测已确认：`Core.Network.Ethernet.list` v2、`Core.Security.DoS.get` v2、`Core.EventScheduler.list` v1、`Core.TaskScheduler.get_history_status_list` v1、`Docker.Registry.tags` v1、`Foto.Setting.TeamSpace.list_permission` v1），`Docker.Project.list` 无项目时可返回 `data: null`；解析器须按各接口规范解码，不可假设 `data` 恒为 JSON 对象。
+> - **顶层数组与空对象 / `data: null` 特例**：少量 DSM 接口直接把 `data` 返回为顶层 JSON 数组（实测已确认：`Core.Network.Ethernet.list` v1/v2、`Core.Security.DoS.get` v2、`Core.EventScheduler.list` v1、`Core.TaskScheduler.get_history_status_list` v1、`Docker.Registry.tags` v1、`Foto.Setting.TeamSpace.list_permission` v1）；`Docker.Project.list` 无项目时实测返回空对象 `{}`（部分版本或异常分支可为 `data: null`）。解析器须按各接口规范解码，不可假设 `data` 恒为非空 JSON 对象。
 > - 批量操作与异步任务即使外层 `success: true`，仍必须检查内层 `errors` / `finished` / `status` 与最终回读结果。
 
 ### 2. HTTP 状态码与通用 DSM 错误码映射
@@ -157,4 +157,4 @@
 
 ### 认证位置与候选边界
 
-File Station GET/上传的会话秘密不得进入 URL。旧请求样例可能保留历史认证位置，仅用于既有测试快照，不覆盖本页安全规则。静态资料仅含 API 名称而缺版本/路径/参数时保持零猜测请求（例如 `SYNO.Core.Sharing.Printer.Bonjour` 等未确认接口）。平台适配缺口见[已知限制](../../progress/KNOWN_LIMITATIONS.md)。
+File Station GET/上传的会话秘密不得进入 URL。旧请求样例可能保留历史认证位置，仅用于既有测试快照，不覆盖本页安全规则。静态资料仅含 API 名称而缺版本、路径或方法时保持零猜测请求（例如仅在 `SYNO.API.Info` 注册表发现但未知方法的后台接口；`SYNO.Core.ExternalDevice.Printer.BonjourSharing` 已在 DSM 7.2.1-69057 Update 13 完成 `get` v1 只读核验，写契约仍未确认）。平台适配缺口见[已知限制](../../progress/KNOWN_LIMITATIONS.md)。

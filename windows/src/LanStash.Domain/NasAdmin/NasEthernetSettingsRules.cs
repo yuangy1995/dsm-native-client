@@ -7,7 +7,8 @@ public sealed record NasEthernetRecoveryInfo(string InterfaceId, bool RequiresSi
 
 public static class NasEthernetSettingsRules
 {
-    public static bool SafeId(string id) => id.StartsWith("eth", StringComparison.Ordinal) &&
+    public static bool SafeId(string id) =>
+        (id.StartsWith("eth", StringComparison.Ordinal) || id.StartsWith("ovs_eth", StringComparison.Ordinal)) &&
         id.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
     public static bool IsComplete(NasEthernetInterface value) => SafeId(value.Id) &&
         value.IsDefaultGateway is not null && value.VlanEnabled is not null && value.Mtu is >= 576 and <= 9000 &&

@@ -19,14 +19,17 @@ public sealed class NasTaskCommandTests
     [InlineData("FORM", NasTaskCommand.Disable)] [InlineData("JSON", NasTaskCommand.Disable)]
     [InlineData("FORM", NasTaskCommand.Run)] [InlineData("JSON", NasTaskCommand.Run)]
     [InlineData("FORM", NasTaskCommand.Delete)] [InlineData("JSON", NasTaskCommand.Delete)]
-    public async Task CommandsUseV3AndNeverSendScriptsOrSubstituteOwner(string format, NasTaskCommand command)
+    public async Task CommandsUseV2ObjectArraysAndNeverSendScriptsOrSubstituteOwner(string format, NasTaskCommand command)
     {
         using var f = new Fixture(format); var request = await Request(f, command);
         var result = await f.Repository.ExecuteTaskCommandCoreAsync(request); Assert.Equal(MutationResultStatus.ConfirmedSuccess, result.Status);
-        var write = Assert.Single(f.Commands); Assert.Equal("3", write["version"]); Assert.Equal("12", write["id"]);
-        Assert.Equal(format == "JSON" ? "\"synthetic-owner\"" : "synthetic-owner", write["real_owner"]);
-        Assert.DoesNotContain(write.Keys, key => key is "script" or "extra" or "schedule" or "owner");
-        if (command is NasTaskCommand.Enable or NasTaskCommand.Disable) Assert.Equal(command == NasTaskCommand.Enable ? "true" : "false", write["enable"]);
+        var write = Assert.Single(f.Commands); Assert.Equal("2", write["version"]);
+        var payloadKey = command is NasTaskCommand.Enable or NasTaskCommand.Disable ? "status" : "tasks";
+        var item = Assert.Single(JsonNode.Parse(write[payloadKey])!.AsArray())!.AsObject();
+        Assert.Equal(12, item["id"]!.GetValue<int>());
+        Assert.Equal("synthetic-owner", item["real_owner"]!.GetValue<string>());
+        Assert.DoesNotContain(write.Keys, key => key is "script" or "extra" or "schedule" or "owner" or "id" or "real_owner" or "enable");
+        if (command is NasTaskCommand.Enable or NasTaskCommand.Disable) Assert.Equal(command == NasTaskCommand.Enable, item["enable"]!.GetValue<bool>());
         if (command is NasTaskCommand.Enable or NasTaskCommand.Run) Assert.Contains(f.Calls, call => call["method"] == "get" && call["version"] == "4");
         if (command == NasTaskCommand.Run)
         {
@@ -40,7 +43,8 @@ public sealed class NasTaskCommandTests
     {
         using var f = new Fixture(); f.Tasks["tasks"]![0]!.AsObject().Remove("real_owner");
         var request = await Request(f, NasTaskCommand.Disable); await f.Repository.ExecuteTaskCommandCoreAsync(request);
-        Assert.DoesNotContain("real_owner", Assert.Single(f.Commands).Keys);
+        var item = Assert.Single(JsonNode.Parse(Assert.Single(f.Commands)["status"])!.AsArray())!.AsObject();
+        Assert.False(item.ContainsKey("real_owner"));
     }
 
     [Fact]
@@ -72,7 +76,7 @@ public sealed class NasTaskCommandTests
         f.Tasks["tasks"]![0]!["name"] = "changed-name";
         Assert.Equal(MutationErrorCategory.Conflict, (await f.Repository.ExecuteTaskCommandCoreAsync(request)).ErrorCategory);
         f.Administrator = false; Assert.False((await f.Repository.ExecuteTaskCommandCoreAsync(request)).Submitted); Assert.Empty(f.Commands);
-        f.Calls.Clear(); f.Capabilities[Fixture.TaskApi] = new(Fixture.TaskApi, "entry.cgi", 4, 9, "FORM");
+        f.Calls.Clear(); f.Capabilities[Fixture.TaskApi] = new(Fixture.TaskApi, "entry.cgi", 3, 9, "FORM");
         Assert.Equal(MutationResultStatus.Unsupported, (await f.Repository.ExecuteTaskCommandCoreAsync(request)).Status); Assert.Empty(f.Calls);
     }
 

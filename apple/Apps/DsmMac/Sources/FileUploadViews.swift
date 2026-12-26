@@ -121,7 +121,7 @@ struct FileUploadBatchRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top) {
-                Image(systemName: "arrow.up.circle.fill").foregroundStyle(.blue).accessibilityHidden(true)
+                Image(systemName: "arrow.up.circle.fill").foregroundStyle(MacAppearancePalette.adaptiveAccentText).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L10n.string("mac.upload.batchTitle", batch.entries.count.formatted(.number.locale(L10n.locale))))
                         .font(.headline)

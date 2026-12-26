@@ -1,5 +1,10 @@
 package io.github.qwertyuiop1995.dsmnativeclient.core.media
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.SurfaceTexture
 import android.media.MediaDataSource
 import android.media.MediaPlayer
@@ -21,6 +26,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,10 +35,13 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Forward10
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Replay
@@ -60,17 +69,29 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import io.github.qwertyuiop1995.dsmnativeclient.R
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownItem
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownMenu
 import io.github.qwertyuiop1995.dsmnativeclient.core.session.ConnectedWorkspace
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ApiCapability
 import io.github.qwertyuiop1995.dsmnativeclient.ui.theme.LanStashTheme
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -85,6 +106,41 @@ data class DsmVideoStreamSpec(
     val expectedTotalBytes: Long? = null,
     val preferLocalTempFile: Boolean = false,
 )
+
+/** 描述一个可供用户切换的视频画质档位。 */
+data class DsmVideoQualityOption(
+    val key: String,
+    val spec: DsmVideoStreamSpec,
+)
+
+/** 支持的倍速播放档位。 */
+val DSM_VIDEO_PLAYBACK_SPEEDS: List<Float> = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+
+internal fun formatPlaybackSpeedNumber(speed: Float): String = when (speed) {
+    0.5f -> "0.5"
+    0.75f -> "0.75"
+    1.0f -> "1.0"
+    1.25f -> "1.25"
+    1.5f -> "1.5"
+    2.0f -> "2.0"
+    else -> String.format(Locale.US, "%.2f", speed).trimEnd('0').trimEnd('.')
+}
+
+internal fun qualityLabelResId(key: String): Int = when (key) {
+    "original" -> R.string.media_quality_original
+    "orig_h264" -> R.string.media_quality_orig_h264
+    "high" -> R.string.media_quality_high
+    "medium" -> R.string.media_quality_medium
+    "low" -> R.string.media_quality_low
+    "mobile" -> R.string.media_quality_mobile
+    else -> R.string.media_quality_original
+}
+
+private tailrec fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findHostActivity()
+    else -> null
+}
 
 /**
  * 基于 DsmApiClient 分段 HTTP 206 Range 读取的 MediaDataSource：
@@ -165,6 +221,7 @@ internal class DsmRangeMediaDataSource(
  * - 纯黑无界画布 + 点击画面淡入/淡出控制浮层（播放 3.5s 后自动隐藏）
  * - 画面中央半透明磨砂大播放钮 + ±10s 快退/快进
  * - 手绘 3dp 极简细轨进度条（支持点按与拖动跳转，绝无突兀粗滑块）
+ * - 支持倍速播放（0.5×–2.0×）、画质无缝续播切换与横屏全屏切换
  */
 @Composable
 fun DsmVideoPlayerView(
@@ -177,11 +234,27 @@ fun DsmVideoPlayerView(
     controlsVisible: Boolean = true,
     onToggleChrome: () -> Unit = {},
     onCompleted: () -> Unit = {},
+    qualityOptions: List<DsmVideoQualityOption> = emptyList(),
+    selectedQualityKey: String? = null,
+    onSelectQuality: ((DsmVideoQualityOption) -> Unit)? = null,
+    allowFullscreenToggle: Boolean = true,
+    onLandscapeChanged: ((Boolean) -> Unit)? = null,
 ) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val configuration = LocalConfiguration.current
+    val hostActivity = remember(context) { context.findHostActivity() }
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
     var loading by remember(spec) { mutableStateOf(true) }
     var failed by remember(spec) { mutableStateOf(false) }
     var isPlaying by remember(spec) { mutableStateOf(false) }
-    var isMuted by remember(spec) { mutableStateOf(false) }
+    var isMuted by remember { mutableStateOf(false) }
+    var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+    var showSpeedMenu by remember { mutableStateOf(false) }
+    var showQualityMenu by remember { mutableStateOf(false) }
+    var pendingSeekMs by remember { mutableIntStateOf(0) }
+    var pendingResumeAfterSwitch by remember { mutableStateOf<Boolean?>(null) }
     var durationMs by remember(spec) { mutableIntStateOf(0) }
     var positionMs by remember(spec) { mutableIntStateOf(0) }
     var isScrubbing by remember(spec) { mutableStateOf(false) }
@@ -193,6 +266,36 @@ fun DsmVideoPlayerView(
     val tempFileHolder = remember(spec, playbackKey) { arrayOfNulls<File>(1) }
     val streamHolder = remember(spec, playbackKey) { arrayOfNulls<FileInputStream>(1) }
     val dataSourceHolder = remember(spec, playbackKey) { arrayOfNulls<DsmRangeMediaDataSource>(1) }
+
+    fun setSystemBarsHidden(hidden: Boolean) {
+        val targets = buildList {
+            (view.parent as? DialogWindowProvider)?.window?.let { add(it to view) }
+            hostActivity?.window?.let { w -> add(w to w.decorView) }
+        }
+        targets.forEach { (window, targetView) ->
+            val controller = WindowCompat.getInsetsController(window, targetView)
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (hidden) {
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    fun applyPlaybackSpeed(mp: MediaPlayer, speed: Float, keepPlaying: Boolean) {
+        runCatching {
+            val params = mp.playbackParams
+            mp.playbackParams = params.setSpeed(speed)
+            if (keepPlaying) {
+                if (!mp.isPlaying) mp.start()
+            } else {
+                // 部分设备上设置非零倍速会隐式触发播放，暂停态必须立即保持暂停。
+                if (mp.isPlaying) mp.pause()
+            }
+        }
+    }
 
     fun releaseResources() {
         runCatching { playerHolder[0]?.stop() }
@@ -226,8 +329,29 @@ fun DsmVideoPlayerView(
                 runCatching { mp.seekTo(0) }
                 positionMs = 0
             }
-            runCatching { mp.start() }
+            if (playbackSpeed != 1.0f) {
+                applyPlaybackSpeed(mp, playbackSpeed, keepPlaying = true)
+            } else {
+                runCatching { mp.start() }
+            }
             isPlaying = true
+        }
+    }
+
+    LaunchedEffect(isLandscape, allowFullscreenToggle) {
+        onLandscapeChanged?.invoke(isLandscape)
+        if (allowFullscreenToggle) {
+            setSystemBarsHidden(isLandscape)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (allowFullscreenToggle) {
+                hostActivity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                setSystemBarsHidden(false)
+            }
+            onLandscapeChanged?.invoke(false)
         }
     }
 
@@ -240,7 +364,7 @@ fun DsmVideoPlayerView(
         failed = false
         isPlaying = false
         durationMs = 0
-        positionMs = 0
+        positionMs = pendingSeekMs.coerceAtLeast(0)
         try {
             val player = MediaPlayer()
             playerHolder[0] = player
@@ -268,9 +392,33 @@ fun DsmVideoPlayerView(
                     aspectRatio = mp.videoWidth.toFloat() / mp.videoHeight.toFloat()
                 }
                 surfaceHolder[0]?.let { mp.setSurface(it) }
-                if (autoPlay) {
-                    mp.start()
+                val vol = if (isMuted) 0f else 1f
+                runCatching { mp.setVolume(vol, vol) }
+
+                val resumeSeek = pendingSeekMs
+                pendingSeekMs = 0
+                if (resumeSeek > 0 && durationMs > 0) {
+                    val safeSeek = resumeSeek.coerceIn(0, durationMs)
+                    runCatching { mp.seekTo(safeSeek) }
+                    positionMs = safeSeek
+                } else {
+                    positionMs = 0
+                }
+
+                val shouldStart = pendingResumeAfterSwitch ?: autoPlay
+                pendingResumeAfterSwitch = null
+                if (shouldStart) {
+                    if (playbackSpeed != 1.0f) {
+                        applyPlaybackSpeed(mp, playbackSpeed, keepPlaying = true)
+                    } else {
+                        runCatching { mp.start() }
+                    }
                     isPlaying = true
+                } else {
+                    if (playbackSpeed != 1.0f) {
+                        applyPlaybackSpeed(mp, playbackSpeed, keepPlaying = false)
+                    }
+                    isPlaying = false
                 }
             }
 
@@ -468,14 +616,18 @@ fun DsmVideoPlayerView(
         }
 
         // 底部柔和渐变细轨控制条
+        val bottomBarVisible = showControls && (controlsVisible || showSpeedMenu || showQualityMenu) && !loading && !failed
         AnimatedVisibility(
-            visible = showControls && controlsVisible && !loading && !failed,
+            visible = bottomBarVisible,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(),
         ) {
+            val activeQualityKey = selectedQualityKey ?: qualityOptions.firstOrNull()?.key
+            val speedDescription = stringResource(R.string.media_playback_speed)
+            val qualityDescription = stringResource(R.string.media_video_quality)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -485,7 +637,8 @@ fun DsmVideoPlayerView(
                         ),
                     )
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .then(if (isLandscape) Modifier.displayCutoutPadding() else Modifier)
+                    .padding(horizontal = if (isLandscape) 24.dp else 16.dp, vertical = 14.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (durationMs > 0) {
@@ -509,9 +662,9 @@ fun DsmVideoPlayerView(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            IconButton(onClick = ::togglePlayPause, modifier = Modifier.size(36.dp)) {
+                            IconButton(onClick = ::togglePlayPause, modifier = Modifier.size(34.dp)) {
                                 Icon(
                                     imageVector = if (isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                                     contentDescription = stringResource(if (isPlaying) R.string.action_pause else R.string.action_resume),
@@ -522,28 +675,145 @@ fun DsmVideoPlayerView(
                             Text(
                                 text = "${formatDurationMs(positionMs)} / ${formatDurationMs(durationMs)}",
                                 color = Color.White.copy(alpha = 0.92f),
+                                maxLines = 1,
+                                softWrap = false,
                                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
                             )
                         }
-                        IconButton(
-                            onClick = {
-                                val nextMuted = !isMuted
-                                isMuted = nextMuted
-                                val vol = if (nextMuted) 0f else 1f
-                                runCatching { playerHolder[0]?.setVolume(vol, vol) }
-                            },
-                            modifier = Modifier.size(36.dp),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Icon(
-                                imageVector = if (isMuted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp,
-                                contentDescription = stringResource(R.string.media_toggle_mute),
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp),
-                            )
+                            if (qualityOptions.size > 1 && onSelectQuality != null && activeQualityKey != null) {
+                                Box {
+                                    VideoControlPill(
+                                        text = stringResource(qualityLabelResId(activeQualityKey)),
+                                        contentDescription = qualityDescription,
+                                        onClick = { showQualityMenu = true },
+                                    )
+                                    LanStashDropdownMenu(
+                                        expanded = showQualityMenu,
+                                        onDismissRequest = { showQualityMenu = false },
+                                    ) {
+                                        qualityOptions.forEach { option ->
+                                            LanStashDropdownItem(
+                                                text = stringResource(qualityLabelResId(option.key)),
+                                                selected = option.key == activeQualityKey,
+                                                onClick = {
+                                                    showQualityMenu = false
+                                                    if (option.key != activeQualityKey) {
+                                                        pendingSeekMs = positionMs
+                                                        pendingResumeAfterSwitch = isPlaying
+                                                        onSelectQuality(option)
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Box {
+                                VideoControlPill(
+                                    text = stringResource(
+                                        R.string.media_speed_value,
+                                        formatPlaybackSpeedNumber(playbackSpeed),
+                                    ),
+                                    contentDescription = speedDescription,
+                                    onClick = { showSpeedMenu = true },
+                                )
+                                LanStashDropdownMenu(
+                                    expanded = showSpeedMenu,
+                                    onDismissRequest = { showSpeedMenu = false },
+                                ) {
+                                    DSM_VIDEO_PLAYBACK_SPEEDS.forEach { preset ->
+                                        LanStashDropdownItem(
+                                            text = stringResource(
+                                                R.string.media_speed_value,
+                                                formatPlaybackSpeedNumber(preset),
+                                            ),
+                                            selected = playbackSpeed == preset,
+                                            onClick = {
+                                                showSpeedMenu = false
+                                                playbackSpeed = preset
+                                                playerHolder[0]?.let { mp ->
+                                                    applyPlaybackSpeed(mp, preset, keepPlaying = isPlaying)
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    val nextMuted = !isMuted
+                                    isMuted = nextMuted
+                                    val vol = if (nextMuted) 0f else 1f
+                                    runCatching { playerHolder[0]?.setVolume(vol, vol) }
+                                },
+                                modifier = Modifier.size(34.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (isMuted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp,
+                                    contentDescription = stringResource(R.string.media_toggle_mute),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            if (allowFullscreenToggle) {
+                                IconButton(
+                                    onClick = {
+                                        val nextOrientation = if (isLandscape) {
+                                            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                                        } else {
+                                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                        }
+                                        hostActivity?.requestedOrientation = nextOrientation
+                                    },
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (isLandscape) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
+                                        contentDescription = stringResource(
+                                            if (isLandscape) R.string.media_exit_fullscreen else R.string.media_enter_fullscreen,
+                                        ),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun VideoControlPill(
+    text: String,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color.White.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+    ) {
+        Box(
+            modifier = Modifier
+                .semantics { this.contentDescription = contentDescription }
+                .clickable(onClick = onClick)
+                .padding(horizontal = 9.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text,
+                color = Color.White,
+                maxLines = 1,
+                softWrap = false,
+                style = MaterialTheme.typography.labelMedium,
+            )
         }
     }
 }

@@ -170,7 +170,6 @@ public sealed class CrossNasCopyMoveContractTests
             new Dictionary<string, ApiCapability>());
 
         Assert.True(repository.CrossNasSourceDeletionEnabled);
-        Assert.True(repository.OfficeAutomaticUploadEnabled);
         Assert.True(repository.CanFinishIncomplete);
         Assert.True(repository.AllowsPowerScheduleChanges);
         Assert.True(repository.AllowsPackageInstallation);

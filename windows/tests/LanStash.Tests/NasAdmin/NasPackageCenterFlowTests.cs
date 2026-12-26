@@ -280,6 +280,17 @@ public sealed class NasPackageCenterFlowTests
         Assert.Equal(2, f.Writes.Count); Assert.Empty(f.Rows); Assert.DoesNotContain(f.Writes, call => call.GetValueOrDefault("check_codesign") == "false");
     }
     [Fact]
+    public async Task NoDefaultVolume4501AndTopLevelInstallationEnvelopesCompleteConfiguration()
+    {
+        using var f = new Fixture("JSON") { NoDefaultVolumeError = true, TopLevelInstallationEnvelope = true };
+        f.SlowDownload();
+        var started = await f.Repository.StartPackageInstallationAsync(f.Request(await f.Prepare()));
+        Assert.Equal(NasPackageInstallPhase.Downloading, started.Phase);
+        var options = await f.Repository.AdvancePackageInstallationAsync(started.Id);
+        Assert.Equal(NasPackageInstallPhase.NeedsOptions, options.Phase);
+        Assert.Equal("/synthetic-volume", options.Configuration!.DefaultVolumeId);
+    }
+    [Fact]
     public async Task CancelDownloadWaitsForItsTaskAndDoesNotTreatReceiptAsCompletion()
     {
         using var f = new Fixture { StatusFinished = false }; f.SlowDownload();
@@ -342,7 +353,7 @@ public sealed class NasPackageCenterFlowTests
         public JsonObject Environment { get; } = JsonNode.Parse("""{"is_occupied":false,"volume_path":"/synthetic-volume","volume_list":[{"mount_point":"/synthetic-volume","display":"Synthetic volume"}]}""")!.AsObject();
         public JsonObject Settings { get; } = JsonNode.Parse("""{"update_channel":false,"enable_email":false,"enable_dsm":true,"enable_autoupdate":false,"autoupdateall":false,"autoupdateimportant":false,"volume_list":[{"mount_point":"/synthetic-volume","display":"Synthetic volume"}]}""")!.AsObject();
         public JsonObject Checked { get; } = JsonNode.Parse("""{"type":0,"additional":{"id":"target","name":"Synthetic target","version":"2.0","task_id":"synthetic-owned-task","install_type":"user","startable":true,"licence":"Synthetic license","install_pages":[{"items":[{"desc":"Synthetic heading"},{"type":"textfield","subitems":[{"key":"name","desc":"Name","defaultValue":"synthetic","validator":{"allowBlank":false,"minLength":1,"maxLength":20}}]},{"type":"password","subitems":[{"key":"password","desc":"Password","defaultValue":""}]},{"type":"multiselect","subitems":[{"key":"enabled","desc":"Enabled","defaultValue":true}]},{"type":"singleselect","subitems":[{"key":"first","desc":"First","defaultValue":true},{"key":"second","desc":"Second","defaultValue":false}]},{"type":"combobox","subitems":[{"key":"mode","desc":"Mode","defaultValue":"one","store":[["one","One"],["two","Two"]]}]}]}]}}""")!.AsObject();
-        public bool Admin = true, CommunityUnavailable, CommunityDenied, ApplyWrites = true, StatusFinished = true, StatusSuccess = true;
+        public bool Admin = true, CommunityUnavailable, CommunityDenied, ApplyWrites = true, StatusFinished = true, StatusSuccess = true, NoDefaultVolumeError, TopLevelInstallationEnvelope;
         public string Multipart { get; private set; } = "";
         public int? LoseReceiptAt; public Func<Task>? HoldQueue;
         private readonly HttpClient _http; private readonly string _format;
@@ -398,8 +409,10 @@ public sealed class NasPackageCenterFlowTests
                 if (method == "get_queue") { if (owner.HoldQueue is not null) await owner.HoldQueue(); return Reply(owner.Queue); }
                 if (api == "SYNO.Core.Package.Installation" && method == "check") return Reply(owner.Environment);
                 if (api.EndsWith(".Download") && method == "check") return Reply(owner.Checked);
-                if (api.EndsWith(".Setting.Volume")) return Reply(new { default_vol = "/synthetic-volume" });
-                if (method == "status") return Reply(new { finished = owner.StatusFinished, success = owner.StatusSuccess, progress = owner.StatusFinished ? 1.0 : .25 });
+                if (api.EndsWith(".Setting.Volume")) return owner.NoDefaultVolumeError ? Reject(4501) : Reply(new { default_vol = "/synthetic-volume" });
+                if (method == "status") return owner.TopLevelInstallationEnvelope
+                    ? Response(JsonSerializer.Serialize(new { success = owner.StatusSuccess, finished = owner.StatusFinished, progress = owner.StatusFinished ? 1.0 : .25 }))
+                    : Reply(new { finished = owner.StatusFinished, success = owner.StatusSuccess, progress = owner.StatusFinished ? 1.0 : .25 });
                 if (api.EndsWith(".Info")) return Reply(new { prerelease = new { success = true, agreed = true } });
                 if (api.EndsWith(".Setting") && method == "get") return Reply(owner.Settings);
                 if (api.EndsWith(".Feed") && method == "list") return Reply(new JsonObject { ["items"] = owner.Feeds.DeepClone() });
@@ -433,7 +446,13 @@ public sealed class NasPackageCenterFlowTests
                     else throw new InvalidOperationException("合成测试遇到未定义写入");
                 }
                 if (owner.Writes.Count == owner.LoseReceiptAt) throw new HttpRequestException("合成接受回执丢失");
-                return api == "SYNO.Core.Package.Installation" && call.ContainsKey("name") ? Reply(new { taskid = "synthetic-task", progress = 0.0 }) : NoData();
+                if (api == "SYNO.Core.Package.Installation" && call.ContainsKey("name"))
+                {
+                    return owner.TopLevelInstallationEnvelope
+                        ? Response(JsonSerializer.Serialize(new { success = true, taskid = "synthetic-task", progress = 0.0 }))
+                        : Reply(new { taskid = "synthetic-task", progress = 0.0 });
+                }
+                return NoData();
             }
             private static HttpResponseMessage Reply(object data) => Response(JsonSerializer.Serialize(new { success = true, data }));
             private static HttpResponseMessage NoData() => Response("{\"success\":true}");

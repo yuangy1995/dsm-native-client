@@ -11,6 +11,7 @@ struct MobileNasRootView: View {
 
     @State private var store: MobileNasAdminStore
     @State private var userEditorRoute: MobileNasUserEditorRoute?
+    @State private var isStorageAnalysisPresented = false
     @Environment(\.lsPalette) private var palette
 
     init(context: MobileWorkspaceContext) {
@@ -41,6 +42,9 @@ struct MobileNasRootView: View {
         }
         .navigationDestination(item: $userEditorRoute) { route in
             MobileNasUserEditorView(store: store, route: route)
+        }
+        .navigationDestination(isPresented: $isStorageAnalysisPresented) {
+            MobileNasStorageAnalysisView(context: context)
         }
     }
 
@@ -188,7 +192,9 @@ struct MobileNasRootView: View {
         case .overview:
             MobileNasOverviewView(store: store)
         case .storage:
-            MobileNasStorageView(store: store)
+            MobileNasStorageView(store: store) {
+                isStorageAnalysisPresented = true
+            }
         case .packages:
             MobileNasPackagesView(store: store)
         case .tasks:

@@ -14,7 +14,8 @@ private func synologyPhotosIndexedDate(from milliseconds: TimeInterval) -> Date 
 public actor SynologyPhotosRepository: SynologyPhotosServing {
     public static let discoveryAPIs = [
         "SYNO.Foto.UserInfo", "SYNO.Foto.Setting.User", "SYNO.Foto.Setting.Admin",
-        "SYNO.Foto.Setting.TeamSpace", "SYNO.Foto.Browse.Timeline", "SYNO.Foto.Browse.Item",
+        "SYNO.Foto.Setting.TeamSpace", "SYNO.Foto.Setting.Wizard", "SYNO.Foto.Index",
+        "SYNO.Foto.Browse.Timeline", "SYNO.Foto.Browse.Item",
         "SYNO.Foto.Browse.Folder", "SYNO.Foto.Browse.Album", "SYNO.Foto.Browse.RecentlyAdded",
         "SYNO.Foto.Search.Search", "SYNO.Foto.Thumbnail", "SYNO.Foto.Streaming", "SYNO.Foto.Download",
         "SYNO.Foto.Search.Filter", "SYNO.Foto.Browse.Category", "SYNO.Foto.Browse.Person",
@@ -24,6 +25,7 @@ public actor SynologyPhotosRepository: SynologyPhotosServing {
         "SYNO.Foto.BackgroundTask.File", "SYNO.Foto.BackgroundTask.Info",
         "SYNO.Foto.RegeneratePreview", "SYNO.Foto.Upload.ConvertedFile", "SYNO.Foto.Upload.Face", "SYNO.Foto.Browse.NormalAlbum", "SYNO.Foto.Browse.ConditionAlbum", "SYNO.Foto.Upload.Item", "SYNO.Foto.Sharing.Passphrase"
     ] + [
+        "SYNO.FotoTeam.Index",
         "SYNO.FotoTeam.Browse.Timeline", "SYNO.FotoTeam.Browse.Item", "SYNO.FotoTeam.Browse.Folder",
         "SYNO.FotoTeam.Browse.Person", "SYNO.FotoTeam.Browse.Concept", "SYNO.FotoTeam.Browse.Geocoding",
         "SYNO.FotoTeam.Browse.Similar", "SYNO.FotoTeam.Browse.SimilarItem", "SYNO.FotoTeam.Browse.SimilarTimeline",
@@ -275,7 +277,7 @@ public actor SynologyPhotosRepository: SynologyPhotosServing {
             )
             photo.description = item.additional?.description
             photo.camera = item.additional?.exif?.camera
-            photo.duration = item.additional?.video_meta?.duration
+            photo.duration = Self.videoDurationSeconds(fromMilliseconds: item.additional?.video_meta?.duration)
             if case .similar = query {
                 guard let group = item.similar else { throw Self.failure(.invalidResponse) }
                 photo.similarGroup = try similarGroup(group, in: space)
@@ -610,7 +612,7 @@ public actor SynologyPhotosRepository: SynologyPhotosServing {
             result.addressComponents = ["country", "state", "county", "city", "town", "district", "village", "route", "landmark"]
                 .compactMap { address[$0] }.filter { !$0.isEmpty && seen.insert($0).inserted }
         }
-        result.duration = item.additional?.video_meta?.duration
+        result.duration = Self.videoDurationSeconds(fromMilliseconds: item.additional?.video_meta?.duration)
         result.similarGroup = photo.similarGroup
         return result
     }
@@ -618,12 +620,14 @@ public actor SynologyPhotosRepository: SynologyPhotosServing {
     public func videoSource(for photo: SynologyPhoto) async throws -> MediaStreamSource {
         try requireReadablePhoto(photo)
         let generation = accessGeneration
-        guard photo.mediaType == "video" || photo.mediaType == "live" else { throw Self.failure(.invalidResponse) }
+        let isLive = photo.mediaType == "live" || photo.mediaType == "motion_photo"
+        let isVideo = ["video", "video360", "video_360"].contains(photo.mediaType)
+        guard isVideo || isLive else { throw Self.failure(.invalidResponse) }
         var videoID = photo.id.unitID
         var sourceType = "item"
         var filename = photo.filename
         let conversions: [ItemPayload.VideoConversion]
-        if photo.mediaType == "live" {
+        if isLive {
             let payload: UnitPayload = try await call(readAPI("Browse.Unit", for: photo), version: 1, method: "get", parameters: readParameters(for: photo, [
                 "id_item": .integerArray([photo.id.unitID]),
                 "additional": .stringArray(["orientation", "resolution", "thumbnail", "video_meta", "video_convert"])
@@ -639,7 +643,7 @@ public actor SynologyPhotosRepository: SynologyPhotosServing {
             let payload: ItemList = try await call(readAPI("Browse.Item", for: photo), version: 5, method: "get",
                 parameters: readParameters(for: photo, ["id": .integerArray([photo.id.unitID]), "additional": .stringArray(["video_convert"])]))
             guard payload.list.count == 1, let item = payload.list.first, item.id == photo.id.unitID,
-                  item.type == "video" else { throw Self.failure(.invalidResponse) }
+                  ["video", "video360", "video_360"].contains(item.type) else { throw Self.failure(.invalidResponse) }
             filename = item.filename
             conversions = item.additional?.video_convert ?? []
         }
@@ -661,6 +665,67 @@ public actor SynologyPhotosRepository: SynologyPhotosServing {
         ]))
         return MediaStreamSource(request: request, fileExtension: "mov", expectedContentLength: nil,
                                  expectedHost: baseURL.host!, pinnedCertificateSHA256: pinnedCertificate)
+    }
+
+    public func videoQualities(for photo: SynologyPhoto) async throws -> [SynologyPhotoVideoQualityOption] {
+        try requireReadablePhoto(photo)
+        let generation = accessGeneration
+        let isLive = photo.mediaType == "live" || photo.mediaType == "motion_photo"
+        let isVideo = ["video", "video360", "video_360"].contains(photo.mediaType)
+        guard isVideo || isLive else { throw Self.failure(.invalidResponse) }
+        var videoID = photo.id.unitID
+        var sourceType = "item"
+        var filename = photo.filename
+        let conversions: [ItemPayload.VideoConversion]
+        if isLive {
+            let payload: UnitPayload = try await call(readAPI("Browse.Unit", for: photo), version: 1, method: "get", parameters: readParameters(for: photo, [
+                "id_item": .integerArray([photo.id.unitID]),
+                "additional": .stringArray(["orientation", "resolution", "thumbnail", "video_meta", "video_convert"])
+            ]))
+            guard payload.list.count == 1, let entry = payload.list.first, entry.id_item == photo.id.unitID else { throw Self.failure(.invalidResponse) }
+            let videos = entry.unit.filter { $0.live_type == "video" }
+            guard videos.count == 1, let video = videos.first, video.id > 0 else { throw Self.failure(.invalidResponse) }
+            videoID = video.id
+            sourceType = "unit"
+            filename = video.filename ?? "video.mov"
+            conversions = video.additional?.video_convert ?? []
+        } else {
+            let payload: ItemList = try await call(readAPI("Browse.Item", for: photo), version: 5, method: "get",
+                parameters: readParameters(for: photo, ["id": .integerArray([photo.id.unitID]), "additional": .stringArray(["video_convert"])]))
+            guard payload.list.count == 1, let item = payload.list.first, item.id == photo.id.unitID,
+                  ["video", "video360", "video_360"].contains(item.type) else { throw Self.failure(.invalidResponse) }
+            filename = item.filename
+            conversions = item.additional?.video_convert ?? []
+        }
+        guard generation == accessGeneration else { throw Self.failure(.permissionDenied) }
+        try Task.checkCancellation()
+        // 始终包含原画流（Download v2，不带 force_download），再按优先级追加 NAS 实际提供的转换清晰度。
+        let originalRequest = try mediaRequest(readAPI("Download", for: photo), method: "download", parameters: readParameters(for: photo, [
+            sourceType == "unit" ? "unit_id" : "item_id": .integerArray([videoID])
+        ]))
+        let originalSource = MediaStreamSource(
+            request: originalRequest,
+            fileExtension: (filename as NSString).pathExtension.lowercased(),
+            expectedContentLength: nil,
+            expectedHost: baseURL.host!,
+            pinnedCertificateSHA256: pinnedCertificate
+        )
+        var options = [SynologyPhotoVideoQualityOption(qualityKey: "original", source: originalSource)]
+        let availableQualities = Set(conversions.map(\.quality))
+        for quality in ["orig_h264", "high", "medium", "low", "mobile"] where availableQualities.contains(quality) {
+            guard let request = try? mediaRequest(readAPI("Streaming", for: photo), method: "streaming", parameters: readParameters(for: photo, [
+                "id": .integer(videoID), "type": .string(sourceType), "quality": .string(quality), "use_mov": .boolean(true)
+            ])) else { continue }
+            let source = MediaStreamSource(
+                request: request,
+                fileExtension: "mov",
+                expectedContentLength: nil,
+                expectedHost: baseURL.host!,
+                pinnedCertificateSHA256: pinnedCertificate
+            )
+            options.append(SynologyPhotoVideoQualityOption(qualityKey: quality, source: source))
+        }
+        return options
     }
 
     public func downloadOriginal(_ photo: SynologyPhoto, to destination: URL, progress: @escaping FileTransferProgress) async throws {
@@ -1241,10 +1306,16 @@ public actor SynologyPhotosRepository: SynologyPhotosServing {
                 sizeBytes: item.filesize, takenAt: Date(timeIntervalSince1970: item.time), indexedAt: synologyPhotosIndexedDate(from: item.indexed_time),
                 folderID: item.folder_id, mediaType: item.type, thumbnail: item.additional?.thumbnail.map { .init(unitID: $0.unit_id, revision: $0.cache_key) },
                 width: item.additional?.resolution?.width, height: item.additional?.resolution?.height, orientation: item.additional?.orientation)
-            member.duration = item.additional?.video_meta?.duration; member.similarGroup = group
+            member.duration = Self.videoDurationSeconds(fromMilliseconds: item.additional?.video_meta?.duration); member.similarGroup = group
             return member
         }
         return .init(group: group, photos: photos)
+    }
+
+    /// Synology Photos 的 `video_meta.duration` 单位为毫秒，统一换算为秒供展示层消费。
+    private static func videoDurationSeconds(fromMilliseconds raw: Double?) -> Double? {
+        guard let raw, raw.isFinite, raw > 0 else { return nil }
+        return raw / 1_000.0
     }
 
     public func categoryItems(_ category: SynologyPhotoCategory, offset: Int, limit: Int) async throws -> [SynologyPhotoCollection] {

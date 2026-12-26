@@ -223,8 +223,16 @@ public sealed class NasTaskReadTests
                     if (owner.CommandError is int error) return new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { success = false, error = new { code = error } }), Encoding.UTF8, "application/json") };
                     if (owner.ApplyCommand)
                     {
-                        if (call["method"] == "delete") owner.Tasks["tasks"]!.AsArray().Clear();
-                        if (call["method"] == "set_enable") owner.Tasks["tasks"]![0]!["enable"] = bool.Parse(call["enable"]);
+                        if (call["method"] == "delete")
+                        {
+                            _ = JsonNode.Parse(call["tasks"])!.AsArray();
+                            owner.Tasks["tasks"]!.AsArray().Clear();
+                        }
+                        if (call["method"] == "set_enable")
+                        {
+                            var status = JsonNode.Parse(call["status"])!.AsArray();
+                            owner.Tasks["tasks"]![0]!["enable"] = status[0]!["enable"]!.GetValue<bool>();
+                        }
                     }
                     owner.AfterCommand?.Invoke(); token.ThrowIfCancellationRequested();
                     if (owner.LoseCommand) throw new HttpRequestException("合成任务确认丢失");

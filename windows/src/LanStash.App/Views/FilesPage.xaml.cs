@@ -73,8 +73,7 @@ public sealed partial class FilesPage : Page, IDisposable
         IDirectorySizeRepository? directorySizeRepository = null,
         IFileArchiveCompressionRepository? archiveCompressionRepository = null,
         IFileArchiveExtractionRepository? archiveExtractionRepository = null,
-        IFilePermissionRepository? permissionRepository = null,
-        LanStash.App.Features.Files.Office.OfficeEditingCoordinator? officeCoordinator = null)
+        IFilePermissionRepository? permissionRepository = null)
         : this(
             new FileBrowserViewModel(new RepositoryFileBrowserDataSource(repository)),
             previewRepository,
@@ -94,8 +93,7 @@ public sealed partial class FilesPage : Page, IDisposable
             directorySizeRepository ?? repository as IDirectorySizeRepository,
             archiveCompressionRepository ?? repository as IFileArchiveCompressionRepository,
             archiveExtractionRepository ?? repository as IFileArchiveExtractionRepository,
-            permissionRepository ?? repository as IFilePermissionRepository,
-            officeCoordinator)
+            permissionRepository ?? repository as IFilePermissionRepository)
     {
     }
 
@@ -117,8 +115,7 @@ public sealed partial class FilesPage : Page, IDisposable
         IDirectorySizeRepository? directorySizeRepository = null,
         IFileArchiveCompressionRepository? archiveCompressionRepository = null,
         IFileArchiveExtractionRepository? archiveExtractionRepository = null,
-        IFilePermissionRepository? permissionRepository = null,
-        LanStash.App.Features.Files.Office.OfficeEditingCoordinator? officeCoordinator = null)
+        IFilePermissionRepository? permissionRepository = null)
     {
         InitializeComponent();
         _viewModel = viewModel;
@@ -182,7 +179,6 @@ public sealed partial class FilesPage : Page, IDisposable
         PreviewPane.RetryRequested += PreviewPane_RetryRequested;
         PreviewPane.SaveCopyRequested += PreviewPane_SaveCopyRequested;
         PreviewPane.UnsavedDiscardRequested += PreviewPane_UnsavedDiscardRequested;
-        InitializeOffice(officeCoordinator);
         LocationsPane.Attach(_locationsViewModel, OpenLocationAsync, RefreshLocationsAsync);
         LocationsPane.LocationOpened += LocationsPane_LocationOpened;
         Loaded += FilesPage_Loaded;
@@ -207,7 +203,7 @@ public sealed partial class FilesPage : Page, IDisposable
         await LocationsPane.LoadAsync();
     }
 
-    private void FilesPage_Unloaded(object sender, RoutedEventArgs e) { CancelOfficePageReads(); CancelFolderUploadPreparation(); CancelAsyncSearch(); _advancedSearchDialog?.Hide(); ClearRemoteDragState(); CancelFavoriteOperation(); }
+    private void FilesPage_Unloaded(object sender, RoutedEventArgs e) { CancelFolderUploadPreparation(); CancelAsyncSearch(); _advancedSearchDialog?.Hide(); ClearRemoteDragState(); CancelFavoriteOperation(); }
 
     private bool _stateUpdateQueued;
 
@@ -1434,7 +1430,6 @@ public sealed partial class FilesPage : Page, IDisposable
             return;
         }
         UpdateFavoriteAction();
-        UpdateOfficeActions();
         UpdateGroupingSource();
 
         LoadingState.Visibility = _viewModel.ContentState == FileBrowserContentState.Loading
@@ -1604,7 +1599,6 @@ public sealed partial class FilesPage : Page, IDisposable
         await _previewViewModel.OpenAsync(_previewRepository, _profileId, entry.Item);
         if (_disposed || generation != _previewOpenGeneration || _previewViewModel.Snapshot.Item?.Path != entry.Path) return;
         _textEditViewModel.Attach(_previewRepository, entry.Item, editableLocation: !IsReadOnlyLocation());
-        UpdateOfficeActions();
         PreviewPane.SetSaveCopyEnabled(
             _previewViewModel.TryGetSaveCopyTarget(entry.Item, out _));
         UpdatePreviewLayout();
@@ -1821,7 +1815,6 @@ public sealed partial class FilesPage : Page, IDisposable
         }
 
         _disposed = true;
-        DisposeOfficePage();
         CancelFolderUploadPreparation();
         CancelFavoriteOperation();
         ClearRemoteDragState();

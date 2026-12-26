@@ -20,19 +20,24 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,12 +58,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.qwertyuiop1995.dsmnativeclient.R
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashCard
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDialogTextField
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownItem
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashDropdownMenu
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashModalDialog
+import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashPillBadge
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashProgressCard
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashSearchBar
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashStateContainer
@@ -90,6 +98,8 @@ fun DownloadsScreen(
     val repository = remember(workspace.owner) { DownloadStationRepository(workspace) }
     val actionCompletedLabel = stringResource(R.string.action_completed)
     val operationNotCompletedLabel = stringResource(R.string.operation_not_completed)
+    val unconfirmedLabel = stringResource(R.string.common_mutation_unconfirmed)
+    val rssTaskCreatedLabel = stringResource(R.string.downloads_rss_task_created)
 
     if (!workspace.isModuleAllowed(WorkspaceSection.DOWNLOADS)) {
         LanStashStateContainer(
@@ -115,9 +125,30 @@ fun DownloadsScreen(
     var bannerIsError by remember(workspace.owner) { mutableStateOf(false) }
 
     var showCreateUrlDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
+    var expandedRssSiteIds by remember(workspace.owner) { mutableStateOf<Set<Int>>(emptySet()) }
+    var rssFeedsBySiteId by remember(workspace.owner) { mutableStateOf<Map<Int, RssSiteFeedState>>(emptyMap()) }
+    var pendingRssFeed by remember { mutableStateOf<RssFeedItem?>(null) }
+    var submittingRssFeed by remember { mutableStateOf(false) }
     var editDestTask by remember { mutableStateOf<DownloadTaskItem?>(null) }
+    var finishSeedingTask by remember { mutableStateOf<DownloadTaskItem?>(null) }
     var deleteTask by remember { mutableStateOf<DownloadTaskItem?>(null) }
     var pendingTorrentUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val canFinishSeeding = remember(workspace.owner, workspace.capabilities) {
+        repository.supportsFinishSeeding()
+    }
+
+    fun loadRssFeedsForSite(siteId: Int) {
+        rssFeedsBySiteId = rssFeedsBySiteId + (siteId to RssSiteFeedState.Loading)
+        scope.launch {
+            try {
+                val feeds = repository.listRssFeeds(siteId)
+                rssFeedsBySiteId = rssFeedsBySiteId + (siteId to RssSiteFeedState.Loaded(feeds))
+            } catch (error: DsmFailure) {
+                rssFeedsBySiteId = rssFeedsBySiteId + (siteId to RssSiteFeedState.Error(error))
+            }
+        }
+    }
 
     val isTabActive = LocalTabActive.current
     var lastLoadedAtMillis by remember(workspace.owner) { mutableStateOf(0L) }
@@ -177,6 +208,9 @@ fun DownloadsScreen(
                 FilterChip(selected = activeTab == DownloadsTab.TASKS, onClick = { activeTab = DownloadsTab.TASKS }, label = { Text(stringResource(R.string.downloads_tab_tasks)) })
                 FilterChip(selected = activeTab == DownloadsTab.BT_SEARCH, onClick = { activeTab = DownloadsTab.BT_SEARCH }, label = { Text(stringResource(R.string.downloads_tab_bt)) })
                 FilterChip(selected = activeTab == DownloadsTab.RSS, onClick = { activeTab = DownloadsTab.RSS }, label = { Text(stringResource(R.string.downloads_tab_rss)) })
+            }
+            IconButton(onClick = { showSettingsDialog = true }) {
+                Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.downloads_settings_title))
             }
             IconButton(onClick = { loadCurrent() }) {
                 Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.action_refresh))
@@ -311,10 +345,21 @@ fun DownloadsScreen(
                                         }
                                     }
                                     Box {
-                                        IconButton(onClick = { menuExpanded = true }) {
+                                        IconButton(enabled = busyTaskId == null, onClick = { menuExpanded = true }) {
                                             Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.action_more))
                                         }
                                         LanStashDropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                            if (canFinishSeeding && task.status.equals("seeding", ignoreCase = true) && task.downloadedBytes > 0L) {
+                                                LanStashDropdownItem(
+                                                    text = stringResource(R.string.downloads_finish_seeding),
+                                                    icon = Icons.Outlined.CheckCircle,
+                                                    enabled = busyTaskId == null,
+                                                    onClick = {
+                                                        menuExpanded = false
+                                                        finishSeedingTask = task
+                                                    },
+                                                )
+                                            }
                                             LanStashDropdownItem(
                                                 text = stringResource(R.string.downloads_edit_destination),
                                                 icon = Icons.Outlined.Folder,
@@ -375,15 +420,140 @@ fun DownloadsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(rssSites, key = { it.id }) { site ->
-                        LanStashCard(modifier = Modifier.fillMaxWidth()) {
+                        val isExpanded = site.id in expandedRssSiteIds
+                        val feedState = rssFeedsBySiteId[site.id]
+                        LanStashCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                val next = toggleExpandedRssSite(expandedRssSiteIds, site.id)
+                                expandedRssSiteIds = next
+                                if (site.id in next && (feedState == null || feedState is RssSiteFeedState.Error)) {
+                                    loadRssFeedsForSite(site.id)
+                                }
+                            },
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(text = site.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                                IconButton(onClick = { scope.launch { repository.refreshRssSite(site.id); loadCurrent() } }) {
-                                    Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.action_refresh))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = site.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (site.isUpdating) {
+                                        Text(
+                                            text = stringResource(R.string.downloads_rss_updating),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = LanStashTheme.palette.accent,
+                                        )
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = {
+                                        scope.launch {
+                                            repository.refreshRssSite(site.id)
+                                            loadCurrent()
+                                            if (site.id in expandedRssSiteIds) {
+                                                loadRssFeedsForSite(site.id)
+                                            }
+                                        }
+                                    }) {
+                                        Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.action_refresh))
+                                    }
+                                    Icon(
+                                        imageVector = if (isExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            if (isExpanded) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                HorizontalDivider(color = LanStashTheme.palette.separator.copy(alpha = 0.6f))
+                                Spacer(modifier = Modifier.height(8.dp))
+                                when (feedState) {
+                                    null, RssSiteFeedState.Loading -> {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                            Text(
+                                                text = stringResource(R.string.state_loading),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    is RssSiteFeedState.Error -> {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = feedState.failure.localize(context).message,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            TextButton(onClick = { loadRssFeedsForSite(site.id) }) {
+                                                Text(stringResource(R.string.action_retry))
+                                            }
+                                        }
+                                    }
+                                    is RssSiteFeedState.Loaded -> {
+                                        if (feedState.items.isEmpty()) {
+                                            Text(
+                                                text = stringResource(R.string.downloads_rss_empty_feeds),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        } else {
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                feedState.items.forEachIndexed { idx, feed ->
+                                                    if (idx > 0) {
+                                                        HorizontalDivider(color = LanStashTheme.palette.separator.copy(alpha = 0.45f))
+                                                    }
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(
+                                                                text = feed.title,
+                                                                style = MaterialTheme.typography.bodyMedium,
+                                                                maxLines = 2,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                            )
+                                                            if (feed.size.isNotBlank()) {
+                                                                Text(
+                                                                    text = feed.size,
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                )
+                                                            }
+                                                        }
+                                                        IconButton(
+                                                            enabled = !submittingRssFeed,
+                                                            onClick = { pendingRssFeed = feed },
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Outlined.Download,
+                                                                contentDescription = stringResource(R.string.action_download),
+                                                                tint = LanStashTheme.palette.accent,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -535,6 +705,182 @@ fun DownloadsScreen(
         )
     }
 
+    finishSeedingTask?.let { task ->
+        AlertDialog(
+            onDismissRequest = { finishSeedingTask = null },
+            containerColor = LanStashTheme.palette.surface,
+            title = { Text(stringResource(R.string.downloads_finish_seeding)) },
+            text = { Text(text = stringResource(R.string.downloads_finish_seeding_confirm, task.title)) },
+            confirmButton = {
+                Button(
+                    enabled = busyTaskId == null,
+                    onClick = {
+                        if (busyTaskId != null) return@Button
+                        finishSeedingTask = null
+                        scope.launch {
+                            busyTaskId = task.id
+                            bannerMessage = null
+                            try {
+                                when (val res = repository.finishSeeding(listOf(task.id))) {
+                                    is MutationResult.ConfirmedSuccess -> {
+                                        bannerIsError = false
+                                        bannerMessage = actionCompletedLabel
+                                    }
+                                    is MutationResult.ConfirmedFailure -> {
+                                        bannerIsError = true
+                                        bannerMessage = res.failure.localize(context).message
+                                    }
+                                    is MutationResult.PermissionDenied -> {
+                                        bannerIsError = true
+                                        bannerMessage = res.failure.localize(context).message
+                                    }
+                                    is MutationResult.Unsupported -> {
+                                        bannerIsError = true
+                                        bannerMessage = res.failure.localize(context).message
+                                    }
+                                    else -> {
+                                        bannerIsError = true
+                                        bannerMessage = operationNotCompletedLabel
+                                    }
+                                }
+                            } finally {
+                                busyTaskId = null
+                            }
+                            loadCurrent()
+                        }
+                    },
+                ) { Text(stringResource(R.string.action_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { finishSeedingTask = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
+    if (showSettingsDialog) {
+        DownloadSettingsReadOnlyDialog(
+            repository = repository,
+            onDismiss = { showSettingsDialog = false },
+        )
+    }
+
+    pendingRssFeed?.let { feed ->
+        var selectedDest by remember(feed.downloadUri) { mutableStateOf<String?>(null) }
+        var showDestPicker by remember(feed.downloadUri) { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { if (!submittingRssFeed) pendingRssFeed = null },
+            containerColor = LanStashTheme.palette.surface,
+            title = { Text(stringResource(R.string.downloads_rss_create_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = feed.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    LanStashCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { if (!submittingRssFeed) showDestPicker = true },
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.files_destination_path),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = selectedDest?.let { "/$it" } ?: stringResource(R.string.downloads_default_folder),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                            Icon(Icons.Outlined.Folder, contentDescription = null, tint = LanStashTheme.palette.folderIcon)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !submittingRssFeed,
+                    onClick = {
+                        if (submittingRssFeed) return@Button
+                        submittingRssFeed = true
+                        val targetUri = feed.downloadUri
+                        val chosenDest = selectedDest
+                        scope.launch {
+                            try {
+                                val res = repository.createFromUri(targetUri, chosenDest)
+                                pendingRssFeed = null
+                                when (res) {
+                                    is MutationResult.ConfirmedSuccess -> {
+                                        bannerIsError = false
+                                        bannerMessage = rssTaskCreatedLabel
+                                    }
+                                    is MutationResult.SubmittedButUnverified -> {
+                                        bannerIsError = true
+                                        bannerMessage = unconfirmedLabel
+                                    }
+                                    is MutationResult.ConfirmedFailure -> {
+                                        bannerIsError = true
+                                        bannerMessage = res.failure.localize(context).message
+                                    }
+                                    is MutationResult.PermissionDenied -> {
+                                        bannerIsError = true
+                                        bannerMessage = res.failure.localize(context).message
+                                    }
+                                    is MutationResult.Unsupported -> {
+                                        bannerIsError = true
+                                        bannerMessage = res.failure.localize(context).message
+                                    }
+                                    else -> {
+                                        bannerIsError = true
+                                        bannerMessage = operationNotCompletedLabel
+                                    }
+                                }
+                            } finally {
+                                submittingRssFeed = false
+                            }
+                        }
+                    },
+                ) {
+                    if (submittingRssFeed) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                        Spacer(modifier = Modifier.size(6.dp))
+                    }
+                    Text(stringResource(R.string.action_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !submittingRssFeed,
+                    onClick = { pendingRssFeed = null },
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+        if (showDestPicker) {
+            NasFolderPickerDialog(
+                workspace = workspace,
+                title = stringResource(R.string.downloads_edit_destination),
+                initialPath = selectedDest.orEmpty(),
+                stripLeadingSlash = true,
+                onSelect = { chosen ->
+                    selectedDest = chosen
+                    showDestPicker = false
+                },
+                onDismiss = { showDestPicker = false },
+            )
+        }
+    }
+
     deleteTask?.let { task ->
         var moveIncomplete by remember { mutableStateOf(false) }
         AlertDialog(
@@ -560,6 +906,145 @@ fun DownloadsScreen(
                 }) { Text(stringResource(R.string.action_delete)) }
             },
             dismissButton = { TextButton(onClick = { deleteTask = null }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
+}
+
+@Composable
+private fun DownloadSettingsReadOnlyDialog(
+    repository: DownloadStationRepository,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var settings by remember { mutableStateOf<DownloadSettings?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var errorFailure by remember { mutableStateOf<DsmFailure?>(null) }
+    var retryTick by remember { mutableStateOf(0) }
+
+    LaunchedEffect(repository, retryTick) {
+        loading = true
+        errorFailure = null
+        try {
+            settings = repository.getSettings()
+        } catch (error: DsmFailure) {
+            errorFailure = error
+        } finally {
+            loading = false
+        }
+    }
+
+    LanStashModalDialog(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.downloads_settings_title),
+        headerAction = { LanStashPillBadge(label = stringResource(R.string.common_read_only)) },
+    ) {
+        when {
+            loading -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 20.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(modifier = Modifier.size(10.dp))
+                    Text(
+                        text = stringResource(R.string.state_loading),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            errorFailure != null -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val localized = errorFailure!!.localize(context)
+                    Text(text = localized.message, style = MaterialTheme.typography.bodyMedium)
+                    localized.recovery?.let { rec ->
+                        Text(
+                            text = rec,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { retryTick++ }) {
+                            Text(stringResource(R.string.action_retry))
+                        }
+                    }
+                }
+            }
+            settings != null -> {
+                val cfg = settings!!
+                val speedFormatter: @Composable (Int) -> String = { kbps ->
+                    if (isUnlimitedSpeedKbps(kbps)) {
+                        stringResource(R.string.common_unlimited)
+                    } else {
+                        stringResource(R.string.common_speed_kbps, kbps)
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DownloadSettingRow(
+                        label = stringResource(R.string.downloads_settings_default_dest),
+                        value = formatDownloadDestinationDisplay(cfg.defaultDestination)
+                            ?: stringResource(R.string.common_not_set),
+                    )
+                    HorizontalDivider(color = LanStashTheme.palette.separator.copy(alpha = 0.6f))
+                    DownloadSettingRow(
+                        label = stringResource(R.string.downloads_settings_bt_down),
+                        value = speedFormatter(cfg.btMaxDownload),
+                    )
+                    HorizontalDivider(color = LanStashTheme.palette.separator.copy(alpha = 0.6f))
+                    DownloadSettingRow(
+                        label = stringResource(R.string.downloads_settings_bt_up),
+                        value = speedFormatter(cfg.btMaxUpload),
+                    )
+                    HorizontalDivider(color = LanStashTheme.palette.separator.copy(alpha = 0.6f))
+                    DownloadSettingRow(
+                        label = stringResource(R.string.downloads_settings_http_down),
+                        value = speedFormatter(cfg.httpMaxDownload),
+                    )
+                    HorizontalDivider(color = LanStashTheme.palette.separator.copy(alpha = 0.6f))
+                    DownloadSettingRow(
+                        label = stringResource(R.string.downloads_settings_auto_extract),
+                        value = stringResource(if (cfg.unzipEnabled) R.string.common_enabled else R.string.common_disabled),
+                    )
+                    HorizontalDivider(color = LanStashTheme.palette.separator.copy(alpha = 0.6f))
+                    DownloadSettingRow(
+                        label = stringResource(R.string.downloads_settings_schedule),
+                        value = stringResource(if (cfg.scheduleEnabled) R.string.common_enabled else R.string.common_disabled),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadSettingRow(
+    label: String,
+    value: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = label, style = MaterialTheme.typography.bodyMedium)
+        Spacer(modifier = Modifier.size(12.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

@@ -1,5 +1,5 @@
 <!-- doc-role: entrypoint -->
-<!-- last-reviewed: 2026-12-05 -->
+<!-- last-reviewed: 2026-12-26 -->
 
 <div align="center">
   <img src="apple/Apps/DsmMac/Resources/AppIcon.png" alt="LanStash Logo" width="96" height="96" />
@@ -145,7 +145,7 @@
 
 ## Key Capabilities
 
-- **Files & Cross-NAS Workflows**: Browse, search, favorite, preview (images, video, PDF, text, and Office round-trip editing), batch upload/download, archive/extract, share links & file requests, SMB/WebDAV/cloud mounts, and cross-NAS copy/move.
+- **Files & Cross-NAS Workflows**: Browse, search, favorite, preview (images, video, PDF, text, and read-only Office previews), batch upload/download, archive/extract, share links & file requests, SMB/WebDAV/cloud mounts, and cross-NAS copy/move.
 - **Photos & Chat**: Synology Photos timeline, folders, albums, people/subjects browsing, and original exports; Synology Chat direct & group channels, voice recording, search, and live updates.
 - **Downloads & Administration**: Download Station task control, BT search, and RSS; NAS health & utilization monitoring, storage pools & SMART, Package Center, Docker containers, and VMM virtual machines.
 

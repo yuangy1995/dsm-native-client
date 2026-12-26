@@ -440,6 +440,24 @@ final class ChatWorkspaceModel {
         return destination
     }
 
+    func stagePastedImage(_ image: NSImage) -> URL? {
+        guard canSendAttachments,
+              let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else {
+            return nil
+        }
+        do {
+            try FileManager.default.createDirectory(at: attachmentPreviewDirectory, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            let destination = attachmentPreviewDirectory.appendingPathComponent("pasted-\(UUID().uuidString).png")
+            try png.write(to: destination, options: .atomic)
+            return destination
+        } catch {
+            return nil
+        }
+    }
+
     func discardTemporaryMedia(_ file: URL) {
         guard file.deletingLastPathComponent() == attachmentPreviewDirectory else { return }
         try? FileManager.default.removeItem(at: file)
@@ -549,6 +567,11 @@ final class ChatWorkspaceModel {
     }
 
     func updateAttachments(_ urls: [URL], for conversationID: String) {
+        let previous = attachmentsByConversationID[conversationID] ?? []
+        let kept = Set(urls)
+        for stale in previous where !kept.contains(stale) {
+            discardTemporaryMedia(stale)
+        }
         attachmentsByConversationID[conversationID] = urls.isEmpty ? nil : urls
     }
 
@@ -592,17 +615,19 @@ final class ChatWorkspaceModel {
               !loadingAttachmentThumbnailIDs.contains(messageID) else { return }
         loadingAttachmentThumbnailIDs.insert(messageID)
         defer { loadingAttachmentThumbnailIDs.remove(messageID) }
-        do {
-            let data = try await repository.loadAttachmentThumbnail(
-                messageID: messageID,
-                size: .small
-            )
-            if let displayData = Self.displayThumbnailData(from: data) {
-                attachmentThumbnailsByMessageID[messageID] = displayData
-                return
+        for thumbnailSize in [ChatAttachmentThumbnailSize.large, .small] {
+            do {
+                let data = try await repository.loadAttachmentThumbnail(
+                    messageID: messageID,
+                    size: thumbnailSize
+                )
+                if let displayData = Self.displayThumbnailData(from: data) {
+                    attachmentThumbnailsByMessageID[messageID] = displayData
+                    return
+                }
+            } catch {
+                // 优先请求高清缩略图，不支持时回退小图或由原文件本机生成。
             }
-        } catch {
-            // NAS 可能不为 HEIC/HEIF 生成缩略图，下面使用原文件做受限的本机兜底。
         }
         await loadLocalAttachmentThumbnailFallback(messageID: messageID, attachment: attachment)
     }
@@ -719,7 +744,7 @@ final class ChatWorkspaceModel {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 640,
+            kCGImageSourceThumbnailMaxPixelSize: 960,
             kCGImageSourceShouldCacheImmediately: true
         ]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
@@ -727,7 +752,7 @@ final class ChatWorkspaceModel {
         }
         return NSBitmapImageRep(cgImage: image).representation(
             using: .jpeg,
-            properties: [.compressionFactor: 0.84]
+            properties: [.compressionFactor: 0.86]
         )
     }
 

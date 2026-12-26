@@ -3085,7 +3085,13 @@ final class DsmFileRepositoryTests: XCTestCase {
             XCTAssertTrue(requests.isEmpty)
         }
 
-        let transport = MockHTTPTransport(responses: [])
+        let transport = MockHTTPTransport(responses: [
+            mutationInfo(path: "/home/a", isDirectory: false),
+            mutationInfo(),
+            response(#"{"success":true}"#),
+            response(#"{"success":true}"#),
+            mutationInfo(path: "/home/b", isDirectory: false),
+        ])
         let jsonCapability = ApiCapability(
             name: DsmAPIName.fileStationRename,
             path: "entry.cgi",
@@ -3106,9 +3112,15 @@ final class DsmFileRepositoryTests: XCTestCase {
             transport: transport
         )
         let outcome = try await repository.renameResult(path: "/home/a", newName: "b")
-        XCTAssertEqual(outcome.result.status, .unsupported)
+        XCTAssertEqual(outcome.result.status, .confirmedSuccess)
+        XCTAssertEqual(outcome.item?.path, "/home/b")
         let requests = await transport.recordedRequests()
-        XCTAssertTrue(requests.isEmpty)
+        let renameRequest = try XCTUnwrap(requests.first {
+            requestParameter("method", in: $0) == "rename"
+        })
+        let rawRenamePath = try XCTUnwrap(requestParameter("path", in: renameRequest))
+        XCTAssertEqual(try JSONDecoder().decode([String].self, from: Data(rawRenamePath.utf8)), ["/home/a"])
+        XCTAssertEqual(requestParameter("name", in: renameRequest), #"["b"]"#)
     }
 
     func test压缩使用NAS任务并把选项放在请求正文() async throws {

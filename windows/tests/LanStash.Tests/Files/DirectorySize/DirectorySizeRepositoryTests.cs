@@ -13,8 +13,9 @@ public sealed class DirectorySizeRepositoryTests
     [InlineData(2, 4, "form", true)]
     [InlineData(1, 1, "FORM", false)]
     [InlineData(3, 4, "FORM", false)]
-    [InlineData(2, 2, "JSON", false)]
-    public void AvailabilityRequiresOfficialVersionTwoFormCapability(
+    [InlineData(2, 2, "JSON", true)]
+    [InlineData(2, 2, "XML", false)]
+    public void AvailabilityRequiresOfficialVersionTwoFormOrJsonCapability(
         int minVersion,
         int maxVersion,
         string requestFormat,
@@ -67,6 +68,29 @@ public sealed class DirectorySizeRepositoryTests
         Assert.Equal("dirsize-task", api.Calls[1].Parameters!["taskid"]);
         Assert.DoesNotContain("private", result.ToString(), StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("dirsize-task", result.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task JsonRequestFormatEncodesDirectorySizeTaskId()
+    {
+        var api = new FakeApi(call => call.Method switch
+        {
+            "start" => Task.FromResult(Data(("taskid", "dirsize-json-task"))),
+            "status" => Task.FromResult(new JsonObject
+            {
+                ["finished"] = true,
+                ["total_size"] = 512,
+                ["num_file"] = 1,
+                ["num_dir"] = 0,
+            }),
+            _ => throw new InvalidOperationException(),
+        });
+        var repository = Repository(api, ProfileId, Capability(1, 2, "JSON"));
+
+        var result = await repository.CalculateDirectorySizeAsync("/share/docs");
+
+        Assert.Equal(new DirectorySizeResult(512, 1, 0), result);
+        Assert.Equal("\"dirsize-json-task\"", api.Calls[1].Parameters!["taskid"]);
     }
 
     [Theory]

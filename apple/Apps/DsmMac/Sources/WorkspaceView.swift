@@ -57,7 +57,6 @@ struct WorkspaceView: View {
     @State private var isRestoringSectionAfterUnsavedEdit = false
     @State private var showsFileStationSettings = false
     @State private var showsFileStationPendingChanges = false
-    @State private var showsOfficeEditingSessions = false
     @State private var showsFileInspector = true
     @State private var showsSidebar = true
     @State private var sidebarWidth: CGFloat = 241
@@ -218,7 +217,6 @@ struct WorkspaceView: View {
         }
         .macSheet(isPresented: $showsFileStationSettings) { FileStationSettingsView(model: model) }
         .macSheet(isPresented: $showsFileStationPendingChanges) { FileStationPendingChangesView(model: model) }
-        .macSheet(isPresented: $showsOfficeEditingSessions) { OfficeEditingSessionsView(profileID: model.profile.id) }
         .macSheet(item: $showingInfoItem) { item in
             FilePropertiesView(item: item, model: model)
         }
@@ -409,12 +407,6 @@ struct WorkspaceView: View {
                 }.labelStyle(.iconOnly).buttonStyle(MacToolbarButtonStyle()).help(L10n.string("files.pending.title"))
                     .accessibilityIdentifier("workspace.pendingChanges")
             }
-            if OfficeEditingCoordinator.shared.sessions.contains(where: { $0.item.profileID == model.profile.id }) {
-                Button { showsOfficeEditingSessions = true } label: {
-                    Label(L10n.string("files.office.sessions"), systemImage: "doc.badge.arrow.up")
-                }.labelStyle(.iconOnly).buttonStyle(MacToolbarButtonStyle()).help(L10n.string("files.office.sessions"))
-                    .accessibilityIdentifier("workspace.officeSessions")
-            }
             Button { showsFileStationSettings = true } label: {
                 Label(L10n.string("files.settings.title"), systemImage: "gearshape")
             }.labelStyle(.iconOnly).buttonStyle(MacToolbarButtonStyle()).help(L10n.string("files.settings.title"))
@@ -519,11 +511,16 @@ struct WorkspaceView: View {
             ShareLinksView(model: model)
         case .photos:
             SynologyPhotosView(model: model.photoLibrary, onSectionChange: { section in
-                switch section {
-                case .timeline: model.section = .photos(.timeline)
-                case .folders: model.section = .photos(.folders)
-                case .albums: model.section = .photos(.albums)
-                case .sharing: model.section = .photos(.sharing)
+                let target: WorkspaceSection = switch section {
+                case .timeline: .photos(.timeline)
+                case .folders: .photos(.folders)
+                case .albums: .photos(.albums)
+                case .sharing: .photos(.sharing)
+                }
+                if model.section == target {
+                    Task { await model.photoLibrary.selectSection(section) }
+                } else {
+                    model.section = target
                 }
             })
         case .transfers:
@@ -957,7 +954,7 @@ private struct SidebarView: View {
                                     }
                                     Spacer()
                                     if profile.id == selectedProfileID {
-                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
+                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                                     }
                                 }
                                 .padding(10)
@@ -1107,7 +1104,13 @@ private struct SidebarView: View {
     private func moduleRow(_ section: WorkspaceSection, title: String, icon: String, badge: Int = 0, expanded: Binding<Bool>? = nil) -> some View {
         let selected = model.section == section
         return HStack(spacing: 0) {
-            Button { model.section = section } label: {
+            Button {
+                if model.section == section, case .photos(let page) = section {
+                    Task { await model.photoLibrary.selectSection(page.photosSection) }
+                } else {
+                    model.section = section
+                }
+            } label: {
                 HStack(spacing: 14) {
                     Image(systemName: icon)
                         .font(.system(size: 19, weight: .regular))
@@ -1251,7 +1254,7 @@ struct LocationCollectionView: View {
                                     Text(location.path).font(.caption).foregroundStyle(.secondary)
                                 }
                             } icon: {
-                                Image(systemName: "folder.fill").foregroundStyle(.blue)
+                                Image(systemName: "folder.fill").foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                             }
                         }
                         .buttonStyle(.plain)
@@ -1297,7 +1300,7 @@ struct RecentLocationsView: View {
                                     Text(location.path).font(.caption).foregroundStyle(.secondary)
                                 }
                             } icon: {
-                                Image(systemName: "folder.fill").foregroundStyle(.blue)
+                                Image(systemName: "folder.fill").foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                             }
                             Spacer()
                             Button(L10n.string("ui.6135d4159e892541"), systemImage: "xmark.circle") { onRemove(location) }
@@ -1520,7 +1523,7 @@ struct RemoteLocationsView: View {
                                 }
                             } icon: {
                                 Image(systemName: folder.protocolType == .iso ? "opticaldisc" : "network")
-                                    .foregroundStyle(.blue)
+                                    .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                             }
                         }
                         .buttonStyle(.plain)
@@ -2462,9 +2465,6 @@ struct FileBrowserView: View {
             Button(L10n.string("ui.13d61fea9f174905")) {
                 Task { await model.open(item) }
             }
-        }
-        if OfficeDocumentFormat.supports(item) && !item.isRecyclePath {
-            OfficeDocumentEditingButton(model: model, item: item)
         }
         Button(L10n.string("ui.ec4cd05f5147b1a9")) {
             beginRename(item)
@@ -3562,8 +3562,9 @@ struct TransferCenterView: View {
                             Text(ws.profile.displayName).tag(Optional(ws.profile.id))
                         }
                     }
-                    .pickerStyle(.menu)
-                    .frame(maxWidth: 240)
+                    .labelsHidden()
+                    .fixedSize()
+                    .macFilterControl(height: 32)
                 }
                 Spacer()
                 if source == .app {
@@ -3883,7 +3884,7 @@ private struct NASBackgroundTaskRow: View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: icon)
                 .font(.title3)
-                .foregroundStyle(.tint)
+                .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                 .frame(width: 32, height: 32)
                 .background(Color.accentColor.opacity(0.1), in: Circle())
                 .accessibilityHidden(true)
@@ -4976,8 +4977,9 @@ private struct SettingsView: View {
                         Text(L10n.string("ui.9aaec86f3a5dfb9a")).tag(32)
                         Text(L10n.string("ui.d621b33c69f45f77")).tag(64)
                     }
-                    .pickerStyle(.menu)
-                    .frame(width: 155)
+                    .labelsHidden()
+                    .fixedSize()
+                    .macFilterControl(height: 30)
                 }
 
             }

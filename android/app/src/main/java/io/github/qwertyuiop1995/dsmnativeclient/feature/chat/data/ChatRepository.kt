@@ -158,7 +158,7 @@ class ChatRepository(
                 put("message", cap.encodeParameter(message))
                 if (threadId != null) {
                     put("type", cap.encodeParameter("normal"))
-                    put("is_thread", "true")
+                    put("is_thread", "false")
                     put("thread_id", cap.encodeParameter(threadId))
                 }
             }
@@ -261,10 +261,7 @@ class ChatRepository(
                 method = if (pin) "pin" else "unpin",
                 preferredVersion = 5,
                 oneShot = true,
-                parameters = mapOf(
-                    "channel_id" to cap.encodeParameter(channelId),
-                    "post_id" to cap.encodeParameter(postId),
-                ),
+                parameters = mapOf("post_id" to cap.encodeParameter(postId)),
             )
             MutationResult.ConfirmedSuccess(Unit)
         } catch (error: DsmFailure) {
@@ -273,6 +270,12 @@ class ChatRepository(
     }
 
     suspend fun forwardMessage(postId: String, targetChannelIds: List<String>): MutationResult<Unit> {
+        val numericChannelIds = targetChannelIds.mapNotNull { it.trim().toIntOrNull() }
+        if (targetChannelIds.isEmpty() || numericChannelIds.size != targetChannelIds.size) {
+            return MutationResult.ConfirmedFailure(
+                DsmFailure(null, "Invalid target channels", "Select valid channels and try again.", kind = DsmErrorKind.INVALID_RESPONSE),
+            )
+        }
         var submitted = false
         return try {
             val cap = requireCap("SYNO.Chat.Post", 5)
@@ -281,7 +284,7 @@ class ChatRepository(
                 workspace.resolvedProfile, workspace.session, cap, "forward", preferredVersion = 5, oneShot = true,
                 parameters = mapOf(
                     "post_id" to cap.encodeParameter(postId),
-                    "channel_ids" to json.encodeToString(targetChannelIds),
+                    "channel_ids" to json.encodeToString(numericChannelIds),
                 ),
             )
             MutationResult.ConfirmedSuccess(Unit)
@@ -628,14 +631,16 @@ class ChatRepository(
                 return null
             }
 
+            val createAt = long("create_at") ?: 0L
+            val editAt = long("edit_at") ?: long("update_at")?.takeIf { it > createAt }
             return ChatPost(
                 postId = id,
                 channelId = string("channel_id") ?: fallbackChannelId,
                 creatorId = int("creator_id") ?: 0,
                 message = resolvedMessage,
                 type = postType,
-                createAt = long("create_at") ?: 0L,
-                editAt = long("edit_at"),
+                createAt = createAt,
+                editAt = editAt,
                 isSticky = this["is_sticky"]?.jsonPrimitive?.booleanOrNull == true,
                 commentCount = int("comment_count") ?: 0,
                 threadId = string("thread_id")?.takeIf { it != "0" && it.isNotBlank() },

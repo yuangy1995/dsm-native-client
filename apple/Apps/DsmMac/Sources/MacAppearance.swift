@@ -151,6 +151,50 @@ struct MacAppearancePalette {
             ? Color(red: 0.36, green: 0.64, blue: 0.98)
             : Color(red: 0.36, green: 0.60, blue: 0.94)
     }
+
+    /// 面向文字、链接与图标的柔和强调蓝色：深色背景下保持高对比度且不刺眼，浅色背景下稳重清晰。
+    var accentText: Color {
+        if scheme == .dark {
+            return increasedContrast
+                ? Color(red: 0.58, green: 0.84, blue: 1.00)
+                : Color(red: 0.45, green: 0.76, blue: 1.00)
+        }
+        return increasedContrast
+            ? Color(red: 0.03, green: 0.29, blue: 0.68)
+            : Color(red: 0.05, green: 0.39, blue: 0.82)
+    }
+
+    /// 面向实心按钮、气泡与徽章底色的强调蓝色：确保上方白色文字始终清晰易读（WCAG AA ≥ 4.5:1）。
+    var accentFill: Color {
+        if scheme == .dark {
+            return Color(red: 0.13, green: 0.44, blue: 0.85)
+        }
+        return Color(red: 0.09, green: 0.44, blue: 0.86)
+    }
+
+    static let adaptiveAccentText = Color(nsColor: NSColor(name: nil) { appearance in
+        let best = appearance.bestMatch(from: [
+            .darkAqua, .aqua,
+            .accessibilityHighContrastDarkAqua, .accessibilityHighContrastAqua
+        ])
+        switch best {
+        case .accessibilityHighContrastDarkAqua:
+            return NSColor(srgbRed: 0.58, green: 0.84, blue: 1.00, alpha: 1)
+        case .darkAqua:
+            return NSColor(srgbRed: 0.45, green: 0.76, blue: 1.00, alpha: 1)
+        case .accessibilityHighContrastAqua:
+            return NSColor(srgbRed: 0.03, green: 0.29, blue: 0.68, alpha: 1)
+        default:
+            return NSColor(srgbRed: 0.05, green: 0.39, blue: 0.82, alpha: 1)
+        }
+    })
+
+    static let adaptiveAccentFill = Color(nsColor: NSColor(name: nil) { appearance in
+        let best = appearance.bestMatch(from: [.darkAqua, .aqua])
+        return best == .darkAqua
+            ? NSColor(srgbRed: 0.13, green: 0.44, blue: 0.85, alpha: 1)
+            : NSColor(srgbRed: 0.09, green: 0.44, blue: 0.86, alpha: 1)
+    })
 }
 
 struct MacCardFill: ShapeStyle {
@@ -175,8 +219,6 @@ private struct MacAppearanceRoot: ViewModifier {
         content
             .environment(appearance)
             .preferredColorScheme(appearance.mode.colorScheme)
-            .tint(.blue)
-            .accentColor(.blue)
             .scrollContentBackground(.hidden)
             .toolbarBackground(.hidden, for: .windowToolbar)
             .onChange(of: appearance.mode, initial: true) { _, mode in
@@ -285,12 +327,12 @@ struct MacToolbarButtonStyle: ButtonStyle {
         let palette = MacAppearancePalette(scheme: scheme, increasedContrast: contrast == .increased)
         configuration.label
             .font(.system(size: 16, weight: prominent ? .medium : .regular))
-            .foregroundStyle(prominent ? Color.white : configuration.role == .destructive ? Color.red : selected ? Color.accentColor : Color.primary)
+            .foregroundStyle(prominent ? Color.white : configuration.role == .destructive ? Color.red : selected ? palette.accentText : Color.primary)
             .padding(.horizontal, prominent ? 15 : 10)
             .frame(minWidth: 34, minHeight: 36)
             .background {
                 RoundedRectangle(cornerRadius: 10)
-                    .fill(prominent ? (configuration.role == .destructive ? Color.red : Color.accentColor) : selected ? palette.selection : Color.primary.opacity(configuration.isPressed ? 0.10 : 0.025))
+                    .fill(prominent ? (configuration.role == .destructive ? Color.red : palette.accentFill) : selected ? palette.selection : Color.primary.opacity(configuration.isPressed ? 0.10 : 0.025))
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 10)
@@ -317,13 +359,36 @@ struct MacPathButtonStyle: ButtonStyle {
 }
 
 extension View {
-    /// 保留原生菜单与键盘操作，仅移除系统按钮实色底板。
+    /// 保留原生菜单与键盘操作，仅移除系统按钮实色底板，并确保深浅色文字清晰可读。
     func macThemedMenu() -> some View {
         self
+            .buttonStyle(.automatic)
             .menuStyle(.borderlessButton)
+            .foregroundStyle(.primary)
+            .tint(.primary)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background(MacCardFill(), in: RoundedRectangle(cornerRadius: MacAppearanceMetrics.controlRadius))
+            .overlay(
+                RoundedRectangle(cornerRadius: MacAppearanceMetrics.controlRadius)
+                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.75)
+            )
+    }
+
+    /// 筛选栏中的下拉选择与菜单：与内联搜索框保持统一高度、清晰主前景色和轻量描边。
+    func macFilterControl(height: CGFloat = 34) -> some View {
+        self
+            .buttonStyle(.automatic)
+            .menuStyle(.borderlessButton)
+            .foregroundStyle(.primary)
+            .tint(.primary)
+            .padding(.horizontal, 12)
+            .frame(minHeight: height)
+            .background(MacCardFill(), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+            )
     }
 
     /// 弹窗是独立表面，不能沿用工作区只叠一层透明色的背景假设。
@@ -527,32 +592,39 @@ struct MacScrollBackground: NSViewRepresentable {
     }
 }
 
-private struct MacInlineSearchField: View {
+struct MacInlineSearchField: View {
     @Binding var text: String
     let prompt: String
+    var height: CGFloat = 36
+    var bindsCommandF = true
     @FocusState private var isFocused: Bool
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.secondary)
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
                 .focused($isFocused)
             if !text.isEmpty {
                 Button { text = "" } label: {
                     Label(L10n.string("workspace.search.clear"), systemImage: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 12)
-        .frame(height: 36)
-        .background(MacAppearancePalette(scheme: scheme, increasedContrast: false).searchField, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.secondary.opacity(0.15), lineWidth: 1))
+        .padding(.horizontal, 11)
+        .frame(height: height)
+        .background(MacAppearancePalette(scheme: scheme, increasedContrast: false).searchField, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
         .background {
-            Button("") { isFocused = true }.keyboardShortcut("f", modifiers: .command)
-                .hidden().accessibilityHidden(true)
+            if bindsCommandF {
+                Button("") { isFocused = true }.keyboardShortcut("f", modifiers: .command)
+                    .hidden().accessibilityHidden(true)
+            }
         }
     }
 }

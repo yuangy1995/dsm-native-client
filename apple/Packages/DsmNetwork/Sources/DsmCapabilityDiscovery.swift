@@ -81,6 +81,7 @@ public enum DsmAPIName {
     public static let downloadStationBTSearch = "SYNO.DownloadStation.BTSearch"
     // Download Station 2 套件内部接口，只在公开接口不可用时降级使用。
     public static let downloadStation2Task = "SYNO.DownloadStation2.Task"
+    public static let downloadStation2TaskComplete = "SYNO.DownloadStation2.Task.Complete"
     public static let downloadStation2Statistic = "SYNO.DownloadStation2.Task.Statistic"
     public static let downloadStation2Location = "SYNO.DownloadStation2.Settings.Location"
     public static let downloadStation2RSSFeed = "SYNO.DownloadStation2.RSS.Feed"
@@ -295,6 +296,7 @@ public struct DsmCapabilityDiscovery: Sendable {
         DsmAPIName.downloadStationRSSFeed,
         DsmAPIName.downloadStationBTSearch,
         DsmAPIName.downloadStation2Task,
+        DsmAPIName.downloadStation2TaskComplete,
         DsmAPIName.downloadStation2Statistic,
         DsmAPIName.downloadStation2Location,
         DsmAPIName.downloadStation2RSSFeed,
@@ -525,6 +527,7 @@ public struct DsmCapabilityDiscovery: Sendable {
         DsmAPIName.downloadStationRSSFeed: 1...1,
         DsmAPIName.downloadStationBTSearch: 1...1,
         DsmAPIName.downloadStation2Task: 1...2,
+        DsmAPIName.downloadStation2TaskComplete: 1...1,
         DsmAPIName.downloadStation2Statistic: 1...1,
         DsmAPIName.downloadStation2Location: 1...1,
         DsmAPIName.downloadStation2RSSFeed: 1...1,

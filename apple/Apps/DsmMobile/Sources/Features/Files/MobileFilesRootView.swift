@@ -19,6 +19,7 @@ struct MobileFilesRootView: View {
     // 气泡菜单与弹窗状态
     @State private var isSectionMenuPresented = false
     @State private var isViewMenuPresented = false
+    @State private var isMoreMenuPresented = false
     @State private var isAddMenuPresented = false
     @State private var actionDialogItem: FileItem?
     @State private var detailDialogItem: FileItem?
@@ -108,7 +109,8 @@ struct MobileFilesRootView: View {
         }
         .fullScreenCover(item: $mediaViewerInitialItem) { initial in
             let siblings = model.displayedItems.filter {
-                !$0.isDirectory && (PreviewKind.classify($0) == .image || PreviewKind.classify($0) == .video)
+                let kind = PreviewKind.classify($0)
+                return !$0.isDirectory && (kind == .image || kind == .video || kind == .audio)
             }
             MobileFileMediaViewer(
                 context: context,
@@ -164,7 +166,6 @@ struct MobileFilesRootView: View {
                 },
                 onExtract: { secondaryRoute = .archiveBrowser(item) },
                 onPermissions: { secondaryRoute = .permissions(item) },
-                onOfficeCopy: { secondaryRoute = .officeCopy(item) },
                 onRestore: { Task { await model.restoreFromRecycle(item: item) } },
                 onDelete: { deletingItems = [item] }
             )
@@ -494,10 +495,40 @@ struct MobileFilesRootView: View {
                 .lsPopover(isPresented: $isViewMenuPresented, arrowEdge: .top) {
                     viewAndSortPopoverMenu
                 }
+
+                toolbarIconButton(
+                    systemImage: "ellipsis",
+                    label: L10n.string("ios.common.more")
+                ) {
+                    isMoreMenuPresented = true
+                }
+                .lsPopover(isPresented: $isMoreMenuPresented, arrowEdge: .top) {
+                    moreOptionsPopoverMenu
+                }
             }
         }
         .padding(.horizontal, LSMetrics.pagePadding)
         .padding(.vertical, 8)
+    }
+
+    private var moreOptionsPopoverMenu: some View {
+        VStack(spacing: 0) {
+            LSMenuRow(
+                title: L10n.string("ios.files.bg-tasks.title"),
+                systemImage: "server.rack"
+            ) {
+                isMoreMenuPresented = false
+                secondaryRoute = .backgroundTasks
+            }
+            LSMenuDivider()
+            LSMenuRow(
+                title: L10n.string("files.settings.title"),
+                systemImage: "gearshape"
+            ) {
+                isMoreMenuPresented = false
+                secondaryRoute = .fileStationSettings
+            }
+        }
     }
 
     private var sectionPopoverMenu: some View {
@@ -1489,7 +1520,7 @@ struct MobileFilesRootView: View {
                 batchButton(
                     title: L10n.string("ios.files.action.download"),
                     systemImage: "arrow.down.circle",
-                    enabled: selected.contains { !$0.isDirectory }
+                    enabled: hasSelection && selected.contains { !($0.isDirectory && $0.isRecyclePath) }
                 ) {
                     model.enqueueDownloads(for: selected)
                 }
@@ -1566,17 +1597,17 @@ struct MobileFilesRootView: View {
             return
         }
         if MobileFilesHelpers.isOfficeDocument(item) {
-            secondaryRoute = .officeCopy(item)
+            secondaryRoute = .officePreview(item)
             return
         }
         switch PreviewKind.classify(item) {
-        case .image, .video:
+        case .image, .video, .audio:
             mediaViewerInitialItem = item
         case .pdf:
             secondaryRoute = .pdfPreview(item)
         case .text:
             secondaryRoute = .textEditor(item)
-        case .audio, .unsupported:
+        case .unsupported:
             actionDialogItem = item
         }
     }
@@ -1600,11 +1631,12 @@ struct MobileFilesRootView: View {
             }
         case .pdfPreview(let item):
             MobileFilePDFPreviewView(context: context, item: item)
-        case .officeCopy(let item):
-            MobileFileOfficeCopyView(context: context, item: item) {
-                context.invalidateFreshness(model.location.freshnessKey)
-                model.loadCurrentLocation(forceReload: true)
-            }
+        case .officePreview(let item):
+            MobileFileOfficePreviewView(context: context, item: item)
+        case .fileStationSettings:
+            MobileFileStationSettingsView(context: context)
+        case .backgroundTasks:
+            MobileFileBackgroundTasksView(context: context)
         }
     }
 

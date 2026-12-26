@@ -98,7 +98,8 @@ public sealed partial class DownloadStationViewModel : ObservableObject, IDispos
             if (SetProperty(ref _selectedTask, value))
             {
                 RaisePropertyChanged(nameof(HasSelection));
-                RaisePropertyChanged(nameof(CanDeleteSelectedTask));
+                RaiseControlProperties();
+                RaiseDeleteProperties();
             }
         }
     }
@@ -166,6 +167,12 @@ public sealed partial class DownloadStationViewModel : ObservableObject, IDispos
         !IsControllingTask &&
         !IsDeletingTask &&
         _repository is { Availability.Status: DownloadStationAvailabilityStatus.Available };
+    public bool CanFinishSeedingSelectedTask =>
+        SelectedTask is { State: DownloadTaskState.Seeding } selected &&
+        (selected.Task.Downloaded is null or > 0) &&
+        !IsControllingTask &&
+        !IsDeletingTask &&
+        _repository is { Availability.Status: DownloadStationAvailabilityStatus.Available, CanFinishSeeding: true };
     public DownloadTaskControlNoticeKind ControlNoticeKind
     {
         get => _controlNoticeKind;
@@ -421,7 +428,7 @@ public sealed partial class DownloadStationViewModel : ObservableObject, IDispos
             _repository is not { Availability.Status: DownloadStationAvailabilityStatus.Available } repository ||
             CurrentProfile is not { } profile ||
             SelectedTask is not { } selected ||
-            !CanControl(action, selected.State))
+            !CanControl(action, selected.Task))
         {
             return;
         }
@@ -430,9 +437,13 @@ public sealed partial class DownloadStationViewModel : ObservableObject, IDispos
         IsControllingTask = true;
         SetControlNotice(
             DownloadTaskControlNoticeKind.InProgress,
-            action == DownloadTaskControlAction.Pause
-                ? "DownloadStationControlPausingTitle"
-                : "DownloadStationControlResumingTitle",
+            action switch
+            {
+                DownloadTaskControlAction.Pause => "DownloadStationControlPausingTitle",
+                DownloadTaskControlAction.Resume => "DownloadStationControlResumingTitle",
+                DownloadTaskControlAction.FinishSeeding => "DownloadStationControlFinishingSeedingTitle",
+                _ => "DownloadStationControlResumingTitle",
+            },
             "DownloadStationControlInProgressMessage");
         try
         {
@@ -705,12 +716,15 @@ public sealed partial class DownloadStationViewModel : ObservableObject, IDispos
         HasLoadMoreError = false;
     }
 
-    private static bool CanControl(DownloadTaskControlAction action, DownloadTaskState state) =>
+    private bool CanControl(DownloadTaskControlAction action, DownloadTask task) =>
         action switch
         {
-            DownloadTaskControlAction.Pause => state is DownloadTaskState.Waiting or
+            DownloadTaskControlAction.Pause => task.State is DownloadTaskState.Waiting or
                 DownloadTaskState.Downloading or DownloadTaskState.Checking or DownloadTaskState.Seeding,
-            DownloadTaskControlAction.Resume => state == DownloadTaskState.Paused,
+            DownloadTaskControlAction.Resume => task.State == DownloadTaskState.Paused,
+            DownloadTaskControlAction.FinishSeeding => _repository?.CanFinishSeeding == true &&
+                task.State == DownloadTaskState.Seeding &&
+                (task.Downloaded is null or > 0),
             _ => false,
         };
 
@@ -754,9 +768,13 @@ public sealed partial class DownloadStationViewModel : ObservableObject, IDispos
         {
             MutationResultStatus.ConfirmedSuccess => (
                 DownloadTaskControlNoticeKind.Success,
-                action == DownloadTaskControlAction.Pause
-                    ? "DownloadStationControlPausedTitle"
-                    : "DownloadStationControlResumedTitle",
+                action switch
+                {
+                    DownloadTaskControlAction.Pause => "DownloadStationControlPausedTitle",
+                    DownloadTaskControlAction.Resume => "DownloadStationControlResumedTitle",
+                    DownloadTaskControlAction.FinishSeeding => "DownloadStationControlFinishedSeedingTitle",
+                    _ => "DownloadStationControlResumedTitle",
+                },
                 "DownloadStationControlSuccessMessage"),
             MutationResultStatus.CancelledBeforeSubmission => (
                 DownloadTaskControlNoticeKind.Cancelled,
@@ -807,6 +825,7 @@ public sealed partial class DownloadStationViewModel : ObservableObject, IDispos
     {
         RaisePropertyChanged(nameof(CanPauseSelectedTask));
         RaisePropertyChanged(nameof(CanResumeSelectedTask));
+        RaisePropertyChanged(nameof(CanFinishSeedingSelectedTask));
         RaisePropertyChanged(nameof(HasControlNotice));
         RaisePropertyChanged(nameof(IsControlNoticeSuccess));
         RaisePropertyChanged(nameof(IsControlNoticeWarning));

@@ -15,6 +15,16 @@ struct ChatWorkspaceView: View {
     @State private var selectedConversationIDs: Set<String> = []
     @State private var pendingConversationDeletion: Set<String> = []
     @State private var presentsConversationDeletionConfirmation = false
+    @State private var conversationFilterText = ""
+
+    private var filteredConversations: [ChatConversation] {
+        let query = conversationFilterText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return model.conversations }
+        return model.conversations.filter { conversation in
+            conversation.title.localizedCaseInsensitiveContains(query)
+                || model.conversationSummary(conversation).localizedCaseInsensitiveContains(query)
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -109,7 +119,7 @@ struct ChatWorkspaceView: View {
         } message: {
             Text(L10n.string("ui.89d21bc75f46d321"))
         }
-        .onChange(of: model.selectedConversationID) { _, selectedID in
+        .onChange(of: model.selectedConversationID, initial: true) { _, selectedID in
             guard selectedConversationIDs.count <= 1 else { return }
             selectedConversationIDs = selectedID.map { [$0] } ?? []
         }
@@ -151,6 +161,34 @@ struct ChatWorkspaceView: View {
 
             Divider()
 
+            if model.canUseMessaging && !model.conversations.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    TextField(L10n.string("chat.conversations.filter"), text: $conversationFilterText)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12.5))
+                    if !conversationFilterText.isEmpty {
+                        Button {
+                            conversationFilterText = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(L10n.string("ui.7ee8b2d0ae7ade97"))
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .padding(.horizontal, 10)
+                .padding(.top, 8)
+                .padding(.bottom, 4)
+            }
+
             if !model.canUseMessaging {
                 ChatServiceStateView(
                     status: model.availability.status,
@@ -172,16 +210,18 @@ struct ChatWorkspaceView: View {
                 .fillsAvailableContentArea()
             } else {
                 List(selection: conversationSelection) {
-                    ForEach(model.conversations) { conversation in
+                    ForEach(filteredConversations) { conversation in
                         ConversationRow(
                             conversation: conversation,
                             summary: model.conversationSummary(conversation),
                             users: model.users,
                             currentUserID: model.currentUserID,
-                            isPinned: model.isConversationPinned(conversation.id)
+                            isPinned: model.isConversationPinned(conversation.id),
+                            isSelected: selectedConversationIDs.contains(conversation.id)
+                                || (selectedConversationIDs.isEmpty && model.selectedConversationID == conversation.id)
                         )
                             .tag(conversation.id)
-                            .padding(.vertical, 6)
+                            .listRowInsets(EdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8))
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
                             .contextMenu {
@@ -281,6 +321,8 @@ private struct ConversationRow: View {
     let users: [ChatUser]
     let currentUserID: String?
     let isPinned: Bool
+    let isSelected: Bool
+    @State private var isHovered = false
 
     private var directUser: ChatUser? {
         guard conversation.kind == .direct else { return nil }
@@ -289,61 +331,80 @@ private struct ConversationRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 11) {
             if let directUser {
-                ChatAvatar(name: directUser.displayName, imageData: directUser.avatarData)
-                    .frame(width: 32, height: 32)
+                ChatAvatar(name: directUser.displayName, imageData: directUser.avatarData, size: 38)
+            } else if conversation.kind == .group {
+                ZStack {
+                    Circle().fill(Color.accentColor.opacity(0.14))
+                    Image(systemName: "person.2.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
+                }
+                .frame(width: 38, height: 38)
+                .accessibilityHidden(true)
             } else {
-                Image(systemName: conversation.kind == .group ? "person.2.fill" : "person.crop.circle.fill")
-                    .font(.title2)
-                    .foregroundStyle(.tint)
-                    .frame(width: 32, height: 32)
-                    .accessibilityHidden(true)
+                ChatAvatar(name: conversation.title, imageData: nil, size: 38)
             }
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {
                     Text(conversation.title)
-                        .font(.headline)
+                        .font(.system(size: 13.5, weight: .semibold))
                         .lineLimit(1)
                     if conversation.isEncrypted {
                         Image(systemName: "lock.fill")
-                            .font(.caption)
+                            .font(.system(size: 10))
                             .foregroundStyle(.secondary)
                             .accessibilityLabel(L10n.string("ui.85a68e03fe6e6789"))
                     }
                     if isPinned {
                         Image(systemName: "pin.fill")
-                            .font(.caption2)
+                            .font(.system(size: 10))
                             .foregroundStyle(.secondary)
                             .accessibilityLabel(L10n.string("ui.fb47db5e65ff7fa0"))
                     }
                     Spacer(minLength: 4)
                     if let lastActivityAt = conversation.lastActivityAt {
-                        Text(lastActivityAt, style: .relative)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                        Text(ChatTimeFormat.conversationListString(from: lastActivityAt))
+                            .font(.system(size: 11))
+                            .monospacedDigit()
+                            .foregroundStyle(.tertiary)
                     }
                 }
                 HStack(spacing: 6) {
                     Text(summary)
-                        .font(.subheadline)
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     Spacer(minLength: 4)
                     if conversation.unreadCount > 0 {
-                        Text("\(conversation.unreadCount)")
-                            .font(.caption2.weight(.semibold))
+                        Text(conversation.unreadCount > 99 ? "99+" : "\(conversation.unreadCount)")
+                            .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(.tint, in: Capsule())
+                            .padding(.vertical, 1.5)
+                            .frame(minWidth: 18)
+                            .background(MacAppearancePalette.adaptiveAccentFill, in: Capsule())
                             .accessibilityLabel(L10n.string("ui.d03793ec01fb7aee", String(describing: conversation.unreadCount)))
                     }
                 }
             }
         }
-        .padding(.vertical, 5)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background {
+            // 选中态由外层 List 的 macThemedScrollContent 统一绘制，避免双层套娃高亮框。
+            if !isSelected && isHovered {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color.primary.opacity(0.05))
+            } else if !isSelected && isPinned {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color.primary.opacity(0.025))
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .onHover { isHovered = $0 }
         .accessibilityElement(children: .combine)
     }
 }
@@ -430,7 +491,16 @@ private struct ChatConversationView: View {
     @State private var presentsImagePreview = false
     @State private var previewedImage: NSImage?
     @State private var imagePreviewTask: Task<Void, Never>?
-    @FocusState private var isComposerFocused: Bool
+    @State private var composerFocusRequest = 0
+    @State private var isDropTargeted = false
+
+    private var isSelectionMode: Bool { !selectedMessageIDs.isEmpty }
+
+    private var directUser: ChatUser? {
+        guard conversation.kind == .direct else { return nil }
+        let otherID = conversation.memberIDs.first { $0 != model.currentUserID }
+        return model.users.first { $0.id == otherID }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -460,8 +530,9 @@ private struct ChatConversationView: View {
             } else {
                 ScrollViewReader { proxy in
                     GeometryReader { viewport in
+                    ZStack(alignment: .bottomTrailing) {
                     ScrollView {
-                        LazyVStack(spacing: 8) {
+                        LazyVStack(spacing: 0) {
                             if model.hasMoreMessagesBefore {
                                 Button {
                                     Task {
@@ -478,20 +549,27 @@ private struct ChatConversationView: View {
                                     }
                                 }
                                 .buttonStyle(.borderless)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                                 .disabled(model.isLoadingEarlierMessages)
-                                .padding(.vertical, 6)
+                                .padding(.vertical, 8)
                             }
 
                             ForEach(Array(model.messages.enumerated()), id: \.element.id) { index, message in
-                                if shouldShowDateSeparator(at: index) {
-                                    ChatDateSeparator(date: message.sentAt)
-                                        .padding(.vertical, index == 0 ? 2 : 10)
+                                let showsTimeDivider = shouldShowTimeDivider(at: index)
+                                let grouped = isGroupedWithPrevious(at: index, showsTimeDivider: showsTimeDivider)
+                                if showsTimeDivider {
+                                    ChatTimeDivider(date: message.sentAt)
+                                        .padding(.top, index == 0 ? 4 : 16)
+                                        .padding(.bottom, 8)
                                 }
                                 ChatMessageRow(
                                     message: message,
                                     users: model.users,
                                     isCurrentUser: model.isCurrentUser(message),
                                     showsSender: conversation.kind == .group,
+                                    isGroupedWithPrevious: grouped,
+                                    isSelectionMode: isSelectionMode,
                                     isSelected: selectedMessageIDs.contains(message.id),
                                     isAwaitingConfirmation: model.isAwaitingMessageConfirmation(message.id),
                                     failureMessage: model.sendFailureMessage(for: message.id),
@@ -499,6 +577,13 @@ private struct ChatConversationView: View {
                                     downloadProgress: model.attachmentDownloadProgress(for: message.id),
                                     thumbnailData: model.thumbnailData(for: message.id),
                                     canDownloadAttachments: model.canDownloadAttachments,
+                                    canEdit: model.canEdit(message),
+                                    canForward: model.canForward(message),
+                                    canPin: model.canPin(message),
+                                    canRemind: model.canManageReminders,
+                                    hasReminder: model.reminder(for: message.id) != nil,
+                                    canDelete: model.canDelete(message),
+                                    isPerformingAction: model.isPerformingAction,
                                     onCancel: { model.cancelMessageSend(id: message.id) },
                                     onRetry: { Task { await model.retryMessage(id: message.id) } },
                                     onCancelDownload: {
@@ -518,7 +603,16 @@ private struct ChatConversationView: View {
                                     onSaveAttachment: { attachment in
                                         saveAttachment(message: message, attachment: attachment)
                                     },
+                                    onCopyText: copyMessageText,
                                     onReply: model.canReply ? { voicePlayback.stop(); replyingTo = message } : nil,
+                                    onEdit: { editingMessage = message },
+                                    onForward: { presentForwardSheet(from: message.id) },
+                                    onToggleSelect: { toggleMessageSelection(message.id) },
+                                    onTogglePin: {
+                                        Task { _ = await model.setMessagePinned(message, isPinned: !message.isPinned) }
+                                    },
+                                    onRemind: { reminderMessage = message },
+                                    onDelete: { requestMessageDeletion(from: message.id) },
                                     onVote: model.canVote ? { votingMessage = message } : nil,
                                     onPlayMedia: { attachment in
                                         let selection = ChatMediaSelection(message: message, attachment: attachment)
@@ -531,6 +625,7 @@ private struct ChatConversationView: View {
                                     },
                                     voicePlayback: voicePlayback
                                 )
+                                    .padding(.top, grouped ? 3 : (showsTimeDivider ? 0 : 10))
                                     .id(message.id)
                                     .background {
                                         if message.id == model.messages.last(where: { $0.deliveryState == .sent })?.id {
@@ -552,7 +647,9 @@ private struct ChatConversationView: View {
                                     }
                                     .contentShape(Rectangle())
                                     .onTapGesture {
-                                        selectMessage(message)
+                                        if isSelectionMode {
+                                            toggleMessageSelection(message.id)
+                                        }
                                     }
                                     .contextMenu {
                                         if message.deliveryState == .failed {
@@ -576,15 +673,23 @@ private struct ChatConversationView: View {
                                                 Label(L10n.string("ui.554bfa5fa81c82cb"), systemImage: "xmark.circle")
                                             }
                                         } else {
-                                            if model.canEdit(message) {
-                                                Button(L10n.string("chat.edit.action"), systemImage: "pencil") { editingMessage = message }
-                                                    .disabled(model.isPerformingAction)
+                                            if let text = message.text, !text.isEmpty {
+                                                Button {
+                                                    copyMessageText(text)
+                                                } label: {
+                                                    Label(L10n.string("ios.chat.action.copy"), systemImage: "doc.on.doc")
+                                                }
                                             }
                                             if model.canReply {
                                                 Button(L10n.string("chat.thread.reply"), systemImage: "arrowshape.turn.up.left") { replyingTo = message }
                                             }
+                                            if model.canEdit(message) {
+                                                Button(L10n.string("chat.edit.action"), systemImage: "pencil") { editingMessage = message }
+                                                    .disabled(model.isPerformingAction)
+                                            }
                                             if let attachment = message.attachments.first,
                                                model.canDownloadAttachments {
+                                                Divider()
                                                 if attachment.kind == .image {
                                                     Button {
                                                         presentImagePreview(message: message, attachment: attachment)
@@ -597,6 +702,8 @@ private struct ChatConversationView: View {
                                                 } label: {
                                                     Label(L10n.string("ui.f0ab22db233be1f5"), systemImage: "square.and.arrow.down")
                                                 }
+                                            }
+                                            if model.canManageReminders || model.canPin(message) {
                                                 Divider()
                                             }
                                             if model.canManageReminders {
@@ -629,19 +736,19 @@ private struct ChatConversationView: View {
                                             if model.canForward(message) {
                                                 Divider()
                                                 Button {
-                                                    toggleMessageSelection(message.id)
-                                                } label: {
-                                                    Label(
-                                                        selectedMessageIDs.contains(message.id) ? L10n.string("ui.74966e20df2ea9fd") : L10n.string("ui.b8b9e1bf1a8c4d99"),
-                                                        systemImage: selectedMessageIDs.contains(message.id) ? "checkmark.circle.fill" : "circle"
-                                                    )
-                                                }
-                                                Button {
                                                     presentForwardSheet(from: message.id)
                                                 } label: {
                                                     Label(L10n.string("ui.31e2b7f36595d8a5"), systemImage: "arrowshape.turn.up.right")
                                                 }
                                                 .disabled(model.isPerformingAction)
+                                                Button {
+                                                    toggleMessageSelection(message.id)
+                                                } label: {
+                                                    Label(
+                                                        selectedMessageIDs.contains(message.id) ? L10n.string("ui.74966e20df2ea9fd") : L10n.string("chat.action.select"),
+                                                        systemImage: selectedMessageIDs.contains(message.id) ? "checkmark.circle.fill" : "checklist"
+                                                    )
+                                                }
                                             }
                                             if model.canDelete(message) {
                                                 Divider()
@@ -656,8 +763,8 @@ private struct ChatConversationView: View {
                                     }
                             }
                         }
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 16)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 14)
                         .frame(maxWidth: .infinity)
                     }
                     .defaultScrollAnchor(.bottom)
@@ -680,8 +787,43 @@ private struct ChatConversationView: View {
                     }
                     .onChange(of: scrollToLatestRequest) { _, _ in
                         guard let lastID = model.messages.last?.id else { return }
-                        proxy.scrollTo(lastID, anchor: .bottom)
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo(lastID, anchor: .bottom)
+                        }
                         model.clearNewMessageIndicator()
+                    }
+
+                    if model.newMessageCount > 0 || !model.isConversationAtBottom {
+                        Button {
+                            scrollToLatestRequest += 1
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 11, weight: .bold))
+                                Text(model.newMessageCount > 0
+                                    ? L10n.string("ui.b20347ae4157386f", String(describing: model.newMessageCount))
+                                    : L10n.string("chat.scroll.to-bottom"))
+                                    .font(.system(size: 12, weight: .medium))
+                            }
+                            .foregroundStyle(model.newMessageCount > 0 ? Color.white : Color.primary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background {
+                                if model.newMessageCount > 0 {
+                                    Capsule().fill(MacAppearancePalette.adaptiveAccentFill)
+                                } else {
+                                    Capsule()
+                                        .fill(.regularMaterial)
+                                        .overlay(Capsule().stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
+                                }
+                            }
+                            .shadow(color: .black.opacity(0.14), radius: 6, y: 2)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.trailing, 18)
+                        .padding(.bottom, 14)
+                        .help(L10n.string("ui.e15f7624e326b635"))
+                    }
                     }
                     }
                 }
@@ -695,6 +837,29 @@ private struct ChatConversationView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MacGlassSurface(role: .content))
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+            handleDroppedFiles(providers)
+        }
+        .overlay {
+            if isDropTargeted && model.canSendAttachments && !conversation.isEncrypted {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.10))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
+                        )
+                    Label(L10n.string("chat.composer.drop-hint"), systemImage: "paperclip")
+                        .font(.headline)
+                        .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 10)
+                        .background(.regularMaterial, in: Capsule())
+                }
+                .padding(12)
+                .allowsHitTesting(false)
+            }
+        }
         .fileImporter(
             isPresented: $presentsFileImporter,
             allowedContentTypes: [.item],
@@ -831,100 +996,89 @@ private struct ChatConversationView: View {
     }
 
     private var conversationHeader: some View {
-        HStack(spacing: 10) {
-            Image(systemName: conversation.kind == .group ? "person.2.fill" : "person.crop.circle.fill")
-                .foregroundStyle(.tint)
+        HStack(spacing: 11) {
+            if let directUser {
+                ChatAvatar(name: directUser.displayName, imageData: directUser.avatarData, size: 34)
+            } else if conversation.kind == .group {
+                ZStack {
+                    Circle().fill(Color.accentColor.opacity(0.14))
+                    Image(systemName: "person.2.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
+                }
+                .frame(width: 34, height: 34)
                 .accessibilityHidden(true)
+            } else {
+                ChatAvatar(name: conversation.title, imageData: nil, size: 34)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(conversation.title)
-                    .font(.headline)
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .lineLimit(1)
                 Text(model.memberSummary(for: conversation))
-                    .font(.caption)
+                    .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer()
-            if model.newMessageCount > 0 {
-                Button {
-                    scrollToLatestRequest += 1
-                } label: {
-                    Label(L10n.string("ui.b20347ae4157386f", String(describing: model.newMessageCount)), systemImage: "arrow.down.circle.fill")
+            HStack(spacing: 4) {
+                if conversation.kind == .group, model.canViewGroupMembers {
+                    ChatFlatIconButton(
+                        systemImage: "person.2",
+                        label: L10n.string("ui.6003a1eadb5754b1")
+                    ) {
+                        presentsGroupMembers = true
+                    }
                 }
-                .buttonStyle(.borderless)
-                    .help(L10n.string("ui.e15f7624e326b635"))
-            }
-            if conversation.kind == .group, model.canViewGroupMembers {
-                Button {
-                    presentsGroupMembers = true
-                } label: {
-                    Label(L10n.string("ui.9d8692671d208b74"), systemImage: "person.2")
-                        .labelStyle(.iconOnly)
-                        .frame(width: 28, height: 28)
+                if model.canManagePinnedMessages {
+                    ChatFlatIconButton(
+                        systemImage: "pin",
+                        label: L10n.string("chat.pinned.open")
+                    ) {
+                        presentsPinnedMessages = true
+                    }
                 }
-                .buttonStyle(.borderless)
-                .help(L10n.string("ui.6003a1eadb5754b1"))
-                .accessibilityLabel(L10n.string("ui.6003a1eadb5754b1"))
-            }
-            if model.canManagePinnedMessages {
-                Button {
-                    presentsPinnedMessages = true
-                } label: {
-                    Label(L10n.string("chat.pinned.title"), systemImage: "pin")
-                        .labelStyle(.iconOnly)
-                        .frame(width: 28, height: 28)
+                if model.canManageReminders {
+                    ChatFlatIconButton(
+                        systemImage: model.reminders.isEmpty ? "bell" : "bell.badge",
+                        label: L10n.string("ui.3f7aab4e272aa227")
+                    ) {
+                        presentsReminderList = true
+                    }
                 }
-                .buttonStyle(.borderless)
-                .help(L10n.string("chat.pinned.open"))
-                .accessibilityLabel(L10n.string("chat.pinned.open"))
-            }
-            if model.canManageReminders {
-                Button {
-                    presentsReminderList = true
-                } label: {
-                    Label(L10n.string("ui.8f29b3132ccf2182"), systemImage: model.reminders.isEmpty ? "bell" : "bell.badge")
-                        .labelStyle(.iconOnly)
-                        .frame(width: 28, height: 28)
+                if model.canScheduleMessages {
+                    ChatFlatIconButton(
+                        systemImage: model.scheduledMessages.isEmpty ? "clock" : "clock.badge",
+                        label: L10n.string("ui.9a57b15141045f99")
+                    ) {
+                        presentsScheduledMessageList = true
+                    }
                 }
-                .buttonStyle(.borderless)
-                .help(L10n.string("ui.3f7aab4e272aa227"))
-                .accessibilityLabel(L10n.string("ui.3f7aab4e272aa227"))
-            }
-            if model.canScheduleMessages {
-                Button {
-                    presentsScheduledMessageList = true
-                } label: {
-                    Label(
-                        L10n.string("ui.582feae291691f33"),
-                        systemImage: model.scheduledMessages.isEmpty ? "clock" : "clock.badge"
-                    )
-                    .labelStyle(.iconOnly)
-                    .frame(width: 28, height: 28)
-                }
-                .buttonStyle(.borderless)
-                .help(L10n.string("ui.9a57b15141045f99"))
-                .accessibilityLabel(L10n.string("ui.9a57b15141045f99"))
             }
             if conversation.isEncrypted {
                 Label(L10n.string("ui.b66975fbd35fa85d"), systemImage: "lock.fill")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.primary.opacity(0.06), in: Capsule())
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 18)
         .padding(.vertical, 10)
         .background(MacGlassSurface(role: .toolbar))
     }
 
     private var emptyConversationState: some View {
         ZStack {
-            Color(nsColor: .textBackgroundColor)
+            MacGlassSurface(role: .content)
 
             VStack(spacing: 14) {
                 Image(systemName: conversation.kind == .group
                     ? "person.2.fill"
                     : "bubble.left.and.bubble.right.fill")
                     .font(.system(size: 30, weight: .medium))
-                    .foregroundStyle(.tint)
+                    .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                     .frame(width: 64, height: 64)
                     .background(Color.accentColor.opacity(0.10), in: Circle())
                     .accessibilityHidden(true)
@@ -942,7 +1096,7 @@ private struct ChatConversationView: View {
 
                 if model.canSendText {
                     Button {
-                        isComposerFocused = true
+                        composerFocusRequest += 1
                     } label: {
                         Label(L10n.string("ui.bf35b31e17d057e6"), systemImage: "square.and.pencil")
                     }
@@ -971,106 +1125,128 @@ private struct ChatConversationView: View {
     }
 
     private var composer: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if !attachmentURLs.isEmpty {
-                HStack {
-                    Label(attachmentURLs.first?.lastPathComponent ?? L10n.string("ui.31eb2ab65ee4aeb6"), systemImage: "paperclip")
-                        .font(.caption)
-                    Spacer()
-                    Button(L10n.string("ui.7ee8b2d0ae7ade97")) {
-                        model.updateAttachments([], for: conversation.id)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                ChatFlatIconButton(
+                    systemImage: "face.smiling",
+                    label: L10n.string("ui.9692543077ef0182"),
+                    accessibilityLabel: L10n.string("ui.d405f59076940eb3"),
+                    isDisabled: !model.canSendText || model.isPerformingAction
+                ) {
+                    composerFocusRequest += 1
+                    DispatchQueue.main.async {
+                        NSApp.orderFrontCharacterPalette(nil)
                     }
-                    .buttonStyle(.borderless)
                 }
-            }
 
-            TextField(L10n.string("ui.a410452649b38b31"), text: draftText, axis: .vertical)
-                .textFieldStyle(.roundedBorder)
-                .lineLimit(1...5)
-                .focused($isComposerFocused)
-                .disabled(!model.canSendText || model.isPerformingAction)
-                .onSubmit(send)
-
-            HStack(alignment: .bottom, spacing: 8) {
-                Button {
+                ChatFlatIconButton(
+                    systemImage: "paperclip",
+                    label: model.canSendAttachments ? L10n.string("ui.92ef78e381a90762") : L10n.string("ui.e19b010fb03f1d59"),
+                    accessibilityLabel: L10n.string("ui.c8a47d0018480abe"),
+                    isDisabled: conversation.isEncrypted || !model.canUseMessaging || model.isPerformingAction
+                ) {
                     if model.canSendAttachments {
                         attachmentSelectionConversationID = conversation.id
                         presentsFileImporter = true
                     } else {
                         model.showAttachmentUnavailable()
                     }
-                } label: {
-                    Label(L10n.string("ui.c8a47d0018480abe"), systemImage: "paperclip")
-                        .labelStyle(.iconOnly)
-                        .frame(width: 28, height: 28)
                 }
-                .disabled(conversation.isEncrypted || !model.canUseMessaging || model.isPerformingAction)
-                .help(model.canSendAttachments ? L10n.string("ui.92ef78e381a90762") : L10n.string("ui.e19b010fb03f1d59"))
-                .accessibilityLabel(L10n.string("ui.c8a47d0018480abe"))
 
-                Button {
-                    isComposerFocused = true
-                    DispatchQueue.main.async {
-                        NSApp.orderFrontCharacterPalette(nil)
-                    }
-                } label: {
-                    Label(L10n.string("ui.d405f59076940eb3"), systemImage: "face.smiling")
-                        .labelStyle(.iconOnly)
-                        .frame(width: 28, height: 28)
+                ChatFlatIconButton(
+                    systemImage: "mic",
+                    label: L10n.string("chat.voice.title"),
+                    isDisabled: !model.canRecordVoice || model.isPerformingAction
+                ) {
+                    voicePlayback.stop()
+                    presentsVoiceRecorder = true
                 }
-                .disabled(!model.canSendText || model.isPerformingAction)
-                .help(L10n.string("ui.9692543077ef0182"))
-                .accessibilityLabel(L10n.string("ui.d405f59076940eb3"))
 
-                Button { voicePlayback.stop(); presentsVoiceRecorder = true } label: {
-                    Label(L10n.string("chat.voice.title"), systemImage: "mic")
-                        .labelStyle(.iconOnly).frame(width: 28, height: 28)
-                }.disabled(!model.canRecordVoice || model.isPerformingAction)
-                    .help(L10n.string("chat.voice.title"))
-                    .accessibilityLabel(L10n.string("chat.voice.title"))
-
-                Button {
+                ChatFlatIconButton(
+                    systemImage: "chart.bar.xaxis",
+                    label: model.canCreatePoll ? L10n.string("ui.54f9e511a851c7da") : L10n.string("ui.073b8283ad1a2e59"),
+                    accessibilityLabel: L10n.string("ui.54f9e511a851c7da"),
+                    isDisabled: !model.canCreatePoll || model.isPerformingAction
+                ) {
                     presentsPollComposer = true
-                } label: {
-                    Label(L10n.string("ui.54f9e511a851c7da"), systemImage: "chart.bar.xaxis")
-                        .labelStyle(.iconOnly)
-                        .frame(width: 28, height: 28)
                 }
-                .disabled(!model.canCreatePoll || model.isPerformingAction)
-                .help(model.canCreatePoll ? L10n.string("ui.54f9e511a851c7da") : L10n.string("ui.073b8283ad1a2e59"))
-                .accessibilityLabel(L10n.string("ui.54f9e511a851c7da"))
 
-                Button {
+                ChatFlatIconButton(
+                    systemImage: "calendar.badge.clock",
+                    label: model.canScheduleMessages ? L10n.string("ui.d8c36838861566a9") : L10n.string("ui.91b646fc9336888c"),
+                    accessibilityLabel: L10n.string("ui.d8c36838861566a9"),
+                    isDisabled: !model.canScheduleMessages || model.isPerformingAction
+                ) {
                     presentsScheduledMessageComposer = true
-                } label: {
-                    Label(L10n.string("ui.33e4b16591ac7cba"), systemImage: "calendar.badge.clock")
-                        .labelStyle(.iconOnly)
-                        .frame(width: 28, height: 28)
                 }
-                .disabled(!model.canScheduleMessages || model.isPerformingAction)
-                .help(model.canScheduleMessages ? L10n.string("ui.d8c36838861566a9") : L10n.string("ui.91b646fc9336888c"))
-                .accessibilityLabel(L10n.string("ui.d8c36838861566a9"))
 
                 Spacer(minLength: 8)
 
+                Text(L10n.string("chat.composer.hint"))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+
+            if let attachmentURL = attachmentURLs.first {
+                ChatAttachmentPreviewChip(url: attachmentURL) {
+                    model.updateAttachments([], for: conversation.id)
+                }
+            }
+
+            ChatComposerTextView(
+                text: draftText,
+                placeholder: L10n.string("ui.a410452649b38b31"),
+                isDisabled: !model.canSendText || model.isPerformingAction,
+                focusRequestCount: composerFocusRequest,
+                onSend: send,
+                onPasteImage: model.canSendAttachments ? { image in
+                    if let url = model.stagePastedImage(image) {
+                        model.updateAttachments([url], for: conversation.id)
+                    }
+                } : nil,
+                onPasteFileURL: model.canSendAttachments ? { url in
+                    model.updateAttachments([url], for: conversation.id)
+                } : nil
+            )
+            .frame(height: composerEditorHeight)
+
+            HStack {
+                Spacer()
                 Button(action: send) {
                     if model.isPerformingAction {
                         ProgressView()
                             .controlSize(.small)
-                            .frame(width: 28, height: 28)
+                            .frame(width: 62, height: 28)
                     } else {
                         Label(L10n.string("ui.edecf0ae6e5144f9"), systemImage: "paperplane.fill")
-                            .frame(minWidth: 52, minHeight: 28)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(canSend ? Color.white : Color.secondary.opacity(0.65))
+                            .padding(.horizontal, 14)
+                            .frame(height: 28)
+                            .background(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(canSend ? MacAppearancePalette.adaptiveAccentFill : Color.primary.opacity(0.08))
+                            )
                     }
                 }
-                .buttonStyle(MacToolbarButtonStyle(prominent: true))
+                .buttonStyle(.plain)
                 .disabled(!canSend)
                 .keyboardShortcut(.return, modifiers: .command)
             }
-            .buttonStyle(MacToolbarButtonStyle())
         }
-        .padding(12)
+        .padding(.horizontal, 14)
+        .padding(.top, 6)
+        .padding(.bottom, 10)
         .background(MacGlassSurface(role: .toolbar))
+    }
+
+    private var composerEditorHeight: CGFloat {
+        let text = model.draftText(for: conversation.id)
+        let explicitLines = text.split(separator: "\n", omittingEmptySubsequences: false).count
+        let wrappedLines = max(1, (text.count + 48) / 48)
+        let lines = min(6, max(explicitLines, wrappedLines))
+        return CGFloat(34 + (lines - 1) * 20)
     }
 
     private var canSend: Bool {
@@ -1098,21 +1274,55 @@ private struct ChatConversationView: View {
         )
     }
 
-    private func shouldShowDateSeparator(at index: Int) -> Bool {
+    private func shouldShowTimeDivider(at index: Int) -> Bool {
         guard index > 0 else { return true }
-        return !Calendar.current.isDate(
-            model.messages[index - 1].sentAt,
-            inSameDayAs: model.messages[index].sentAt
-        )
+        let previous = model.messages[index - 1].sentAt
+        let current = model.messages[index].sentAt
+        if !Calendar.current.isDate(previous, inSameDayAs: current) {
+            return true
+        }
+        return current.timeIntervalSince(previous) >= 300
     }
 
-    private func selectMessage(_ message: ChatMessage) {
-        guard model.canForward(message), !model.isPerformingAction else { return }
-        if NSEvent.modifierFlags.contains(.command) {
-            toggleMessageSelection(message.id)
-        } else {
-            selectedMessageIDs = [message.id]
+    private func isGroupedWithPrevious(at index: Int, showsTimeDivider: Bool) -> Bool {
+        guard index > 0, !showsTimeDivider else { return false }
+        let previous = model.messages[index - 1]
+        let current = model.messages[index]
+        return previous.deliveryState == .sent
+            && current.deliveryState == .sent
+            && previous.senderID == current.senderID
+            && model.isCurrentUser(previous) == model.isCurrentUser(current)
+    }
+
+    private func copyMessageText(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        model.showToast(L10n.string("ios.chat.action.copied"), icon: "doc.on.doc")
+    }
+
+    private func handleDroppedFiles(_ providers: [NSItemProvider]) -> Bool {
+        guard model.canSendAttachments, !conversation.isEncrypted, !model.isPerformingAction,
+              let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else {
+            return false
         }
+        let targetConversationID = conversation.id
+        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+            let resolvedURL: URL?
+            if let data = item as? Data {
+                resolvedURL = URL(dataRepresentation: data, relativeTo: nil)
+            } else if let url = item as? URL {
+                resolvedURL = url
+            } else {
+                resolvedURL = nil
+            }
+            guard let resolvedURL, resolvedURL.isFileURL else { return }
+            Task { @MainActor in
+                guard model.selectedConversationID == targetConversationID else { return }
+                model.updateAttachments([resolvedURL], for: targetConversationID)
+            }
+        }
+        return true
     }
 
     private func toggleMessageSelection(_ messageID: String) {
@@ -1426,7 +1636,7 @@ struct ForwardMessagesSheet: View {
             HStack(spacing: 10) {
                 Image(systemName: systemImage)
                     .font(.title3)
-                    .foregroundStyle(.tint)
+                    .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                     .frame(width: 30, height: 30)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
@@ -1622,7 +1832,7 @@ struct PinnedMessagesSheet: View {
                 List(model.pinnedMessages) { message in
                     HStack(alignment: .top, spacing: 12) {
                         Image(systemName: "pin.fill")
-                            .foregroundStyle(.tint)
+                            .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                             .frame(width: 24)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 4) {
@@ -1821,7 +2031,7 @@ struct ScheduledMessageListSheet: View {
                 List(model.scheduledMessages) { scheduled in
                     HStack(spacing: 12) {
                         Image(systemName: "clock.badge.checkmark")
-                            .foregroundStyle(.tint)
+                            .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(scheduled.text)
@@ -2002,7 +2212,7 @@ struct ReminderListSheet: View {
                 List(model.reminders) { reminder in
                     HStack(spacing: 12) {
                         Image(systemName: "bell.fill")
-                            .foregroundStyle(.tint)
+                            .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(messageSummary(for: reminder))
@@ -2200,11 +2410,44 @@ struct CreatePollSheet: View {
     }
 }
 
+/// 限制子视图最大宽度但保持其真实内容宽度，避免附属徽章与悬停操作条飘离气泡边缘。
+private struct ChatMaxWidthLayout: Layout {
+    let maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        let clampedWidth = proposal.width.map { min($0, maxWidth) } ?? maxWidth
+        return subview.sizeThatFits(ProposedViewSize(width: clampedWidth, height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let subview = subviews.first else { return }
+        subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
+/// 聊天气泡方向性圆角：发送方收紧右下角、接收方收紧左下角，保持现代桌面聊天软件的视觉识别。
+private func chatBubbleShape(isCurrentUser: Bool, cornerRadius: CGFloat = 16, tailRadius: CGFloat = 5) -> UnevenRoundedRectangle {
+    UnevenRoundedRectangle(
+        cornerRadii: RectangleCornerRadii(
+            topLeading: cornerRadius,
+            bottomLeading: isCurrentUser ? cornerRadius : tailRadius,
+            bottomTrailing: isCurrentUser ? tailRadius : cornerRadius,
+            topTrailing: cornerRadius
+        ),
+        style: .continuous
+    )
+}
+
 private struct ChatMessageRow: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     let message: ChatMessage
     let users: [ChatUser]
     let isCurrentUser: Bool
     let showsSender: Bool
+    let isGroupedWithPrevious: Bool
+    let isSelectionMode: Bool
     let isSelected: Bool
     let isAwaitingConfirmation: Bool
     let failureMessage: String?
@@ -2212,16 +2455,36 @@ private struct ChatMessageRow: View {
     let downloadProgress: Double?
     let thumbnailData: Data?
     let canDownloadAttachments: Bool
+    let canEdit: Bool
+    let canForward: Bool
+    let canPin: Bool
+    let canRemind: Bool
+    let hasReminder: Bool
+    let canDelete: Bool
+    let isPerformingAction: Bool
     let onCancel: () -> Void
     let onRetry: () -> Void
     let onCancelDownload: () -> Void
     let onLoadThumbnail: (ChatAttachment) -> Void
     let onPreviewImage: (ChatAttachment) -> Void
     let onSaveAttachment: (ChatAttachment) -> Void
+    let onCopyText: (String) -> Void
     var onReply: (() -> Void)? = nil
+    let onEdit: () -> Void
+    let onForward: () -> Void
+    let onToggleSelect: () -> Void
+    let onTogglePin: () -> Void
+    let onRemind: () -> Void
+    let onDelete: () -> Void
     var onVote: (() -> Void)? = nil
     var onPlayMedia: ((ChatAttachment) -> Void)? = nil
     var voicePlayback: ChatVoicePlayback? = nil
+    @State private var isHovered = false
+    @State private var isImageHovered = false
+
+    private var palette: MacAppearancePalette {
+        MacAppearancePalette(scheme: scheme, increasedContrast: contrast == .increased)
+    }
 
     private var senderName: String {
         if isCurrentUser { return L10n.string("ui.a0c7716669b5ded0") }
@@ -2230,45 +2493,151 @@ private struct ChatMessageRow: View {
             ?? L10n.string("ui.4b947c53d3a318fa", String(describing: message.senderID))
     }
 
+    private var trimmedText: String {
+        message.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    private var isPureImageMessage: Bool {
+        trimmedText.isEmpty
+            && message.poll == nil
+            && message.attachments.count == 1
+            && message.attachments[0].kind == .image
+    }
+
+    private var isCaptionedImageMessage: Bool {
+        !trimmedText.isEmpty
+            && message.poll == nil
+            && message.attachments.count == 1
+            && message.attachments[0].kind == .image
+    }
+
+    private var isPureVoiceMessage: Bool {
+        trimmedText.isEmpty
+            && message.poll == nil
+            && message.attachments.count == 1
+            && message.attachments[0].kind == .voice
+    }
+
+    private var isPureVideoMessage: Bool {
+        trimmedText.isEmpty
+            && message.poll == nil
+            && message.attachments.count == 1
+            && message.attachments[0].kind == .video
+    }
+
+    private var isPureFileMessage: Bool {
+        trimmedText.isEmpty
+            && message.poll == nil
+            && message.attachments.count == 1
+            && message.attachments[0].kind == .file
+    }
+
+    private var embedsTimestampOverlay: Bool {
+        isPureImageMessage || isPureVideoMessage
+    }
+
+    private var hasText: Bool {
+        !trimmedText.isEmpty
+    }
+
+    private var shouldShowHoverBar: Bool {
+        isHovered && !isSelectionMode && message.deliveryState == .sent
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            if isCurrentUser { Spacer(minLength: 72) }
+            if isSelectionMode {
+                Button(action: onToggleSelect) {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 18))
+                        .foregroundStyle(isSelected ? Color.accentColor : Color.secondary.opacity(0.6))
+                        .frame(width: 22, height: 32)
+                }
+                .buttonStyle(.plain)
+                .disabled(!canForward && !canDelete)
+                .accessibilityLabel(L10n.string(isSelected ? "ui.74966e20df2ea9fd" : "ui.b8b9e1bf1a8c4d99"))
+            }
 
-            VStack(alignment: isCurrentUser ? .trailing : .leading, spacing: 6) {
-                metadata
-                messageBubble
+            if isCurrentUser {
+                Spacer(minLength: 64)
+            } else {
+                avatarSlot
+                    .padding(.top, 1)
+            }
+
+            VStack(alignment: isCurrentUser ? .trailing : .leading, spacing: 4) {
+                if !isCurrentUser && !isGroupedWithPrevious && (showsSender || message.senderID == "unknown") {
+                    Text(senderName)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .padding(.leading, 2)
+                }
+
+                HStack(alignment: .bottom, spacing: 8) {
+                    if isCurrentUser {
+                        if shouldShowHoverBar {
+                            hoverActionBar
+                                .transition(.opacity)
+                        } else if (isHovered && !embedsTimestampOverlay) || hasExternalStatusBadges {
+                            compactStatusIndicators
+                        }
+                    }
+
+                    ChatMaxWidthLayout(maxWidth: 440) {
+                        bubbleContent
+                    }
+
+                    if !isCurrentUser {
+                        if shouldShowHoverBar {
+                            hoverActionBar
+                                .transition(.opacity)
+                        } else if (isHovered && !embedsTimestampOverlay) || hasExternalStatusBadges {
+                            compactStatusIndicators
+                        }
+                    }
+                }
+
                 deliveryStatus
-                if let onReply, message.deliveryState == .sent {
+
+                if let onReply, message.deliveryState == .sent, let replyCount = message.replyCount, replyCount > 0 {
                     Button(action: onReply) {
-                        Label(message.replyCount.map { $0 > 0 ? L10n.string("chat.thread.count", $0) : L10n.string("chat.thread.reply") }
-                            ?? L10n.string("chat.thread.reply"), systemImage: "arrowshape.turn.up.left")
-                    }.buttonStyle(.borderless).font(.caption)
+                        HStack(spacing: 4) {
+                            Image(systemName: "bubble.left.and.bubble.right")
+                                .font(.system(size: 10.5))
+                            Text(L10n.string("chat.thread.count", replyCount))
+                                .font(.system(size: 11.5, weight: .medium))
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 9, weight: .semibold))
+                        }
+                        .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3.5)
+                        .background(Color.accentColor.opacity(0.10), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 1)
                 }
             }
-            .frame(maxWidth: 560, alignment: isCurrentUser ? .trailing : .leading)
 
-            if !isCurrentUser { Spacer(minLength: 72) }
+            if !isCurrentUser {
+                Spacer(minLength: 64)
+            }
         }
         .frame(maxWidth: .infinity, alignment: isCurrentUser ? .trailing : .leading)
         .padding(.horizontal, 8)
-        .padding(.vertical, 7)
-        .background(MacSelectionSurface(isSelected: isSelected, cornerRadius: 12))
-        .overlay(alignment: isCurrentUser ? .topLeading : .topTrailing) {
-            if isSelected {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.title3)
-                    .foregroundStyle(.tint)
-                    .background(Color(nsColor: .textBackgroundColor), in: Circle())
-                    .padding(8)
-                    .accessibilityHidden(true)
-            }
-        }
+        .padding(.vertical, 3)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(isSelected ? palette.selection : .clear)
+        )
         .overlay {
             if isSelected {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(Color.accentColor.opacity(0.65), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(Color.accentColor.opacity(0.55), lineWidth: 1)
             }
         }
+        .onHover { isHovered = $0 }
         .accessibilityElement(children: onReply == nil && onVote == nil && message.attachments.isEmpty && message.deliveryState == .sent ? .combine : .contain)
         .accessibilityLabel(
             L10n.string(
@@ -2282,137 +2651,629 @@ private struct ChatMessageRow: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    private var metadata: some View {
-        HStack(spacing: 7) {
-            if !isCurrentUser {
-                senderAvatar
-                if showsSender || message.senderID == "unknown" {
-                    Text(senderName)
-                        .fontWeight(.semibold)
-                        .lineLimit(1)
-                }
-            }
+    @ViewBuilder
+    private var avatarSlot: some View {
+        if isGroupedWithPrevious {
+            Color.clear
+                .frame(width: 32, height: 1)
+                .accessibilityHidden(true)
+        } else {
+            ChatAvatar(
+                name: senderName,
+                imageData: users.first(where: {
+                    isCurrentUser ? $0.isCurrentUser == true : $0.id == message.senderID
+                })?.avatarData,
+                size: 32
+            )
+        }
+    }
 
-            HStack(spacing: 4) {
-                Text(Self.fullDateTimeFormatter.string(from: message.sentAt))
+    private var hasExternalStatusBadges: Bool {
+        if embedsTimestampOverlay {
+            return message.editedAt != nil || message.encryptionState == .unlocked
+        }
+        return message.editedAt != nil || message.isPinned || message.encryptionState == .unlocked
+    }
+
+    private var compactStatusIndicators: some View {
+        HStack(spacing: 4) {
+            if message.encryptionState == .unlocked {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 9.5))
+                    .accessibilityLabel(L10n.string("ui.aed642276d2b2cc9"))
+            }
+            if message.isPinned && !embedsTimestampOverlay {
+                Image(systemName: "pin.fill")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(L10n.string("ui.99728d0e0224c355"))
+            }
+            if message.editedAt != nil {
+                Text(L10n.string("chat.edit.edited"))
+                    .font(.system(size: 10))
+            }
+            if isHovered && !embedsTimestampOverlay {
+                Text(ChatTimeFormat.shortTimeString(from: message.sentAt))
+                    .font(.system(size: 10.5))
                     .monospacedDigit()
-                if message.encryptionState == .unlocked {
-                    Image(systemName: "lock.fill")
-                        .accessibilityLabel(L10n.string("ui.aed642276d2b2cc9"))
-                }
-                if message.editedAt != nil { Text(L10n.string("chat.edit.edited")) }
-                if message.isPinned {
-                    Image(systemName: "pin.fill")
-                        .accessibilityLabel(L10n.string("ui.99728d0e0224c355"))
-                }
-            }
-
-            if isCurrentUser {
-                Text(L10n.string("ui.a0c7716669b5ded0"))
-                    .fontWeight(.semibold)
-                senderAvatar
             }
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.tertiary)
+        .padding(.bottom, 3)
     }
 
-    private var senderAvatar: some View {
-        ChatAvatar(
-            name: senderName,
-            imageData: users.first(where: {
-                isCurrentUser ? $0.isCurrentUser == true : $0.id == message.senderID
-            })?.avatarData,
-            size: 24
+    private var hoverActionBar: some View {
+        HStack(spacing: 2) {
+            if let text = message.text, hasText {
+                hoverBarButton(systemImage: "doc.on.doc", help: L10n.string("ios.chat.action.copy")) {
+                    onCopyText(text)
+                }
+            }
+            if let onReply {
+                hoverBarButton(systemImage: "arrowshape.turn.up.left", help: L10n.string("chat.thread.reply"), action: onReply)
+            }
+            if canForward {
+                hoverBarButton(systemImage: "arrowshape.turn.up.right", help: L10n.string("ui.31e2b7f36595d8a5"), isDisabled: isPerformingAction, action: onForward)
+            }
+            if canPin {
+                hoverBarButton(
+                    systemImage: message.isPinned ? "pin.slash" : "pin",
+                    help: L10n.string(message.isPinned ? "ui.02bf53bf7b24aff8" : "ui.9948214d915ca840"),
+                    isDisabled: isPerformingAction,
+                    action: onTogglePin
+                )
+            }
+            Menu {
+                if canEdit {
+                    Button(L10n.string("chat.edit.action"), systemImage: "pencil", action: onEdit)
+                        .disabled(isPerformingAction)
+                }
+                if canRemind {
+                    Button {
+                        onRemind()
+                    } label: {
+                        Label(
+                            L10n.string(hasReminder ? "ui.908ae6359d3ff66e" : "ui.d6171a625a79e798"),
+                            systemImage: "bell"
+                        )
+                    }
+                    .disabled(isPerformingAction)
+                }
+                if let attachment = message.attachments.first, canDownloadAttachments {
+                    if attachment.kind == .image {
+                        Button {
+                            onPreviewImage(attachment)
+                        } label: {
+                            Label(L10n.string("ui.de078ce976cebdbd"), systemImage: "photo")
+                        }
+                    }
+                    Button {
+                        onSaveAttachment(attachment)
+                    } label: {
+                        Label(L10n.string("ui.f0ab22db233be1f5"), systemImage: "square.and.arrow.down")
+                    }
+                }
+                if canForward {
+                    Button(L10n.string("chat.action.select"), systemImage: "checklist", action: onToggleSelect)
+                }
+                if canDelete {
+                    Divider()
+                    Button(role: .destructive, action: onDelete) {
+                        Label(L10n.string("ui.053d6b4dd1f3b718"), systemImage: "trash")
+                    }
+                    .disabled(isPerformingAction)
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(L10n.string("chat.action.more"))
+            .accessibilityLabel(L10n.string("chat.action.more"))
+        }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 3)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(Color.primary.opacity(0.10), lineWidth: 0.5)
         )
+        .shadow(color: .black.opacity(0.10), radius: 4, y: 1)
     }
 
-    private var messageBubble: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let text = message.text, message.poll == nil {
-                Text(text)
+    private func hoverBarButton(
+        systemImage: String,
+        help: String,
+        isDisabled: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .help(help)
+        .accessibilityLabel(help)
+    }
+
+    @ViewBuilder
+    private var bubbleContent: some View {
+        if isPureImageMessage, let imageAttachment = message.attachments.first {
+            standaloneImageBubble(imageAttachment)
+        } else if isCaptionedImageMessage, let imageAttachment = message.attachments.first {
+            captionedImageBubble(imageAttachment, caption: trimmedText)
+        } else if isPureVoiceMessage, let voiceAttachment = message.attachments.first {
+            standaloneVoiceBubble(voiceAttachment)
+        } else if isPureVideoMessage, let videoAttachment = message.attachments.first {
+            standaloneVideoBubble(videoAttachment)
+        } else if isPureFileMessage, let fileAttachment = message.attachments.first {
+            standaloneFileCard(fileAttachment)
+        } else if let poll = message.poll {
+            pollBubble(poll)
+        } else {
+            standardBubble
+        }
+    }
+
+    /// 现代聊天图片尺寸算法：保留横竖图自然观感，对超长截图/超宽全景图做柔和裁剪避免缩成细条。
+    private func chatImageMetrics(for image: NSImage) -> (size: CGSize, cropsToFill: Bool) {
+        let rawWidth = max(image.size.width, 1)
+        let rawHeight = max(image.size.height, 1)
+        let rawRatio = rawWidth / rawHeight
+        let clampedRatio = min(max(rawRatio, 0.58), 1.95)
+        let cropsToFill = abs(rawRatio - clampedRatio) > 0.04
+
+        let maxW: CGFloat
+        let maxH: CGFloat
+        if clampedRatio >= 1.15 {
+            maxW = 320
+            maxH = 236
+        } else if clampedRatio <= 0.85 {
+            maxW = 244
+            maxH = 328
+        } else {
+            maxW = 264
+            maxH = 264
+        }
+
+        var width = maxW
+        var height = width / clampedRatio
+        if height > maxH {
+            height = maxH
+            width = height * clampedRatio
+        }
+        width = max(width, 136).rounded()
+        height = max(height, 112).rounded()
+        return (CGSize(width: width, height: height), cropsToFill)
+    }
+
+    @ViewBuilder
+    private func mediaImageCanvas(_ attachment: ChatAttachment, fixedWidth: CGFloat? = nil) -> some View {
+        if canDownloadAttachments, let thumbnailData, let image = NSImage(data: thumbnailData) {
+            let metrics = chatImageMetrics(for: image)
+            let displaySize: CGSize = {
+                guard let fixedWidth else { return metrics.size }
+                let ratio = metrics.size.width / max(metrics.size.height, 1)
+                return CGSize(width: fixedWidth, height: min(max(fixedWidth / ratio, 130), 260).rounded())
+            }()
+            Button {
+                onPreviewImage(attachment)
+            } label: {
+                Group {
+                    if metrics.cropsToFill || fixedWidth != nil {
+                        Image(nsImage: image)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        Image(nsImage: image)
+                            .resizable()
+                            .scaledToFit()
+                    }
+                }
+                .frame(width: displaySize.width, height: displaySize.height)
+                .clipped()
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(L10n.string("ui.e201b318efc4814d", String(describing: attachment.fileName)))
+            .accessibilityLabel(L10n.string("ui.d4c051bc4e2432c0", String(describing: attachment.fileName)))
+        } else {
+            let width = fixedWidth ?? 228
+            let height: CGFloat = 166
+            ZStack {
+                LinearGradient(
+                    colors: scheme == .dark
+                        ? [Color(red: 0.16, green: 0.20, blue: 0.25), Color(red: 0.13, green: 0.16, blue: 0.21)]
+                        : [Color(red: 0.90, green: 0.93, blue: 0.96), Color(red: 0.85, green: 0.89, blue: 0.94)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                if canDownloadAttachments {
+                    ProgressView()
+                        .controlSize(.small)
+                        .padding(12)
+                        .background(.ultraThinMaterial, in: Circle())
+                } else {
+                    Image(systemName: "photo")
+                        .font(.system(size: 24, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: width, height: height)
+        }
+    }
+
+    private func mediaTimeBadge(showPin: Bool = true) -> some View {
+        HStack(spacing: 4) {
+            if showPin && message.isPinned {
+                Image(systemName: "pin.fill")
+                    .font(.system(size: 9, weight: .semibold))
+                    .accessibilityLabel(L10n.string("ui.99728d0e0224c355"))
+            }
+            Text(ChatTimeFormat.shortTimeString(from: message.sentAt))
+                .font(.system(size: 10.5, weight: .semibold))
+                .monospacedDigit()
+        }
+        .foregroundStyle(Color.white.opacity(0.95))
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(Color.black.opacity(0.48), in: Capsule())
+    }
+
+    private func mediaHoverActions(_ attachment: ChatAttachment, showPreview: Bool) -> some View {
+        HStack(spacing: 2) {
+            if showPreview {
+                Button {
+                    onPreviewImage(attachment)
+                } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help(L10n.string("ui.de078ce976cebdbd"))
+                .accessibilityLabel(L10n.string("ui.de078ce976cebdbd"))
+            }
+            Button {
+                onSaveAttachment(attachment)
+            } label: {
+                Image(systemName: "arrow.down.to.line")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help(L10n.string("ui.a985840bfc1565dd"))
+            .accessibilityLabel(L10n.string("ui.a985840bfc1565dd"))
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 3)
+        .background(Color.black.opacity(0.56), in: Capsule())
+        .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
+    }
+
+    @ViewBuilder
+    private var mediaDownloadProgressOverlay: some View {
+        if let downloadProgress {
+            HStack(spacing: 8) {
+                ProgressView(value: downloadProgress)
+                    .progressViewStyle(.linear)
+                    .tint(.white)
+                    .accessibilityLabel(L10n.string("ui.78be84b1df57bc4e"))
+                    .accessibilityValue("\(Int((downloadProgress * 100).rounded()))%")
+                Button(L10n.string("ui.2cd0f3be8738a86c"), action: onCancelDownload)
+                    .buttonStyle(.plain)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.white)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.black.opacity(0.68), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .padding(8)
+        }
+    }
+
+    private func standaloneImageBubble(_ attachment: ChatAttachment) -> some View {
+        let shape = chatBubbleShape(isCurrentUser: isCurrentUser, cornerRadius: 16, tailRadius: 5)
+        return ZStack {
+            mediaImageCanvas(attachment)
+        }
+        .clipShape(shape)
+        .overlay(
+            shape.stroke(
+                scheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.08),
+                lineWidth: 0.75
+            )
+        )
+        .overlay(alignment: .topTrailing) {
+            if canDownloadAttachments && isImageHovered && downloadProgress == nil {
+                mediaHoverActions(attachment, showPreview: thumbnailData != nil)
+                    .padding(8)
+                    .transition(.opacity)
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if downloadProgress != nil {
+                mediaDownloadProgressOverlay
+            } else {
+                mediaTimeBadge()
+                    .padding(8)
+            }
+        }
+        .shadow(
+            color: Color.black.opacity(scheme == .dark ? 0.28 : 0.11),
+            radius: 8,
+            y: 2
+        )
+        .animation(.easeInOut(duration: 0.14), value: isImageHovered)
+        .onHover { isImageHovered = $0 }
+        .help(Self.fullDateTimeFormatter.string(from: message.sentAt))
+        .task(id: message.id) {
+            if canDownloadAttachments, thumbnailData == nil {
+                onLoadThumbnail(attachment)
+            }
+        }
+    }
+
+    private func captionedImageWidth() -> CGFloat {
+        if canDownloadAttachments, let thumbnailData, let image = NSImage(data: thumbnailData) {
+            let metrics = chatImageMetrics(for: image)
+            return min(max(metrics.size.width, 232), 308)
+        }
+        return 252
+    }
+
+    private func captionedImageBubble(_ attachment: ChatAttachment, caption: String) -> some View {
+        let shape = chatBubbleShape(isCurrentUser: isCurrentUser, cornerRadius: 16, tailRadius: 5)
+        let cardWidth = captionedImageWidth()
+        return VStack(alignment: .leading, spacing: 0) {
+            ZStack {
+                mediaImageCanvas(attachment, fixedWidth: cardWidth)
+            }
+            .overlay(alignment: .topTrailing) {
+                if canDownloadAttachments && isImageHovered && downloadProgress == nil {
+                    mediaHoverActions(attachment, showPreview: thumbnailData != nil)
+                        .padding(8)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                mediaDownloadProgressOverlay
+            }
+            .onHover { isImageHovered = $0 }
+
+            HStack(alignment: .bottom, spacing: 8) {
+                Text(caption)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(isCurrentUser ? Color.white : Color.primary)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Text(ChatTimeFormat.shortTimeString(from: message.sentAt))
+                    .font(.system(size: 10.5))
+                    .monospacedDigit()
+                    .foregroundStyle(isCurrentUser ? Color.white.opacity(0.75) : Color.secondary)
+                    .fixedSize()
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 10)
+        }
+        .frame(width: cardWidth, alignment: .leading)
+        .background(isCurrentUser ? palette.accentFill : palette.card)
+        .clipShape(shape)
+        .overlay {
+            shape.stroke(
+                isCurrentUser
+                    ? Color.white.opacity(scheme == .dark ? 0.12 : 0.08)
+                    : palette.separator,
+                lineWidth: 0.75
+            )
+        }
+        .shadow(color: Color.black.opacity(scheme == .dark ? 0.22 : 0.08), radius: 6, y: 2)
+        .help(Self.fullDateTimeFormatter.string(from: message.sentAt))
+        .task(id: message.id) {
+            if canDownloadAttachments, thumbnailData == nil {
+                onLoadThumbnail(attachment)
+            }
+        }
+    }
+
+    private func voiceBubbleWidth(for attachment: ChatAttachment) -> CGFloat {
+        let selection = ChatMediaSelection(message: message, attachment: attachment)
+        guard let seconds = voicePlayback?.resolvedDuration(for: selection), seconds > 0 else {
+            return 236
+        }
+        let ratio = min(max((seconds - 2) / 43, 0), 1)
+        return (214 + ratio * 84).rounded()
+    }
+
+    private func standaloneVoiceBubble(_ attachment: ChatAttachment) -> some View {
+        let shape = chatBubbleShape(isCurrentUser: isCurrentUser, cornerRadius: 18, tailRadius: 5)
+        let selection = ChatMediaSelection(message: message, attachment: attachment)
+        return VStack(alignment: .leading, spacing: 7) {
+            if canDownloadAttachments, let onPlayMedia {
+                ChatVoiceWaveformBar(
+                    selection: selection,
+                    playback: voicePlayback,
+                    isCurrentUser: isCurrentUser,
+                    fallbackTimeLabel: ChatTimeFormat.shortTimeString(from: message.sentAt)
+                ) {
+                    onPlayMedia(attachment)
+                }
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "waveform")
+                        .font(.system(size: 15, weight: .semibold))
+                    Text(L10n.string("ios.chat.voice.label"))
+                        .font(.system(size: 13, weight: .medium))
+                }
+                .foregroundStyle(isCurrentUser ? Color.white : Color.primary)
             }
 
-            ForEach(message.attachments) { attachment in
-                attachmentCard(attachment)
-            }
-
-            if let poll = message.poll {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text(poll.question)
-                        .font(.headline)
-                    ForEach(poll.options) { option in
-                        Label(
-                            L10n.string("ui.1fcd1b2f7b5527d9", String(describing: option.text), String(describing: option.voteCount)),
-                            systemImage: option.isSelectedByCurrentUser ? "checkmark.circle.fill" : "circle"
-                        )
-                        .font(.callout)
-                    }
-                    if let onVote {
-                        Button(L10n.string(poll.isClosed ? "chat.vote.results" : "chat.vote.title"), action: onVote)
-                            .buttonStyle(.bordered)
-                    }
+            if let downloadProgress {
+                HStack(spacing: 8) {
+                    ProgressView(value: downloadProgress)
+                        .progressViewStyle(.linear)
+                        .tint(isCurrentUser ? .white : palette.accentFill)
+                        .accessibilityLabel(L10n.string("ui.78be84b1df57bc4e"))
+                        .accessibilityValue("\(Int((downloadProgress * 100).rounded()))%")
+                    Button(L10n.string("ui.2cd0f3be8738a86c"), action: onCancelDownload)
+                        .buttonStyle(.plain)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(isCurrentUser ? Color.white.opacity(0.90) : MacAppearancePalette.adaptiveAccentText)
                 }
             }
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 10)
-        .foregroundStyle(isCurrentUser ? Color.white : Color.primary)
-        .background(
-            isCurrentUser ? Color.accentColor : Color(nsColor: .controlBackgroundColor),
-            in: RoundedRectangle(cornerRadius: 13, style: .continuous)
-        )
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .frame(width: voiceBubbleWidth(for: attachment), alignment: .leading)
+        .background(isCurrentUser ? palette.accentFill : palette.card, in: shape)
         .overlay {
             if !isCurrentUser {
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .stroke(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 1)
+                shape.stroke(palette.separator, lineWidth: 0.75)
             }
         }
         .help(Self.fullDateTimeFormatter.string(from: message.sentAt))
     }
 
-    private func attachmentCard(_ attachment: ChatAttachment) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            if canDownloadAttachments,
-               attachment.kind == .image,
-               let thumbnailData,
-               let image = NSImage(data: thumbnailData) {
+    private func standaloneVideoBubble(_ attachment: ChatAttachment) -> some View {
+        let shape = chatBubbleShape(isCurrentUser: isCurrentUser, cornerRadius: 16, tailRadius: 5)
+        return ZStack {
+            LinearGradient(
+                colors: scheme == .dark
+                    ? [Color(red: 0.12, green: 0.17, blue: 0.24), Color(red: 0.08, green: 0.11, blue: 0.16)]
+                    : [Color(red: 0.16, green: 0.23, blue: 0.33), Color(red: 0.11, green: 0.15, blue: 0.22)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            RadialGradient(
+                colors: [palette.accentFill.opacity(0.28), .clear],
+                center: .topTrailing,
+                startRadius: 10,
+                endRadius: 180
+            )
+
+            if canDownloadAttachments, let onPlayMedia {
                 Button {
-                    onPreviewImage(attachment)
+                    onPlayMedia(attachment)
                 } label: {
-                    Image(nsImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: 300, maxHeight: 220)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    ZStack {
+                        Circle()
+                            .fill(.ultraThinMaterial)
+                            .overlay(Circle().stroke(Color.white.opacity(0.32), lineWidth: 0.75))
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(.white)
+                            .offset(x: 1.5)
+                    }
+                    .frame(width: 48, height: 48)
+                    .shadow(color: .black.opacity(0.28), radius: 8, y: 2)
                 }
                 .buttonStyle(.plain)
-                .help(L10n.string("ui.e201b318efc4814d", String(describing: attachment.fileName)))
-                .accessibilityLabel(L10n.string("ui.d4c051bc4e2432c0", String(describing: attachment.fileName)))
+                .accessibilityIdentifier("chat.media.playback")
+                .accessibilityLabel(L10n.string("chat.media.play"))
+            } else {
+                Image(systemName: "video.fill")
+                    .font(.system(size: 26))
+                    .foregroundStyle(.white.opacity(0.7))
             }
-            if canDownloadAttachments, attachment.kind == .video || attachment.kind == .voice, let onPlayMedia {
-                ChatMediaPlaybackButton(selection: ChatMediaSelection(message: message, attachment: attachment),
-                    playback: voicePlayback, isCurrentUser: isCurrentUser) { onPlayMedia(attachment) }
+        }
+        .frame(width: 268, height: 162)
+        .overlay(alignment: .topTrailing) {
+            if canDownloadAttachments && isImageHovered && downloadProgress == nil {
+                mediaHoverActions(attachment, showPreview: false)
+                    .padding(8)
+                    .transition(.opacity)
             }
-            HStack(spacing: 8) {
-                Label(attachment.fileName, systemImage: attachmentIcon(attachment.kind))
-                    .font(.callout)
-                    .lineLimit(2)
+        }
+        .overlay(alignment: .bottom) {
+            if downloadProgress != nil {
+                mediaDownloadProgressOverlay
+            } else {
+                HStack(spacing: 6) {
+                    Label(L10n.string("ui.c20f7618d330a854"), systemImage: "video.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.92))
+                    if let sizeBytes = attachment.sizeBytes, sizeBytes > 0 {
+                        Text("·")
+                            .foregroundStyle(.white.opacity(0.5))
+                        Text(ByteCountFormatter.string(fromByteCount: sizeBytes, countStyle: .file))
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.white.opacity(0.78))
+                    }
+                    Spacer(minLength: 6)
+                    mediaTimeBadge()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(
+                    LinearGradient(
+                        colors: [.clear, Color.black.opacity(0.55)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+            }
+        }
+        .clipShape(shape)
+        .overlay(
+            shape.stroke(Color.white.opacity(scheme == .dark ? 0.14 : 0.18), lineWidth: 0.75)
+        )
+        .shadow(color: Color.black.opacity(scheme == .dark ? 0.28 : 0.14), radius: 8, y: 2)
+        .onHover { isImageHovered = $0 }
+        .help(attachment.fileName)
+    }
+
+    private func standaloneFileCard(_ attachment: ChatAttachment) -> some View {
+        let shape = chatBubbleShape(isCurrentUser: isCurrentUser, cornerRadius: 14, tailRadius: 5)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 11) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.14))
+                    Image(systemName: attachmentIcon(attachment.kind))
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
+                }
+                .frame(width: 38, height: 38)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(attachment.fileName)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                    if let sizeBytes = attachment.sizeBytes, sizeBytes > 0 {
+                        Text(ByteCountFormatter.string(fromByteCount: sizeBytes, countStyle: .file))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
                 if canDownloadAttachments {
-                    Spacer(minLength: 8)
                     Button {
                         onSaveAttachment(attachment)
                     } label: {
-                        Label(L10n.string("ui.f6c71ae760ba11e7"), systemImage: "square.and.arrow.down")
-                            .labelStyle(.iconOnly)
+                        Image(systemName: "arrow.down.circle")
+                            .font(.system(size: 18))
+                            .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.plain)
                     .help(L10n.string("ui.a985840bfc1565dd"))
                     .accessibilityLabel(L10n.string("ui.a985840bfc1565dd"))
                 }
             }
+
             if let downloadProgress {
                 HStack(spacing: 8) {
                     ProgressView(value: downloadProgress)
@@ -2421,19 +3282,219 @@ private struct ChatMessageRow: View {
                         .accessibilityValue("\(Int((downloadProgress * 100).rounded()))%")
                     Button(L10n.string("ui.2cd0f3be8738a86c"), action: onCancelDownload)
                         .buttonStyle(.link)
+                        .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                         .font(.caption)
                 }
             }
         }
-        .frame(maxWidth: 380)
-        .padding(9)
-        .background(
-            isCurrentUser ? Color.white.opacity(0.16) : Color(nsColor: .windowBackgroundColor),
-            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(width: 276, alignment: .leading)
+        .background(palette.card, in: shape)
+        .overlay(
+            shape.stroke(palette.separator, lineWidth: 0.75)
         )
-        .task(id: message.id) {
-            if canDownloadAttachments, attachment.kind == .image, thumbnailData == nil {
-                onLoadThumbnail(attachment)
+        .help(Self.fullDateTimeFormatter.string(from: message.sentAt))
+    }
+
+    private func pollBubble(_ poll: ChatPoll) -> some View {
+        let shape = chatBubbleShape(isCurrentUser: isCurrentUser, cornerRadius: 16, tailRadius: 5)
+        let totalVotes = max(poll.options.reduce(0) { $0 + $1.voteCount }, 0)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 7) {
+                Image(systemName: "chart.bar.xaxis")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(isCurrentUser ? Color.white.opacity(0.90) : MacAppearancePalette.adaptiveAccentText)
+                    .padding(.top, 2)
+                Text(poll.question)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(isCurrentUser ? Color.white : Color.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            VStack(spacing: 10) {
+                ForEach(poll.options) { option in
+                    let fraction = totalVotes > 0 ? CGFloat(option.voteCount) / CGFloat(totalVotes) : 0
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 7) {
+                            Image(systemName: option.isSelectedByCurrentUser ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(
+                                    isCurrentUser
+                                        ? Color.white.opacity(option.isSelectedByCurrentUser ? 1.0 : 0.72)
+                                        : (option.isSelectedByCurrentUser ? MacAppearancePalette.adaptiveAccentText : Color.secondary)
+                                )
+                            Text(option.text)
+                                .font(.system(size: 13, weight: option.isSelectedByCurrentUser ? .semibold : .regular))
+                                .foregroundStyle(isCurrentUser ? Color.white : Color.primary)
+                                .lineLimit(2)
+                            Spacer(minLength: 8)
+                            Text(L10n.string("chat.vote.count", option.voteCount))
+                                .font(.system(size: 11, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(isCurrentUser ? Color.white.opacity(0.86) : Color.secondary)
+                        }
+
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule(style: .continuous)
+                                    .fill(
+                                        isCurrentUser
+                                            ? Color.white.opacity(0.22)
+                                            : Color.primary.opacity(scheme == .dark ? 0.12 : 0.08)
+                                    )
+                                if fraction > 0 {
+                                    Capsule(style: .continuous)
+                                        .fill(
+                                            isCurrentUser
+                                                ? Color.white.opacity(option.isSelectedByCurrentUser ? 0.95 : 0.72)
+                                                : (scheme == .dark ? palette.accentText : palette.accentFill)
+                                        )
+                                        .frame(width: max(8, geo.size.width * fraction))
+                                }
+                            }
+                        }
+                        .frame(height: 5)
+                    }
+                }
+            }
+
+            if let onVote {
+                Button(action: onVote) {
+                    Text(L10n.string(poll.isClosed ? "chat.vote.results" : "chat.vote.title"))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(isCurrentUser ? palette.accentFill : Color.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 7)
+                        .background(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(isCurrentUser ? Color.white.opacity(0.95) : palette.accentFill)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(width: 286, alignment: .leading)
+        .background(isCurrentUser ? palette.accentFill : palette.card, in: shape)
+        .overlay {
+            if !isCurrentUser {
+                shape.stroke(palette.separator, lineWidth: 0.75)
+            }
+        }
+        .help(Self.fullDateTimeFormatter.string(from: message.sentAt))
+    }
+
+    private var standardBubble: some View {
+        let shape = chatBubbleShape(isCurrentUser: isCurrentUser, cornerRadius: 16, tailRadius: 5)
+        return VStack(alignment: .leading, spacing: 8) {
+            if let text = message.text, message.poll == nil, !text.isEmpty {
+                Text(text)
+                    .font(.system(size: 13.5))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            ForEach(message.attachments) { attachment in
+                inlineAttachmentCard(attachment)
+            }
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 9)
+        .foregroundStyle(isCurrentUser ? Color.white : Color.primary)
+        .background(
+            isCurrentUser ? palette.accentFill : palette.card,
+            in: shape
+        )
+        .overlay {
+            if !isCurrentUser {
+                shape.stroke(palette.separator, lineWidth: 0.75)
+            }
+        }
+        .help(Self.fullDateTimeFormatter.string(from: message.sentAt))
+    }
+
+    @ViewBuilder
+    private func inlineAttachmentCard(_ attachment: ChatAttachment) -> some View {
+        if attachment.kind == .voice, canDownloadAttachments, let onPlayMedia {
+            ChatVoiceWaveformBar(
+                selection: ChatMediaSelection(message: message, attachment: attachment),
+                playback: voicePlayback,
+                isCurrentUser: isCurrentUser,
+                fallbackTimeLabel: ChatTimeFormat.shortTimeString(from: message.sentAt)
+            ) {
+                onPlayMedia(attachment)
+            }
+            .frame(width: voiceBubbleWidth(for: attachment), alignment: .leading)
+        } else {
+            VStack(alignment: .leading, spacing: 7) {
+                if canDownloadAttachments,
+                   attachment.kind == .image,
+                   let thumbnailData,
+                   let image = NSImage(data: thumbnailData) {
+                    let metrics = chatImageMetrics(for: image)
+                    Button {
+                        onPreviewImage(attachment)
+                    } label: {
+                        Image(nsImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: min(metrics.size.width, 260), height: min(metrics.size.height, 200))
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .help(L10n.string("ui.e201b318efc4814d", String(describing: attachment.fileName)))
+                    .accessibilityLabel(L10n.string("ui.d4c051bc4e2432c0", String(describing: attachment.fileName)))
+                }
+                if canDownloadAttachments, attachment.kind == .video, let onPlayMedia {
+                    ChatMediaPlaybackButton(selection: ChatMediaSelection(message: message, attachment: attachment),
+                        playback: voicePlayback, isCurrentUser: isCurrentUser) { onPlayMedia(attachment) }
+                }
+                if attachment.kind != .image || thumbnailData == nil {
+                    HStack(spacing: 8) {
+                        Label(attachment.fileName, systemImage: attachmentIcon(attachment.kind))
+                            .font(.callout)
+                            .lineLimit(2)
+                        if canDownloadAttachments {
+                            Spacer(minLength: 8)
+                            Button {
+                                onSaveAttachment(attachment)
+                            } label: {
+                                Label(L10n.string("ui.f6c71ae760ba11e7"), systemImage: "square.and.arrow.down")
+                                    .labelStyle(.iconOnly)
+                            }
+                            .buttonStyle(.borderless)
+                            .help(L10n.string("ui.a985840bfc1565dd"))
+                            .accessibilityLabel(L10n.string("ui.a985840bfc1565dd"))
+                        }
+                    }
+                }
+                if let downloadProgress {
+                    HStack(spacing: 8) {
+                        ProgressView(value: downloadProgress)
+                            .progressViewStyle(.linear)
+                            .accessibilityLabel(L10n.string("ui.78be84b1df57bc4e"))
+                            .accessibilityValue("\(Int((downloadProgress * 100).rounded()))%")
+                        Button(L10n.string("ui.2cd0f3be8738a86c"), action: onCancelDownload)
+                            .buttonStyle(.link)
+                            .foregroundStyle(isCurrentUser ? Color.white : MacAppearancePalette.adaptiveAccentText)
+                            .font(.caption)
+                    }
+                }
+            }
+            .frame(maxWidth: 300, alignment: .leading)
+            .padding(attachment.kind == .image && thumbnailData != nil ? 0 : 8)
+            .background(
+                attachment.kind == .image && thumbnailData != nil
+                    ? Color.clear
+                    : (isCurrentUser ? Color.white.opacity(0.12) : Color(nsColor: .windowBackgroundColor)),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
+            .task(id: message.id) {
+                if canDownloadAttachments, attachment.kind == .image, thumbnailData == nil {
+                    onLoadThumbnail(attachment)
+                }
             }
         }
     }
@@ -2457,6 +3518,7 @@ private struct ChatMessageRow: View {
                     Text(uploadProgress.map { L10n.string("ui.9e26bbb23d1672d3", String(describing: Int(($0 * 100).rounded()))) } ?? L10n.string("ui.2d88d503d0ffb609"))
                     Button(L10n.string("ui.2cd0f3be8738a86c"), action: onCancel)
                         .buttonStyle(.link)
+                        .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                         .font(.caption)
                 }
             }
@@ -2478,6 +3540,7 @@ private struct ChatMessageRow: View {
                 }
                 Button(L10n.string(isAwaitingConfirmation ? "chat.send.check" : "ui.9287ac799e545bb0"), action: onRetry)
                     .buttonStyle(.link)
+                    .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                     .font(.caption)
             }
         }
@@ -2510,6 +3573,7 @@ private struct ChatMessageRow: View {
 }
 
 private struct ChatAvatar: View {
+    @Environment(\.colorScheme) private var scheme
     let name: String
     var imageData: Data? = nil
     var size: CGFloat = 30
@@ -2522,10 +3586,10 @@ private struct ChatAvatar: View {
                     .scaledToFill()
             } else {
                 ZStack {
-                    Circle().fill(Color.accentColor.opacity(0.14))
+                    Circle().fill(scheme == .dark ? Color.accentColor.opacity(0.32) : Color.accentColor.opacity(0.14))
                     Text(String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased())
-                        .font(.system(size: max(10, size * 0.4), weight: .semibold))
-                        .foregroundStyle(.tint)
+                        .font(.system(size: max(11, size * 0.42), weight: .semibold))
+                        .foregroundStyle(scheme == .dark ? Color.white.opacity(0.92) : Color.accentColor)
                 }
             }
         }
@@ -2535,26 +3599,316 @@ private struct ChatAvatar: View {
     }
 }
 
-private struct ChatDateSeparator: View {
+private struct ChatTimeDivider: View {
     let date: Date
 
     var body: some View {
-        HStack(spacing: 10) {
-            Rectangle().fill(.separator).frame(height: 1)
-            Text(Self.formatter.string(from: date))
-                .font(.caption)
+        HStack {
+            Spacer()
+            Text(ChatTimeFormat.messageDividerString(from: date))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
-                .fixedSize()
-            Rectangle().fill(.separator).frame(height: 1)
+                .monospacedDigit()
+                .padding(.horizontal, 10)
+                .padding(.vertical, 3)
+                .background(Color.primary.opacity(0.05), in: Capsule())
+            Spacer()
         }
         .accessibilityElement(children: .combine)
     }
+}
 
-    private static var formatter: DateFormatter {
+private enum ChatTimeFormat {
+    static func shortTimeString(from date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = L10n.locale
-        formatter.setLocalizedDateFormatFromTemplate("yMMMMEEEEd")
-        return formatter
+        formatter.setLocalizedDateFormatFromTemplate("Hm")
+        return formatter.string(from: date)
+    }
+
+    static func conversationListString(from date: Date, now: Date = Date()) -> String {
+        let calendar = Calendar.current
+        if calendar.isDate(date, inSameDayAs: now) {
+            return shortTimeString(from: date)
+        }
+        if calendar.isDateInYesterday(date) {
+            return L10n.string("chat.time.yesterday")
+        }
+        if let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day,
+           days > 0, days < 7 {
+            let formatter = DateFormatter()
+            formatter.locale = L10n.locale
+            formatter.setLocalizedDateFormatFromTemplate("EEE")
+            return formatter.string(from: date)
+        }
+        let formatter = DateFormatter()
+        formatter.locale = L10n.locale
+        if calendar.component(.year, from: date) == calendar.component(.year, from: now) {
+            formatter.setLocalizedDateFormatFromTemplate("Md")
+        } else {
+            formatter.setLocalizedDateFormatFromTemplate("yMd")
+        }
+        return formatter.string(from: date)
+    }
+
+    static func messageDividerString(from date: Date, now: Date = Date()) -> String {
+        let calendar = Calendar.current
+        let time = shortTimeString(from: date)
+        if calendar.isDate(date, inSameDayAs: now) {
+            return "\(L10n.string("chat.time.today")) \(time)"
+        }
+        if calendar.isDateInYesterday(date) {
+            return "\(L10n.string("chat.time.yesterday")) \(time)"
+        }
+        let formatter = DateFormatter()
+        formatter.locale = L10n.locale
+        if calendar.component(.year, from: date) == calendar.component(.year, from: now) {
+            formatter.setLocalizedDateFormatFromTemplate("MMMMEEEEd")
+        } else {
+            formatter.setLocalizedDateFormatFromTemplate("yMMMMEEEEd")
+        }
+        return "\(formatter.string(from: date)) \(time)"
+    }
+}
+
+private struct ChatFlatIconButton: View {
+    let systemImage: String
+    let label: String
+    var accessibilityLabel: String? = nil
+    var isDisabled: Bool = false
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 14.5, weight: .regular))
+                .foregroundStyle(isDisabled ? .tertiary : (isHovered ? .primary : .secondary))
+                .frame(width: 28, height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(isHovered && !isDisabled ? Color.primary.opacity(0.08) : .clear)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .onHover { isHovered = $0 }
+        .help(label)
+        .accessibilityLabel(accessibilityLabel ?? label)
+    }
+}
+
+private struct ChatAttachmentPreviewChip: View {
+    let url: URL
+    let onRemove: () -> Void
+    @State private var previewImage: NSImage?
+
+    private var fileSizeText: String? {
+        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey]),
+              let size = values.fileSize, size > 0 else { return nil }
+        return ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let previewImage {
+                Image(nsImage: previewImage)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 32, height: 32)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            } else {
+                Image(systemName: "paperclip")
+                    .font(.system(size: 13))
+                    .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
+                    .frame(width: 24, height: 24)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(url.lastPathComponent)
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                if let fileSizeText {
+                    Text(fileSizeText)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Button(action: onRemove) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help(L10n.string("ui.7ee8b2d0ae7ade97"))
+            .accessibilityLabel(L10n.string("ui.7ee8b2d0ae7ade97"))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .task(id: url) {
+            let ext = url.pathExtension.lowercased()
+            guard ["png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "tiff"].contains(ext) else {
+                previewImage = nil
+                return
+            }
+            previewImage = NSImage(contentsOf: url)
+        }
+    }
+}
+
+/// 原生多行桌面聊天输入器：Enter 发送（兼容中文输入法组字不误发）、Shift+Enter 换行、⌘V 粘贴图片/文件。
+private struct ChatComposerTextView: NSViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+    let isDisabled: Bool
+    let focusRequestCount: Int
+    let onSend: () -> Void
+    let onPasteImage: ((NSImage) -> Void)?
+    let onPasteFileURL: ((URL) -> Void)?
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scrollView = NSScrollView()
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+
+        let textView = ComposerNSTextView()
+        textView.delegate = context.coordinator
+        textView.isRichText = false
+        textView.importsGraphics = false
+        textView.allowsUndo = true
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.drawsBackground = false
+        textView.font = NSFont.systemFont(ofSize: 13.5)
+        textView.textColor = .labelColor
+        textView.insertionPointColor = .controlAccentColor
+        textView.textContainerInset = NSSize(width: 2, height: 4)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.widthTracksTextView = true
+        textView.placeholderText = placeholder
+        textView.onSend = { [weak coordinator = context.coordinator] in
+            coordinator?.parent.onSend()
+        }
+        textView.onPasteImage = { [weak coordinator = context.coordinator] image in
+            coordinator?.parent.onPasteImage?(image)
+        }
+        textView.onPasteFileURL = { [weak coordinator = context.coordinator] url in
+            coordinator?.parent.onPasteFileURL?(url)
+        }
+        textView.string = text
+        textView.isEditable = !isDisabled
+        textView.isSelectable = !isDisabled
+
+        scrollView.documentView = textView
+        context.coordinator.textView = textView
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        context.coordinator.parent = self
+        guard let textView = context.coordinator.textView else { return }
+        textView.placeholderText = placeholder
+        textView.isEditable = !isDisabled
+        textView.isSelectable = !isDisabled
+        if !textView.hasMarkedText(), textView.string != text {
+            context.coordinator.isUpdatingFromBinding = true
+            textView.string = text
+            textView.needsDisplay = true
+            context.coordinator.isUpdatingFromBinding = false
+        }
+        if context.coordinator.lastFocusRequest != focusRequestCount {
+            context.coordinator.lastFocusRequest = focusRequestCount
+            if !isDisabled {
+                DispatchQueue.main.async {
+                    textView.window?.makeFirstResponder(textView)
+                }
+            }
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: ChatComposerTextView
+        weak var textView: ComposerNSTextView?
+        var isUpdatingFromBinding = false
+        var lastFocusRequest = 0
+
+        init(_ parent: ChatComposerTextView) {
+            self.parent = parent
+            self.lastFocusRequest = parent.focusRequestCount
+        }
+
+        func textDidChange(_ notification: Notification) {
+            guard !isUpdatingFromBinding, let textView else { return }
+            if parent.text != textView.string {
+                parent.text = textView.string
+            }
+            textView.needsDisplay = true
+        }
+    }
+
+    final class ComposerNSTextView: NSTextView {
+        var placeholderText: String = "" {
+            didSet { if oldValue != placeholderText { needsDisplay = true } }
+        }
+        var onSend: (() -> Void)?
+        var onPasteImage: ((NSImage) -> Void)?
+        var onPasteFileURL: ((URL) -> Void)?
+
+        override func keyDown(with event: NSEvent) {
+            let isReturn = event.keyCode == 36 || event.keyCode == 76
+            if isReturn && !hasMarkedText() {
+                let modifiers = event.modifierFlags.intersection([.shift, .option, .control, .command])
+                if modifiers.contains(.shift) || modifiers.contains(.option) || modifiers.contains(.control) {
+                    insertNewline(nil)
+                } else {
+                    onSend?()
+                }
+                return
+            }
+            super.keyDown(with: event)
+        }
+
+        override func paste(_ sender: Any?) {
+            let pasteboard = NSPasteboard.general
+            let plainText = pasteboard.string(forType: .string) ?? ""
+            if plainText.isEmpty {
+                if let onPasteFileURL,
+                   let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+                   let first = urls.first, first.isFileURL {
+                    onPasteFileURL(first)
+                    return
+                }
+                if let onPasteImage, let image = NSImage(pasteboard: pasteboard) {
+                    onPasteImage(image)
+                    return
+                }
+            }
+            super.paste(sender)
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            super.draw(dirtyRect)
+            if string.isEmpty && !placeholderText.isEmpty {
+                let attributes: [NSAttributedString.Key: Any] = [
+                    .font: font ?? NSFont.systemFont(ofSize: 13.5),
+                    .foregroundColor: NSColor.placeholderTextColor
+                ]
+                let inset = textContainerInset
+                let padding = textContainer?.lineFragmentPadding ?? 5
+                let origin = NSPoint(x: inset.width + padding, y: inset.height)
+                placeholderText.draw(at: origin, withAttributes: attributes)
+            }
+        }
     }
 }
 
@@ -2644,7 +3998,7 @@ struct NewChatSheet: View {
                             Spacer()
                             if selectedUserIDs.contains(user.id) {
                                 Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(.tint)
+                                    .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                                     .accessibilityHidden(true)
                             }
                         }

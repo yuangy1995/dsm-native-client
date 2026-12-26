@@ -8,7 +8,7 @@ namespace LanStash.Infrastructure;
 public sealed partial class DsmRepository
 {
     private const string PerformanceApi = "SYNO.Core.System.Utilization";
-    public bool CanReadPerformance => SecurityCapability(PerformanceApi, 1)?.RequestFormat.Equals("FORM", StringComparison.OrdinalIgnoreCase) == true;
+    public bool CanReadPerformance => SecurityCapability(PerformanceApi, 1) is not null;
 
     public async Task<NasPerformanceSnapshot> LoadPerformanceAsync(CancellationToken cancellationToken = default)
     {
@@ -16,7 +16,11 @@ public sealed partial class DsmRepository
         if (!CanReadPerformance) throw new NotSupportedException();
         var capability = SecurityCapability(PerformanceApi, 1) ?? throw new NotSupportedException();
         var data = await _api.CallReadJsonObjectAsync(_profile, _session, capability, 1, "get",
-            new Dictionary<string, string> { ["resource"] = "all", ["type"] = "current" }, cancellationToken).ConfigureAwait(false);
+            new Dictionary<string, string>
+            {
+                ["resource"] = DsmApiClient.EncodeParameter(capability, "all"),
+                ["type"] = DsmApiClient.EncodeParameter(capability, "current"),
+            }, cancellationToken).ConfigureAwait(false);
         var cpu = Object(data, "cpu"); var memory = Object(data, "memory");
         var disk = Object(Object(data, "disk"), "total"); var volume = Object(Object(data, "space"), "total");
         var networks = Rows(data, "network");

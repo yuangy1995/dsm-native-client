@@ -148,7 +148,7 @@ macOS 支持开机/关机计划的新增、编辑、启停、移除和整体保�
 
 稳定标识 `dsm-zram`，组件 `dsm-core`，内部混合读写接口，风险 `high`。
 2026-10-02/03 官方页面确认 DSM 7.2.1-69057 Update 12，成功读取
-`SYNO.Core.Hardware.ZRAM.get` v1 的 `data.enable_zram:Boolean`。本次设备匿名归属待确认，
+`SYNO.Core.Hardware.ZRAM.get` v1 的 `data.enable_zram:Boolean`。该次观察的设备匿名归属待确认，
 不提升旧 lab-a 记录。当前响应没有容量或算法，界面不显示没有信息的行。
 
 | API / 方法 | 版本 | 业务参数 | 返回 / 用途 | 证据 |
@@ -219,7 +219,7 @@ macOS 支持开机/关机计划的新增、编辑、启停、移除和整体保�
 | Led.Brightness `update` | 无 | - | - | 提交已经设置的亮度 | - |
 | FanSpeed `get` / `set` | `dual_fan_speed` | `string` | 写入时需要 | 使用设备支持的稳定风扇模式 | `coolfan` |
 | BeepControl `get` / `set` | `fan_fail`、`volume_or_cache_crash` 或 `volume_crash`、`poweron_beep`、`poweroff_beep`、`reset_beep` | `boolean` | 按返回字段 | 故障与电源事件提示音 | 合成布尔值 |
-| Hibernation `get` / `set` | `eunit_deep_sleep`、`enable_log`、`sata_deep_sleep`、`ignore_netbios_broadcast`、`auto_poweroff_enable` | `boolean` | 按返回字段 | 外接设备、硬盘与网络唤醒节能设置 | 合成布尔值 |
+| Hibernation `get` / `set` | `eunit_deep_sleep`、`sata_deep_sleep`、`enable_log`、`ignore_netbios_broadcast`、`auto_poweroff_enable`（另读 `internal_hd_idletime`、`usb_idletime`、`support_eunit_deep_sleep`、`support_eunit_switch_mode`） | 混合（见下） | 按返回字段 | 外接设备、硬盘与网络唤醒节能设置（DSM 7.2.1-69057 Update 13 `get` 实测 `eunit_deep_sleep`/`sata_deep_sleep` 返回整型 `0`/`1`，官方 `admin_center.js` 为 `syno_checkbox` 开关语义而非分钟数；`internal_hd_idletime`/`usb_idletime` 为分钟 `integer`；`enable_log`/`ignore_netbios_broadcast`/`auto_poweroff_enable` 为原生 `boolean`；写入参数类型仍以 `static` 保留） | 合成开关值 |
 | UPS `get` / `set` | `enable`、`mode`、`delay_time`、`ups_set_safemode_until_lowbatt`、`shutdown_device`、`net_server_ip`、`snmp_server_ip` | 多类型 | 按模式 | UPS 连接方式与安全关机设置 | `SLAVE`、`120`、`<synthetic-ups-server>` |
 
 客户端只提交当前读取结果中实际变化且可修改的字段。UPS 地址字段明确存在但为空时保留
@@ -279,8 +279,8 @@ macOS 支持开机/关机计划的新增、编辑、启停、移除和整体保�
 为 Boolean。支持位为 false 时，返回当前值也不意味着该设备允许编辑；Apple 只展示
 支持项，并在写前重新确认对应字段仍可用。缺失支持位保留旧契约兼容，不捏造 false。
 
-FanSpeed 的 `cool_fan` 与 `fan_type` 决定可选模式。官方前端位标记为高=1、低=2、
-低速停转=4、全速=8；`yes` 按位提供 coolfan/quietfan/quietstop/fullfan，`single`
+FanSpeed 的 `cool_fan`（`string`）与 `fan_type`（`integer`）决定可选模式。官方前端位标记为高=1、低=2、
+低速停转=4、全速=8；`yes` 按位提供 coolfan/quietfan/quietstopfan/fullfan，`single`
 仅 quietfan/fullfan，`no` 使用 highfan/lowfan。未知模式保留当前读值，不新增猜测写值。
 修正以前显示所有模式的问题；风扇提交前按新快照允许集校验。扩展网卡对风扇最低
 档位的附加限制仍需目标硬件验证，由 NAS 保留最终拒绝权限。
@@ -311,9 +311,9 @@ macOS/共享 Apple 实施；Windows、Android、iPhone、iPad 后续适配应遵
 
 | API | 方法 | 当前状态 |
 | --- | --- | --- |
-| `SYNO.Core.ExternalDevice.Storage.USB` | `list` | 客户端只读候选适配已实现，等待真实脱敏响应验证 |
+| `SYNO.Core.ExternalDevice.Storage.USB` | `list` | 2026-12-25 DSM 7.2.1-69057 Update 13 实测 v1 / `entry.cgi` / `JSON` 空列表 `{"devices":[]}`（`read-verified`）；非空设备元素字段待验证 |
 | `SYNO.Core.ExternalDevice.Storage.USB` | `eject` | 高风险写操作，保持关闭 |
-| `SYNO.Core.ExternalDevice.Storage.eSATA` | `list` | 客户端只读候选适配已实现，等待真实脱敏响应验证 |
+| `SYNO.Core.ExternalDevice.Storage.eSATA` | `list` | 2026-12-25 DSM 7.2.1-69057 Update 13 实测 v1 / `entry.cgi` / `JSON` 空列表 `{"devices":[]}`（`read-verified`）；非空设备元素字段待验证 |
 
 客户端只接受运行时能力发现明确包含的 v1。v1 是当前客户端的保守候选范围，不代表
 静态证据已经证明目标 DSM build 提供该版本。两个列表独立发现、请求和降级。
@@ -332,7 +332,7 @@ macOS/共享 Apple 实施；Windows、Android、iPhone、iPad 后续适配应遵
 `usb_devices` / `esata_devices` 容器读取：
 
 - 标识：`id` / `device_id` / `storage_id`，只接受字母、数字及 `._-:`；缺失时使用
-  本次快照内的临时标识，不得作为写目标；
+  当次快照内的临时标识，不得作为写目标；
 - 名称：`display_name` / `name` / `model`，限制长度，包含路径分隔符时丢弃；
 - 状态：`status` / `state`，只归一为可用、正在使用、不可用或未知；
 - 总容量：只接受单位明确的 `capacity_bytes` / `total_bytes` / `size_bytes`；
@@ -482,3 +482,53 @@ Android 的正常提交与模糊提交确认最多执行 6 次只读回读，每
   未验证。不同 DSM build、HDD/SSD 类型和 USB/eSATA 扩展设备的字段与错误码差异尚未验证。
 - Windows 已有读取、启停核心与原生调用链合成证据，真实检测和辅助功能仍待验收；iPhone、iPad 需回归共享
   Apple 读取改动；Android A7 当前实现见下，专用硬盘、真实 DSM 与设备交互仍待验收。
+
+<a id="dsm-hardware-and-external-extended"></a>
+## DSM 硬件信息、外接蓝牙/打印机与电源扩展内部 API
+
+### 标识与范围
+
+| 字段 | 值 |
+| --- | --- |
+| 端点或端点组标识 | `dsm-hardware-and-external-extended` |
+| 项目组件标识 | `dsm-core` |
+| 所属范围 | DSM 硬件与外接设备 |
+| 能力名称 | DSM 硬件内存布局/带外管理/风扇/面板与外接蓝牙、打印机、默认权限扩展接口 |
+| 分类 | `internal` |
+| 操作性质 | `mixed` |
+| 风险等级 | `high` |
+| 证据等级 | `static` + 部分 `read-verified`（18 个 API；13 个已提取方法候选、11 个含参数候选、12 个含响应字段/骨架，其中 3 个完成脱敏只读响应骨架核验，5 个未提取方法） |
+| 覆盖环境 | 待归属观察（DSM `7.2.1-69057 Update 13`，见 [2026-12-25 全量只读能力与前端静态发现](../environments/INDEX.md#2026-12-25-full-api-static-discovery)） |
+
+### 请求契约与静态提取明细
+
+- **路径与编码**：运行时统一经 `SYNO.API.Info` 发现真实路径（本快照涉及 `/webapi/entry.cgi`）与 `requestFormat`（`JSON` 格式须对表单值逐字段做 JSON 编码）。
+- **HTTP 方法与鉴权**：默认 `POST`（只读查询部分支持 `GET`），使用现有 DSM 会话 Cookie 与 `X-SYNO-TOKEN` 请求头；不记录或拼接会话凭据到 URL。
+- **静态边界**：下表参数键与响应字段键提取自官方前端脚本静态调用上下文，不代表字段完整列表、必填性或运行时成功响应；标记为“未知（不猜测）”的项不得凭空构造请求。
+
+| API 名称 | 注册版本 / 路径与格式 | 静态提取方法（及调用版本） | 请求参数候选键 | 响应字段候选键 | 静态来源 |
+| --- | --- | --- | --- | --- | --- |
+| `SYNO.Core.ExternalDevice.Bluetooth` | `v1–v2` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.ExternalDevice.Bluetooth.Device` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.ExternalDevice.Bluetooth.Settings` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.ExternalDevice.DefaultPermission` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`set` (v1) | `limit`、`offset` | `comment`、`display`、`domain`、`is_admin`、`is_custom`、`is_deny`、`is_readonly`、`is_writable`、`items`、`name`、`role`、`total` 等 | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.ExternalDevice.Printer` | `v1` / `entry.cgi` (JSON) | `clean` (v1)、`list` (v1)、`print_test` (v1) | `printer_id`、`additional` | `read-verified`（`list` v1）：`{"printers":"array"}`；静态补充：`cups_name`、`driver_brand`、`driver_model`、`enable_airprint`、`fit_to_page`、`google_cloud_print` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.ExternalDevice.Printer.Driver` | `v1` / `entry.cgi` (JSON) | `list` (v1) | 静态调用未提取显式键名（待实机观察） | 静态调用未提取显式字段（待实机观察） | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.ExternalDevice.Printer.Network` | `v1` / `entry.cgi` (JSON) | `create` (v1)、`set` (v1) | `dev_id`、`printer_id` | `code` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.ExternalDevice.Printer.Network.Host` | `v1` / `entry.cgi` (JSON) | `get` (v1) | `ip` | `code` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.ExternalDevice.Printer.OAuth` | `v1` / `entry.cgi` (JSON) | `get` (v1) | 静态调用未提取显式键名（待实机观察） | `read-verified`（`get` v1）：`{"OAuth":"boolean","account":"string"}`；静态补充：`account`、`code` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.ExternalDevice.Printer.USB` | `v1` / `entry.cgi` (JSON) | `release_mfp` (v1)、`set` (v1) | `printer_id` | `code` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.ExternalDevice.Storage.EUnit` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.ExternalDevice.Storage.Setting` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`set` (v1) | `delalloc`、`forbid_usb`、`non_admin_eject`、`reboot_warning` | `read-verified`（`get` v1）：`{"delalloc":"boolean","forbid_usb":"boolean","needReboot":"boolean","non_admin_eject":"boolean","setting":"boolean","support_exfat_mkfs":"boolean"}`；静态补充：`dev_title`、`status`、`delalloc`、`forbid_usb`、`non_admin_eject`、`reboot_warning` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Hardware.LCM` | `v1` / `entry.cgi` (JSON) | `set` (v1) | `enable_password`、`password`、`password_confirm`、`set` | `enable_password`、`password`、`password_confirm` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Hardware.MemoryLayout` | `v1` / `entry.cgi` (JSON) | `set` (v1) | `memory_layout`、`set`、`id`、`name` | `memory_layout` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Hardware.OOBManagement` | `v1` / `entry.cgi` (JSON) | `exec` (v1)、`list_blocked_ipv4` (v1)、`set`、`update` (v1) | `command`、`oob_ifname`、`limit`、`offset`、`oob_password`、`oob_username` | `datetimesec`、`ip`、`ip_info`、`record_date`、`total` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Hardware.RemoteFanStatus` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.Hardware.SpectreMeltdown` | `v1` / `entry.cgi` (JSON) | `set` (v1) | `enable_spectre_meltdown_mitigation`、`set` | `enable_spectre_meltdown_mitigation` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Hardware.VideoTranscoding` | `v1` / `entry.cgi` (JSON) | `set` (v1) | `enable_video_transcoding`、`set`、`id`、`name` | `enable_video_transcoding` | `modules/AdminCenter/admin_center.js` |
+
+### 权限、副作用与降级
+
+- **权限与能力探测**：调用前必须先通过 `SYNO.API.Info` 确认目标 API 名称与版本在当前 NAS 注册范围内，并结合当前账号角色与套件授权判定可用性；不得按 DSM 或套件精确版本号白名单禁用。
+- **副作用与安全约束**：包含配置修改、任务控制、文件/数据写入或同步策略变更候选；禁止仅凭静态提取结果直接放开写操作，调用前须先完成能力发现、账号权限检查、用户确认与结果复查。
+- **失败语义与降级**：目标 API 缺失、版本不支持、套件未运行或返回 `101`/`102`/`103`/`105`/`106` 等通用错误时，按[通用标准](../../reference/common.md)局部降级对应功能分区，不阻断无关页面；结果未知的写操作仅查询状态，不盲目重放。

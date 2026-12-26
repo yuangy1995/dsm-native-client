@@ -16,7 +16,6 @@ public sealed partial class AppViewModel : ObservableObject
     private readonly IProtectedTaskStore _crossNasStore = WindowsProtectedTaskStore.CrossNas;
     private readonly IProtectedTaskStore _photosUploadsStore = WindowsProtectedTaskStore.PhotosUploads;
     private readonly IProtectedTaskStore _photosManagementStore = WindowsProtectedTaskStore.PhotosManagement;
-    private readonly IProtectedTaskStore _officeEditingStore = WindowsProtectedTaskStore.OfficeEditing;
     private readonly IProtectedTaskStore _downloadActionsStore = WindowsProtectedTaskStore.DownloadActions;
     private readonly IProtectedTaskStore _nasManagementStore = WindowsProtectedTaskStore.NasManagement;
     private IDsmApiClient? _api;
@@ -49,8 +48,6 @@ public sealed partial class AppViewModel : ObservableObject
 
     public AppViewModel()
     {
-        OfficeEdits = new(ValidateOfficeLocationAsync);
-        OfficeEdits.StartMonitoring();
         Features.Settings.AppSettingsService.Current.Changed += ChatSettingsChanged;
     }
 
@@ -298,13 +295,11 @@ public sealed partial class AppViewModel : ObservableObject
                 _crossNasStore,
                 _photosUploadsStore,
                 _photosManagementStore,
-                _officeEditingStore,
                 _downloadActionsStore,
                 _nasManagementStore,
                 configuredProfile: input.Profile,
                 consoleUsesSystemTrust: !connectionContext.UsesPinnedCertificate || connection.Source == DsmConnectionSource.QuickConnectRelay);
             await repository.InitializeCrossNasRecoveryAsync().ConfigureAwait(true);
-            await repository.InitializeOfficeRecoveryAsync().ConfigureAwait(true);
             _connectionAttempts.ThrowIfNotCurrent(attempt);
             await SaveProfileForAttemptAsync(input.Profile, attempt).ConfigureAwait(true);
             _connectionAttempts.ThrowIfNotCurrent(attempt);
@@ -424,13 +419,11 @@ public sealed partial class AppViewModel : ObservableObject
                 _crossNasStore,
                 _photosUploadsStore,
                 _photosManagementStore,
-                _officeEditingStore,
                 _downloadActionsStore,
                 _nasManagementStore,
                 configuredProfile: profile,
                 consoleUsesSystemTrust: !connectionContext.UsesPinnedCertificate || connection.Source == DsmConnectionSource.QuickConnectRelay);
             await repository.InitializeCrossNasRecoveryAsync().ConfigureAwait(true);
-            await repository.InitializeOfficeRecoveryAsync().ConfigureAwait(true);
             _connectionAttempts.ThrowIfNotCurrent(attempt);
             // 恢复只加载本机会话；实际模块自行处理过期与权限，不能要求套件账号拥有文件权限。
             DsmRepository.RegisterRepository(connection.Profile.Id, repository);
@@ -559,7 +552,6 @@ public sealed partial class AppViewModel : ObservableObject
 
     public async Task RemoveProfileAsync(NasProfile profile)
     {
-        DisconnectOffice(profile.Id);
         var mappings = _cloudDrives.Mappings
                      .Where(item => item.ProfileId == profile.Id)
                      .ToArray();
@@ -877,9 +869,6 @@ public sealed partial class AppViewModel : ObservableObject
         bool enabled, bool confirmed, CancellationToken token)
     {
         RequireWritebackProfile(mapping);
-        if (enabled && Repository is IOfficeEditingRepository office && office.HasOfficeSessionWithin(
-            mapping.Scope.Kind == DesktopDriveScopeKind.AllShares ? "/" : mapping.Scope.FolderPath!))
-            throw new InvalidOperationException("office.cloud-writeback-conflict");
         var result = await _cloudDrives.ConfigureWritebackAsync(mapping, enabled, confirmed, token).ConfigureAwait(true);
         DesktopDriveProgressChanged?.Invoke(this, EventArgs.Empty);
         return result;
@@ -997,9 +986,7 @@ public sealed partial class AppViewModel : ObservableObject
         Features.Settings.AppSettingsService.Current.Changed -= ChatSettingsChanged;
         DetachActiveWorkspace();
         foreach (var id in _connectedWorkspaces.Keys.ToArray()) ReleaseWorkspace(id);
-        foreach (var cancellation in _officeConnectionReads.Values.ToArray()) cancellation.Cancel();
         await Task.WhenAll(_workspaceDisposals.Concat(_logoutTasks));
-        OfficeEdits.Dispose();
         foreach (var cancellation in _desktopDriveTasks.Values)
         {
             cancellation.Cancel();
@@ -1034,7 +1021,6 @@ public sealed partial class AppViewModel : ObservableObject
         ActiveConnectionProfile = connectionProfile;
         Session = session;
         Repository = repository;
-        if (repository is IOfficeEditingRepository office) _ = AttachOfficeRepositoryAsync(office);
         ActiveConnectionSource = connectionSource;
         ClearCertificateChallenge();
         AvailableModules.Clear();

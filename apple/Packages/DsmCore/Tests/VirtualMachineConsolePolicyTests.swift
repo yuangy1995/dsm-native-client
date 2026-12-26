@@ -17,10 +17,12 @@ final class VirtualMachineConsolePolicyTests: XCTestCase {
     }
     func test原生网络只接受固定目录与已记录图标() throws {
         let value = try policy()
-        for path in ["app.js?v=2.6.5-12202", "app/locale/zh.json", "app/sounds/bell.oga", "core/rfb.js"] {
+        for path in ["app.js?v=2.6.5-12202", "app/locale/zh.json", "app/sounds/bell.oga", "app/sounds/bell.mp3", "core/rfb.js"] {
             let url = try XCTUnwrap(URL(string: path, relativeTo: value.documentURL)?.absoluteURL)
             XCTAssertNotNil(value.mediaType(for: url), path)
         }
+        let mp3 = try XCTUnwrap(URL(string: "app/sounds/bell.mp3", relativeTo: value.documentURL)?.absoluteURL)
+        XCTAssertEqual(value.mediaType(for: mp3), "audio/mpeg")
         let icon = try XCTUnwrap(URL(string: "../images/VirtualManagement_32.png", relativeTo: value.documentURL)?.absoluteURL)
         XCTAssertEqual(value.mediaType(for: icon), "image/png")
         for path in ["/webapi/entry.cgi", "/webman/3rdparty/Virtualization/noVNC/vnc.html?x=1", "/webman/3rdparty/Virtualization/noVNC/app.js?api=delete", "/webman/3rdparty/Virtualization/noVNC/%2e%2e/private.js", "/webman/3rdparty/Virtualization/images/VirtualManagement_128.png"] {
@@ -57,5 +59,13 @@ final class VirtualMachineConsolePolicyTests: XCTestCase {
             XCTAssertThrowsError(try VirtualMachineConsolePolicy(baseURL: XCTUnwrap(URL(string: "https://example.invalid")), machineID: id, name: "Synthetic", keyboardLayout: "en-us"))
         }
         XCTAssertThrowsError(try VirtualMachineConsolePolicy(baseURL: XCTUnwrap(URL(string: "https://example.invalid")), machineID: "vm-1", name: "Synthetic", keyboardLayout: "Default"))
+    }
+    func test以太网卡标识支持物理口与OVS桥接物理口() {
+        XCTAssertTrue(NasEthernetInterface.isSupportedInterfaceID("eth0"))
+        XCTAssertTrue(NasEthernetInterface.isSupportedInterfaceID("ovs_eth0"))
+        XCTAssertTrue(NasEthernetInterface.isSupportedInterfaceID("ovs_eth1"))
+        XCTAssertFalse(NasEthernetInterface.isSupportedInterfaceID("lo"))
+        XCTAssertFalse(NasEthernetInterface.isSupportedInterfaceID("tun0"))
+        XCTAssertFalse(NasEthernetInterface.isSupportedInterfaceID("ovs_eth0;bad"))
     }
 }

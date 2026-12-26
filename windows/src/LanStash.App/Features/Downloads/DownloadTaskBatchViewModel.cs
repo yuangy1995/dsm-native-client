@@ -5,7 +5,7 @@ using LanStash.Domain;
 
 namespace LanStash.App.Features.Downloads;
 
-public enum DownloadBatchAction { Pause, Resume, RemoveTask, FinishIncomplete, EditDestination }
+public enum DownloadBatchAction { Pause, Resume, RemoveTask, FinishIncomplete, FinishSeeding, EditDestination }
 public enum DownloadBatchState { NotStarted, Running, Confirmed, Failed, NeedsReview, Stopped }
 public sealed record DownloadBatchChoice(string Id, string Title, DownloadTask Task);
 public sealed record DownloadBatchResult(string Id, string Title, DownloadBatchState State, bool FinishIncomplete = false)
@@ -30,6 +30,7 @@ internal sealed class DownloadTaskBatchViewModel(IDownloadStationRepository repo
     private DownloadTaskActionRequest? _request;
     public DownloadCreateOptionsViewModel Options { get; } = new(folders);
     public bool CanFinishIncomplete => repository.CanFinishIncomplete;
+    public bool CanFinishSeeding => repository.CanFinishSeeding;
     public bool HasDestination => Action != DownloadBatchAction.EditDestination || Options.Destination is not null;
     private readonly Dictionary<string, DownloadTask> _confirmedTasks = new(StringComparer.Ordinal);
     private readonly HashSet<string> _removedIds = new(StringComparer.Ordinal);
@@ -79,13 +80,14 @@ internal sealed class DownloadTaskBatchViewModel(IDownloadStationRepository repo
         finally { if (!_disposed && generation == _generation) { IsLoading = false; Changed(); } }
     }
     public void SetAction(DownloadBatchAction action)
-    { if (_disposed || IsBusy || HasPending || action == DownloadBatchAction.FinishIncomplete && !CanFinishIncomplete) return; Action = action; _request = null; _steps = []; Results = []; BuildChoices(); Changed(); }
-    private void BuildChoices() => Choices = _tasks.Where(task => Supports(Action, task.State)).Select(task => new DownloadBatchChoice(task.Id, task.Title, task)).ToArray();
+    { if (_disposed || IsBusy || HasPending || action == DownloadBatchAction.FinishIncomplete && !CanFinishIncomplete || action == DownloadBatchAction.FinishSeeding && !CanFinishSeeding) return; Action = action; _request = null; _steps = []; Results = []; BuildChoices(); Changed(); }
+    private void BuildChoices() => Choices = _tasks.Where(task => Supports(Action, task.State) && (Action != DownloadBatchAction.FinishSeeding || task.Downloaded is null or > 0)).Select(task => new DownloadBatchChoice(task.Id, task.Title, task)).ToArray();
     internal static bool Supports(DownloadBatchAction action, DownloadTaskState state) => action switch
     {
         DownloadBatchAction.Pause => state is DownloadTaskState.Waiting or DownloadTaskState.Downloading or DownloadTaskState.Checking or DownloadTaskState.Seeding,
         DownloadBatchAction.Resume => state == DownloadTaskState.Paused,
         DownloadBatchAction.FinishIncomplete => state != DownloadTaskState.Unknown && state != DownloadTaskState.Finished,
+        DownloadBatchAction.FinishSeeding => state == DownloadTaskState.Seeding,
         _ => true,
     };
     public async Task StartAsync(IReadOnlyList<string> ids)
@@ -96,7 +98,8 @@ internal sealed class DownloadTaskBatchViewModel(IDownloadStationRepository repo
         _steps = selected.Select(id => new Step(Choices.Single(choice => choice.Id == id).Task)).ToArray();
         _request = new(repository.ProfileId, Guid.NewGuid(), Action switch
         { DownloadBatchAction.Pause => DownloadActionKind.Pause, DownloadBatchAction.Resume => DownloadActionKind.Resume,
-            DownloadBatchAction.RemoveTask => DownloadActionKind.Remove, DownloadBatchAction.FinishIncomplete => DownloadActionKind.FinishIncomplete, _ => DownloadActionKind.EditDestination },
+            DownloadBatchAction.RemoveTask => DownloadActionKind.Remove, DownloadBatchAction.FinishIncomplete => DownloadActionKind.FinishIncomplete,
+            DownloadBatchAction.FinishSeeding => DownloadActionKind.FinishSeeding, _ => DownloadActionKind.EditDestination },
             _steps.Select(step => step.Task).ToArray(), Action == DownloadBatchAction.EditDestination ? Options.Destination : null);
         await RunAsync(reviewOnly: false, first: true);
     }

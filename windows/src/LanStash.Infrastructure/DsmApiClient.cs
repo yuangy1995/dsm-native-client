@@ -225,10 +225,18 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
                     "SYNO.Core.Hardware.BeepControl" or "SYNO.Core.Hardware.Hibernation" or "SYNO.Core.ExternalDevice.UPS" => requiredVersion == 1,
                 _ => false,
             });
+        var jsonNasDetailsAndFiles = capability.RequestFormat.Equals("JSON", StringComparison.OrdinalIgnoreCase) &&
+            (capability.Name == "SYNO.FileStation.List" && requiredVersion == 2 && method is "list" or "list_share" ||
+                capability.Name == "SYNO.FileStation.Info" && requiredVersion == 2 && method == "get" ||
+                capability.Name == "SYNO.FileStation.VirtualFolder" && requiredVersion == 2 && method == "list" ||
+                capability.Name == "SYNO.Core.Upgrade.Server" && requiredVersion == 3 && method == "check" ||
+                capability.Name == "SYNO.Core.System.Utilization" && requiredVersion == 1 && method == "get" ||
+                capability.Name is "SYNO.Core.System.Process" or "SYNO.Core.System.ProcessGroup" && requiredVersion == 1 && method == "list" ||
+                capability.Name == "SYNO.LogCenter.History" && requiredVersion == 1 && method == "list");
         if (!string.Equals(capability.RequestFormat, "FORM", StringComparison.OrdinalIgnoreCase) &&
             !(desktopPrivileges && capability.RequestFormat.Equals("JSON", StringComparison.OrdinalIgnoreCase)) &&
             !(fileInfoRead && capability.RequestFormat.Equals("JSON", StringComparison.OrdinalIgnoreCase)) &&
-            !jsonSystemLogs && !jsonRemoteMountInventory && !jsonFavoriteList && !jsonFileBackground && !jsonChatMembers && !jsonNasServiceRead && !(taskRead && capability.RequestFormat.Equals("JSON", StringComparison.OrdinalIgnoreCase)) &&
+            !jsonSystemLogs && !jsonRemoteMountInventory && !jsonFavoriteList && !jsonFileBackground && !jsonChatMembers && !jsonNasServiceRead && !jsonNasDetailsAndFiles && !(taskRead && capability.RequestFormat.Equals("JSON", StringComparison.OrdinalIgnoreCase)) &&
             !((ethernetList || ethernetDetail || dosRead || ddnsList || packageList || directoryList || powerInfo || connectionList) && capability.RequestFormat.Equals("JSON", StringComparison.OrdinalIgnoreCase)) &&
             !((regionZones || ledStatic || diskRead || diskOverview || remoteAccessRead || powerScheduleRead || externalStorageRead || zramRead || rebootRequiredRead) && capability.RequestFormat.Equals("JSON", StringComparison.OrdinalIgnoreCase)))
         {
@@ -426,7 +434,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
         CancellationToken cancellationToken = default)
     {
         if (!ValidMutationCapability(profile, session, capability,
-                "SYNO.FileStation.CreateFolder", 2) ||
+                "SYNO.FileStation.CreateFolder", 2, allowJson: true) ||
             !ValidMutationPath(parentPath, allowSharedRoot: false) || !ValidMutationName(name))
         {
             return Task.FromResult(new FileMutationTransportResult(
@@ -436,7 +444,9 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
         return SendFileMutationFormAsync(profile, session, capability, 2, "create",
             new Dictionary<string, string>
             {
-                ["folder_path"] = parentPath, ["name"] = name, ["force_parent"] = "false",
+                ["folder_path"] = EncodeParameter(capability, parentPath),
+                ["name"] = EncodeParameter(capability, name),
+                ["force_parent"] = "false",
             }, cancellationToken, permissionProbe: false);
     }
 
@@ -446,7 +456,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
         CancellationToken cancellationToken = default)
     {
         if (!ValidMutationCapability(profile, session, capability,
-                "SYNO.FileStation.Rename", 2) ||
+                "SYNO.FileStation.Rename", 2, allowJson: true) ||
             !ValidMutationPath(path, allowSharedRoot: false) || !ValidMutationName(newName))
         {
             return Task.FromResult(new FileMutationTransportResult(
@@ -482,7 +492,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
         CancellationToken cancellationToken = default)
     {
         if (!ValidMutationCapability(profile, session, capability,
-                "SYNO.FileStation.CopyMove", 3) ||
+                "SYNO.FileStation.CopyMove", 3, allowJson: true) ||
             !ValidMutationPath(sourcePath, allowSharedRoot: false) ||
             !ValidMutationPath(destinationDirectoryPath, allowSharedRoot: false))
         {
@@ -501,7 +511,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
             ["version"] = "3",
             ["method"] = "start",
             ["path"] = JsonSerializer.Serialize(new[] { sourcePath }),
-            ["dest_folder_path"] = destinationDirectoryPath,
+            ["dest_folder_path"] = EncodeParameter(capability, destinationDirectoryPath),
             ["remove_src"] = removeSource ? "true" : "false",
             ["overwrite"] = overwrite ? "true" : "false",
             ["accurate_progress"] = "true",
@@ -585,7 +595,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
         CancellationToken cancellationToken = default)
     {
         if (!ValidMutationCapability(profile, session, capability,
-                "SYNO.FileStation.CopyMove", 3) || !ValidCopyMoveTaskId(taskId))
+                "SYNO.FileStation.CopyMove", 3, allowJson: true) || !ValidCopyMoveTaskId(taskId))
             return new(FileCopyMoveTaskTransportStatus.Unsupported,
                 MutationErrorCategory.Unsupported, "file.copy-move.status-unsupported");
         var values = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -593,7 +603,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
             ["api"] = capability.Name,
             ["version"] = "3",
             ["method"] = "status",
-            ["taskid"] = taskId,
+            ["taskid"] = EncodeParameter(capability, taskId),
             ["_sid"] = session.Sid,
         };
         using var request = new HttpRequestMessage(HttpMethod.Post,
@@ -639,7 +649,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
         CancellationToken cancellationToken)
     {
         if (!ValidMutationCapability(profile, session, capability,
-                "SYNO.FileStation.Delete", 2) ||
+                "SYNO.FileStation.Delete", 2, allowJson: true) ||
             !ValidMutationPath(sourcePath, allowSharedRoot: false))
         {
             return new(FileMutationTransportStatus.Unsupported,
@@ -739,7 +749,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
         CancellationToken cancellationToken = default)
     {
         if (!ValidMutationCapability(profile, session, capability,
-                "SYNO.FileStation.Delete", 2) || !ValidCopyMoveTaskId(taskId))
+                "SYNO.FileStation.Delete", 2, allowJson: true) || !ValidCopyMoveTaskId(taskId))
             return new(FileRecycleTaskTransportStatus.Unsupported,
                 MutationErrorCategory.Unsupported, "file.recycle.status-unsupported");
         var values = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -747,7 +757,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
             ["api"] = capability.Name,
             ["version"] = "2",
             ["method"] = "status",
-            ["taskid"] = taskId,
+            ["taskid"] = EncodeParameter(capability, taskId),
             ["_sid"] = session.Sid,
         };
         using var request = new HttpRequestMessage(HttpMethod.Post,
@@ -791,7 +801,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
         CancellationToken cancellationToken = default)
     {
         if (!ValidMutationCapability(profile, session, capability,
-                "SYNO.FileStation.Compress", 3) ||
+                "SYNO.FileStation.Compress", 3, allowJson: true) ||
             options is null || !options.IsValid ||
             sourcePaths is null || sourcePaths.Count == 0 ||
             sourcePaths.Any(path => !ValidMutationPath(path, allowSharedRoot: false)) ||
@@ -813,13 +823,13 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
             ["version"] = "3",
             ["method"] = "start",
             ["path"] = JsonSerializer.Serialize(sourcePaths),
-            ["dest_file_path"] = destinationPath,
-            ["format"] = options.FormatValue,
-            ["level"] = options.LevelValue,
-            ["mode"] = "add",
+            ["dest_file_path"] = EncodeParameter(capability, destinationPath),
+            ["format"] = EncodeParameter(capability, options.FormatValue),
+            ["level"] = EncodeParameter(capability, options.LevelValue),
+            ["mode"] = EncodeParameter(capability, "add"),
             ["_sid"] = session.Sid,
         };
-        if (!string.IsNullOrEmpty(options.Password)) values["password"] = options.Password;
+        if (!string.IsNullOrEmpty(options.Password)) values["password"] = EncodeParameter(capability, options.Password);
         using var request = new HttpRequestMessage(HttpMethod.Post,
             ResolveSafeApiUri(profile, capability.Path))
         { Content = CreateSessionFormContent(values, session) };
@@ -900,7 +910,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
             CancellationToken cancellationToken = default)
     {
         if (!ValidMutationCapability(profile, session, capability,
-                "SYNO.FileStation.Compress", 3) || !ValidArchiveCompressionTaskId(taskId))
+                "SYNO.FileStation.Compress", 3, allowJson: true) || !ValidArchiveCompressionTaskId(taskId))
         {
             return new(FileArchiveCompressionTaskTransportStatus.Unsupported,
                 MutationErrorCategory.Unsupported,
@@ -911,7 +921,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
             ["api"] = capability.Name,
             ["version"] = "3",
             ["method"] = "status",
-            ["taskid"] = taskId,
+            ["taskid"] = EncodeParameter(capability, taskId),
             ["_sid"] = session.Sid,
         };
         using var request = new HttpRequestMessage(HttpMethod.Post,
@@ -952,7 +962,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
         CancellationToken cancellationToken = default)
     {
         if (!ValidMutationCapability(profile, session, capability,
-                "SYNO.FileStation.Compress", 3) || !ValidArchiveCompressionTaskId(taskId))
+                "SYNO.FileStation.Compress", 3, allowJson: true) || !ValidArchiveCompressionTaskId(taskId))
         {
             return new(FileMutationTransportStatus.Unsupported,
                 MutationErrorCategory.Unsupported,
@@ -963,7 +973,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
             ["api"] = capability.Name,
             ["version"] = "3",
             ["method"] = "stop",
-            ["taskid"] = taskId,
+            ["taskid"] = EncodeParameter(capability, taskId),
             ["_sid"] = session.Sid,
         };
         using var request = new HttpRequestMessage(HttpMethod.Post,
@@ -1016,7 +1026,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
         FileArchiveExtractionOptions options, CancellationToken cancellationToken = default)
     {
         if (!ValidMutationCapability(profile, session, capability,
-                "SYNO.FileStation.Extract", 2) ||
+                "SYNO.FileStation.Extract", 2, allowJson: true) ||
             options is null || !options.IsValid ||
             !ValidMutationPath(sourcePath, allowSharedRoot: false))
             throw new NotSupportedException("file.archive-extraction.list-unsupported");
@@ -1035,13 +1045,13 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
                 cancellationToken.ThrowIfCancellationRequested();
                 var values = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    ["api"] = capability.Name, ["version"] = "2", ["method"] = "list", ["file_path"] = sourcePath,
+                    ["api"] = capability.Name, ["version"] = "2", ["method"] = "list", ["file_path"] = EncodeParameter(capability, sourcePath),
                     ["item_id"] = folder.Id.ToString(CultureInfo.InvariantCulture),
                     ["offset"] = offset.ToString(CultureInfo.InvariantCulture), ["limit"] = "200",
-                    ["sort_by"] = "name", ["sort_direction"] = "asc", ["_sid"] = session.Sid,
+                    ["sort_by"] = EncodeParameter(capability, "name"), ["sort_direction"] = EncodeParameter(capability, "asc"), ["_sid"] = session.Sid,
                 };
-                if (!string.IsNullOrEmpty(options.Password)) values["password"] = options.Password;
-                if (options.Codepage is not null) values["codepage"] = options.Codepage;
+                if (!string.IsNullOrEmpty(options.Password)) values["password"] = EncodeParameter(capability, options.Password);
+                if (options.Codepage is not null) values["codepage"] = EncodeParameter(capability, options.Codepage);
                 using var request = new HttpRequestMessage(HttpMethod.Post, ResolveSafeApiUri(profile, capability.Path))
                 { Content = CreateSessionFormContent(values, session) };
                 AddMutationRequestHeaders(request, profile, session);
@@ -1120,7 +1130,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
         FileArchiveExtractionOptions options, CancellationToken cancellationToken = default)
     {
         if (!ValidMutationCapability(profile, session, capability,
-                "SYNO.FileStation.Extract", 2) ||
+                "SYNO.FileStation.Extract", 2, allowJson: true) ||
             options is null || !options.IsValid ||
             !ValidMutationPath(sourcePath, allowSharedRoot: false) ||
             !ValidMutationPath(destinationFolder, allowSharedRoot: false))
@@ -1140,17 +1150,17 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
             ["api"] = capability.Name,
             ["version"] = "2",
             ["method"] = "start",
-            ["file_path"] = sourcePath,
-            ["dest_folder_path"] = destinationFolder,
+            ["file_path"] = EncodeParameter(capability, sourcePath),
+            ["dest_folder_path"] = EncodeParameter(capability, destinationFolder),
             ["overwrite"] = options.Overwrite ? "true" : "false",
             ["keep_dir"] = options.KeepDirectoryStructure ? "true" : "false",
             ["create_subfolder"] = options.CreateSubfolder ? "true" : "false",
             ["_sid"] = session.Sid,
         };
-        if (!string.IsNullOrEmpty(options.Password)) values["password"] = options.Password;
-        if (options.Codepage is not null) values["codepage"] = options.Codepage;
+        if (!string.IsNullOrEmpty(options.Password)) values["password"] = EncodeParameter(capability, options.Password);
+        if (options.Codepage is not null) values["codepage"] = EncodeParameter(capability, options.Codepage);
         if (options.SelectedItems is { } selected)
-            values["item_id"] = string.Join(",", selected.Select(item => item.Id!.Value.ToString(CultureInfo.InvariantCulture)));
+            values["item_id"] = EncodeParameter(capability, string.Join(",", selected.Select(item => item.Id!.Value.ToString(CultureInfo.InvariantCulture))));
         using var request = new HttpRequestMessage(HttpMethod.Post,
             ResolveSafeApiUri(profile, capability.Path))
         { Content = CreateSessionFormContent(values, session) };
@@ -1231,7 +1241,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
             CancellationToken cancellationToken = default)
     {
         if (!ValidMutationCapability(profile, session, capability,
-                "SYNO.FileStation.Extract", 2) || !ValidArchiveCompressionTaskId(taskId))
+                "SYNO.FileStation.Extract", 2, allowJson: true) || !ValidArchiveCompressionTaskId(taskId))
         {
             return new(FileArchiveExtractionTaskTransportStatus.Unsupported,
                 MutationErrorCategory.Unsupported,
@@ -1242,7 +1252,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
             ["api"] = capability.Name,
             ["version"] = "2",
             ["method"] = "status",
-            ["taskid"] = taskId,
+            ["taskid"] = EncodeParameter(capability, taskId),
             ["_sid"] = session.Sid,
         };
         using var request = new HttpRequestMessage(HttpMethod.Post,
@@ -1283,7 +1293,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
             CancellationToken cancellationToken = default)
     {
         if (!ValidMutationCapability(profile, session, capability,
-                "SYNO.FileStation.Extract", 2) || !ValidArchiveCompressionTaskId(taskId))
+                "SYNO.FileStation.Extract", 2, allowJson: true) || !ValidArchiveCompressionTaskId(taskId))
         {
             return new(FileMutationTransportStatus.Unsupported,
                 MutationErrorCategory.Unsupported,
@@ -1294,7 +1304,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
             ["api"] = capability.Name,
             ["version"] = "2",
             ["method"] = "stop",
-            ["taskid"] = taskId,
+            ["taskid"] = EncodeParameter(capability, taskId),
             ["_sid"] = session.Sid,
         };
         using var request = new HttpRequestMessage(HttpMethod.Post,
@@ -1649,7 +1659,7 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
             ["version"] = "2",
             ["method"] = "download",
             ["path"] = JsonSerializer.Serialize(new[] { remotePath }),
-            ["mode"] = "download",
+            ["mode"] = EncodeParameter(capability, "download"),
         };
         var query = string.Join(
             "&",
@@ -1819,10 +1829,9 @@ public sealed partial class DsmApiClient(HttpClient httpClient) : IDsmApiClient
                 StringComparison.Ordinal) ||
             capability.MinVersion > 2 ||
             capability.MaxVersion < 2 ||
-            !string.Equals(
-                capability.RequestFormat,
-                "MULTIPART",
-                StringComparison.OrdinalIgnoreCase) ||
+            !(string.Equals(capability.RequestFormat, "MULTIPART", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(capability.RequestFormat, "JSON", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(capability.RequestFormat, "FORM", StringComparison.OrdinalIgnoreCase)) ||
             !IsSafeWebApiPath(capability.Path))
         {
             return new FileUploadTransportResult(

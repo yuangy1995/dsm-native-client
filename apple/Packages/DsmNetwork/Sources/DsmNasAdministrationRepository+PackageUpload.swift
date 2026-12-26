@@ -106,9 +106,17 @@ extension DsmNasAdministrationRepository {
         try await packageInstallFeasibility([expected.packageID])
         let settings = try await call(DsmAPIName.corePackageSetting, method: "get", version: 1,
             parameters: ["option": .string(packageMetadata(checked, "install_on_cold_storage")?.scalarBoolean == true ? "include_cold_storage" : "")])
-        let defaultSettings = try await call(DsmAPIName.corePackageSettingVolume, method: "get", version: 1)
+        let defaultSettings: DsmDynamicJSON?
+        do {
+            defaultSettings = try await call(DsmAPIName.corePackageSettingVolume, method: "get", version: 1)
+        } catch let error as AppError where error.dsmCode == 4501 {
+            // DSM 未配置默认安装卷时固定返回 4501，保留已有 volume_list 供用户选择。
+            defaultSettings = nil
+        }
         let volumes = try packageVolumes(settings["volume_list"])
-        let defaultVolume = defaultSettings.string(["default_vol"]) ?? (volumes.count == 1 ? volumes[0].id : "")
+        let configuredDefault = defaultSettings?.string(["default_vol"])
+            ?? settings.string(["default_vol"]).flatMap { $0 == "no_default_vol" ? nil : $0 }
+        let defaultVolume = configuredDefault ?? (volumes.count == 1 ? volumes[0].id : "")
         let fields = try packageInstallFields(packageMetadata(checked, "install_pages"))
         let license = packageMetadata(checked, "licence")?.scalarString
         return NasPackageInstallConfiguration(packageName: expected.name, version: expected.version,

@@ -149,9 +149,9 @@
 | `SYNO.Core.Package.Server` | `list` v2 | `blforcereload=false`、`blloadothers=false/true`；返回 `packages[]/beta_packages[]/categories[]` | 官方目录成功响应 read-verified；第三方分支 static |
 | `SYNO.Core.Package` | `feasibility_check` v1 | `type=install_check`、`packages:[id]`；成功可以没有 data | read-verified |
 | `SYNO.Core.Package.Installation` | `get_queue` v1 | `pkgs:[{pkg,operation:"install",version,beta}]` | read-verified |
-| 同上 | `check` v2 | `id/ver/size/depsers/deppkgs/conflictpkgs/breakpkgs/replacepkgs/blupgrade/install_type/install_on_cold_storage/blCheckDep`，按源数据存在性传参 | 本次更新前检查 read-verified |
+| 同上 | `check` v2 | `id/ver/size/depsers/deppkgs/conflictpkgs/breakpkgs/replacepkgs/blupgrade/install_type/install_on_cold_storage/blCheckDep`，按源数据存在性传参 | 2026-10-03 更新前检查 read-verified |
 | 同上 | `install/upgrade` v1 | 快速与分步参数见下文 | upgrade 的单目标分步更新已观察；其余 static |
-| 同上 | `status` v1 | `task_id`；返回 `finished:Boolean/progress:Number/success:Boolean` | read-verified（本次更新） |
+| 同上 | `status` v1 | `task_id`；返回 `finished:Boolean/progress:Number/success:Boolean` | read-verified（2026-10-03 更新） |
 | 同上 | `cancel` v1 | **`taskid`**，与 status 字段名不同 | static |
 | `SYNO.Core.Package.Installation.Download` | `check` v1 | `taskid="@SYNOPKG_DOWNLOAD_" + id` | static |
 | `SYNO.Core.Package.Installation` | `upload` v1 | multipart `file`，`additional` 为 JSON 数组文本 | static |
@@ -197,7 +197,7 @@ Installation.install/upgrade v1
 
 提交返回的 `taskid`（部分包装为 `data.taskid`）只在内存保存。轮询 `status`，不重复提交。下载完成后 `Download.check` 得到校验结果与安装选项。`codesign_error` 拒绝继续，绝不发送 `check_codesign=false`。
 
-最终安装参数：`volume_path`、`extra_values`（JSON 文本）、`type`、`check_codesign=true`、`force=!manualUpload`、`installrunpackage`，以及由本次准备结果提供的 `task_id` 或 `path`。之前执行 check v2，手动上传使用 `blCheckDep=true`。本客户端不自动重启 NAS。
+最终安装参数：`volume_path`、`extra_values`（JSON 文本）、`type`、`check_codesign=true`、`force=!manualUpload`、`installrunpackage`，以及由当次准备结果提供的 `task_id` 或 `path`。之前执行 check v2，手动上传使用 `blCheckDep=true`。本客户端不自动重启 NAS。
 
 ### 手动上传、自定义选项与清理
 
@@ -207,11 +207,11 @@ Installation.install/upgrade v1
 - 原生表单支持说明、文本、密码、复选、单选、静态下拉；保存 `item.key` 对应的原生 String/Boolean，保留默认值、必填与长度约束。密码只存当次表单内存，不记录。
 - 套件脚本校验、正则/专属 vtype、动态远程数据源和无法等价呈现的隐藏/禁用字段不能忽略，明确提示在 DSM 完成。此限制来自表单能力，不是缺少实测的发布开关。
 - 许可协议必须展示并由用户同意；首次测试版协议需要在 DSM 完成，客户端只检查已有 `prerelease.agreed`，不代为接受。付费/激活步骤也留在 DSM。
-- 仅取消本次下载或清理本次 `Download.check/upload` 返回的暂存目标。下载取消提交一次后继续查状态，不把接受取消误报为已取消。正式安装阶段不提供无法保证安全的取消。
+- 仅取消当前下载或清理当次 `Download.check/upload` 返回的暂存目标。下载取消提交一次后继续查状态，不把接受取消误报为已取消。正式安装阶段不提供无法保证安全的取消。
 
 ### 设置与来源
 
-Setting.get 返回 `update_channel:Boolean`、`enable_email/enable_dsm/enable_autoupdate/autoupdateall/autoupdateimportant:Boolean` 和 `volume_list`。`default_vol` 可缺省，特别是本次单卷响应；单卷不显示多余的位置选择器。自动更新单个套件状态来自 Package.list 的 `additional.autoupdate/autoupdate_important/silent_upgrade/status/limit_type`。`no_default_vol` 表示每次选择。
+Setting.get 返回 `update_channel:Boolean`、`enable_email/enable_dsm/enable_autoupdate/autoupdateall/autoupdateimportant:Boolean` 和 `volume_list`。`default_vol` 可缺省，特别是在单卷响应中（2026-10-03 与 2026-12-25 实测确认，且 `Setting.Volume.get` 未配置默认卷时返回 `4501`）；单卷不显示多余的位置选择器。自动更新单个套件状态来自 Package.list 的 `additional.autoupdate/autoupdate_important/silent_upgrade/status/limit_type`。`no_default_vol` 表示每次选择。
 
 Setting.set 的 `update_channel` 仍为 `stable` 或 `beta`，不能照搬 get 的布尔类型。仅在完整基线复读一致后提交；命令使用 success 信封，不能要求一定返回 data。按套件设置时 `packages/packages_important` 为 JSON 数组**文本**，默认位置未修改不提交。保存后检查所有目标字段；结果未知须刷新，不自动重放。
 
@@ -223,5 +223,48 @@ Feed.add/set 的 `list` 为 JSON 文本 `{name,feed,orifeed?}`；delete 为 JSON
 - 网络异常、缺失任务编号或版本不符：`unverified`，仅允许查同一任务/当前版本，不重放 install/upgrade。
 - 同版本手动重装在提交结果未知时不能仅靠旧版本相等确认成功。
 - 权限/认证/API 不支持或明确 DSM 拒绝：失败，不继续队列；未知错误不显示原始 NAS 日志。
-- 准备过程中发现不支持表单或签名错误：没有正式安装，只清理属于本次准备的暂存内容。
+- 准备过程中发现不支持表单或签名错误：没有正式安装，只清理属于当次准备的暂存内容。
 - macOS 返回值、任务与安装计划限当前连接内存，退出应用后请先在 DSM 检查已有任务。平台恢复状态见平台矩阵；不把摘要恢复等同于恢复旧提交或后台常驻。
+
+<a id="dsm-package-extended"></a>
+## DSM 套件自动更新、日志与关联扩展内部 API
+
+### 标识与范围
+
+| 字段 | 值 |
+| --- | --- |
+| 端点或端点组标识 | `dsm-package-extended` |
+| 项目组件标识 | `dsm-core` |
+| 所属范围 | DSM 套件中心 |
+| 能力名称 | DSM 套件自动更新进度、操作日志、预发布许可与 Synology 账户关联扩展接口 |
+| 分类 | `internal` |
+| 操作性质 | `mixed` |
+| 风险等级 | `high` |
+| 证据等级 | `static` + 部分 `read-verified`（11 个 API；7 个已提取方法候选、6 个含参数候选、1 个含响应字段/骨架，其中 1 个完成脱敏只读响应骨架核验，4 个未提取方法） |
+| 覆盖环境 | 待归属观察（DSM `7.2.1-69057 Update 13`，见 [2026-12-25 全量只读能力与前端静态发现](../environments/INDEX.md#2026-12-25-full-api-static-discovery)） |
+
+### 请求契约与静态提取明细
+
+- **路径与编码**：运行时统一经 `SYNO.API.Info` 发现真实路径（本快照涉及 `/webapi/entry.cgi`）与 `requestFormat`（`JSON` 格式须对表单值逐字段做 JSON 编码）。
+- **HTTP 方法与鉴权**：默认 `POST`（只读查询部分支持 `GET`），使用现有 DSM 会话 Cookie 与 `X-SYNO-TOKEN` 请求头；不记录或拼接会话凭据到 URL。
+- **静态边界**：下表参数键与响应字段键提取自官方前端脚本静态调用上下文，不代表字段完整列表、必填性或运行时成功响应；标记为“未知（不猜测）”的项不得凭空构造请求。
+
+| API 名称 | 注册版本 / 路径与格式 | 静态提取方法（及调用版本） | 请求参数候选键 | 响应字段候选键 | 静态来源 |
+| --- | --- | --- | --- | --- | --- |
+| `SYNO.Core.Package.AutoUpgrade.Progress` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.Package.FakeIFrame` | `v1` / `entry.cgi` (JSON) | 前端仅见名称引用，未提取静态 `method`（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `modules/PkgManApp/PkgMyDS.js` |
+| `SYNO.Core.Package.Legal.PreRelease` | `v1` / `entry.cgi` (JSON) | `set` (v1) | 静态调用未提取显式键名（待实机观察） | 静态调用未提取显式字段（待实机观察） | `modules/PkgManApp/PkgManApp.js` |
+| `SYNO.Core.Package.Log` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.Package.MyDS` | `v1` / `entry.cgi` (JSON) | `get` (v1) | `appId` | `read-verified`（`get` v1）：`{"auth_key":"string","ds_build":"string","ds_major":"string","ds_minor":"string","ds_timezone":"string","ds_unique":"string","myPayBaseURL":"string","myds_id":"string","ser...`；静态补充：`code`、`ds_sn`、`myPayBaseURL` | `modules/PkgManApp/PkgManApp.js`、`modules/PkgManApp/PkgMyDS.js` |
+| `SYNO.Core.Package.MyDS.Purchase` | `v1` / `entry.cgi` (JSON) | `save` (v1) | `appId` | 静态调用未提取显式字段（待实机观察） | `modules/PkgManApp/PkgMyDS.js` |
+| `SYNO.Core.Package.Progress` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`request` (v1) | `jobname` | 静态调用未提取显式字段（待实机观察） | `modules/WelcomeApp/WelcomeApp.js` |
+| `SYNO.Core.Package.Screenshot` | `v1` / `entry.cgi` (JSON) | `get` (v1) | `index`、`link`、`name`、`ver` | 静态调用未提取显式字段（返回截图资源） | `modules/PkgManApp/PkgManApp.js` |
+| `SYNO.Core.Package.Screenshot.Server` | `v1` / `entry.cgi` (JSON) | `get` (v1) | `index`、`link`、`name`、`ver` | 静态调用未提取显式字段（返回截图资源） | `modules/PkgManApp/PkgManApp.js` |
+| `SYNO.Core.Package.Setting.Update` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.Package.Thumb.Server` | `v1` / `entry.cgi` (JSON) | `get` (v1) | `name`、`size`、`ver` | 静态调用未提取显式字段（返回图标资源） | `modules/PkgManApp/PkgManApp.js` |
+
+### 权限、副作用与降级
+
+- **权限与能力探测**：调用前必须先通过 `SYNO.API.Info` 确认目标 API 名称与版本在当前 NAS 注册范围内，并结合当前账号角色与套件授权判定可用性；不得按 DSM 或套件精确版本号白名单禁用。
+- **副作用与安全约束**：包含配置修改、任务控制、文件/数据写入或同步策略变更候选；禁止仅凭静态提取结果直接放开写操作，调用前须先完成能力发现、账号权限检查、用户确认与结果复查。
+- **失败语义与降级**：目标 API 缺失、版本不支持、套件未运行或返回 `101`/`102`/`103`/`105`/`106` 等通用错误时，按[通用标准](../../reference/common.md)局部降级对应功能分区，不阻断无关页面；结果未知的写操作仅查询状态，不盲目重放。

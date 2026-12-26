@@ -34,7 +34,10 @@ public sealed partial class DsmRepository
             cancellationToken.ThrowIfCancellationRequested();
             if (generation != Volatile.Read(ref _nasServicePreparationGeneration)) return NasSettingsWriteAvailability;
             var session = data["Session"] as JsonObject;
-            if (session?["is_admin"] is JsonValue admin && admin.TryGetValue<bool>(out var administrator))
+            var loggedIn = session?["isLogined"] is JsonValue loginValue && loginValue.TryGetValue<bool>(out var isLoggedIn)
+                ? isLoggedIn
+                : (bool?)null;
+            if (loggedIn != false && session?["is_admin"] is JsonValue admin && admin.TryGetValue<bool>(out var administrator))
             {
                 _nasServiceAdministrator = administrator;
                 _nasServiceSessionVerified = true;

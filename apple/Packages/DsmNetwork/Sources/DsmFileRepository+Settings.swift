@@ -6,7 +6,7 @@ extension DsmFileRepository {
     public func loadFileStationSettings() async throws -> FileStationSettings {
         let data: FileSettingsPayload = try await advancedFileCall(DsmAPIName.fileStationSettings, method: "get")
         guard data.rf_allow != .selected, data.vd_allow != .selected,
-              let limit = Int(data.sharing_default_limit), (0...999_999_999).contains(limit),
+              (0...999_999_999).contains(data.sharing_default_limit.value),
               data.schedule_plan.isEmpty || FileStationWeeklySchedule.isValid(data.schedule_plan, perAccount: false),
               let policy = FileStationBandwidthPolicy(rawValue: ["bandwidth_disable": "disabled", "bandwidth_enable": "enabled",
                 "bandwidth_schedule": "scheduled"][data.bandwidth_enable] ?? "") else { throw Self.advancedFileError() }
@@ -15,7 +15,7 @@ extension DsmFileRepository {
             remoteMounts: data.rf_allow, isoMounts: data.vd_allow,
             sharingAccounts: try Self.policyMembers(users: data.sharing_privilege.items, groups: data.sharing_group_privilege.items),
             requestAccounts: try Self.policyMembers(users: data.file_request_privilege.items, groups: data.file_request_group_privilege.items),
-            defaultLinkLimit: limit, bandwidth: policy, schedule: data.schedule_plan,
+            defaultLinkLimit: data.sharing_default_limit.value, bandwidth: policy, schedule: data.schedule_plan,
             usesCustomSharingPage: ["true": true, "false": false][data.enable_sharing_custom_setting ?? ""])
     }
 
@@ -344,12 +344,27 @@ extension DsmFileRepository {
 private struct FileSettingsPayload: Decodable, Sendable {
     struct Privilege: Decodable, Sendable { let uid: Int?; let gid: Int?; let enabled: Bool }
     struct Privileges: Decodable, Sendable { let items: [Privilege] }
+    struct Limit: Decodable, Sendable {
+        let value: Int
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if (try? container.decode(Bool.self)) != nil {
+                throw DecodingError.typeMismatch(Int.self, .init(codingPath: container.codingPath, debugDescription: "Limit must not be boolean"))
+            }
+            if let number = try? container.decode(Int.self) { value = number; return }
+            let text = try container.decode(String.self)
+            guard !text.isEmpty, text.utf8.allSatisfy({ (48...57).contains($0) }), let number = Int(text) else {
+                throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid link limit")
+            }
+            value = number
+        }
+    }
     let transfer_log_enable: Bool; let use_unix_default_perm: Bool; let enable_list_usergrp: Bool
     let sharing_allow: FileStationAccessScope; let file_request_allow: FileStationAccessScope
     let rf_allow: FileStationAccessScope; let vd_allow: FileStationAccessScope
     let sharing_privilege: Privileges; let sharing_group_privilege: Privileges
     let file_request_privilege: Privileges; let file_request_group_privilege: Privileges
-    let sharing_default_limit: String; let bandwidth_enable: String; let schedule_plan: String
+    let sharing_default_limit: Limit; let bandwidth_enable: String; let schedule_plan: String
     let enable_sharing_custom_setting: String?
 }
 private struct FileMountAccessPayload: Decodable, Sendable { let user_enabled_type: FileStationMountAccessScope }

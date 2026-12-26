@@ -185,20 +185,48 @@ final class ChatVoicePlayback: NSObject, AVAudioPlayerDelegate {
     private(set) var selectionID: String?
     private(set) var isLoading = false
     private(set) var isPlaying = false
+    private(set) var currentTime: TimeInterval = 0
+    private(set) var duration: TimeInterval = 0
+    private(set) var knownDurations: [String: TimeInterval] = [:]
     private(set) var errorMessage: String?
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var loadingTask: Task<URL, Error>?
+    @ObservationIgnored private var progressTask: Task<Void, Never>?
     @ObservationIgnored private var localFile: URL?
     @ObservationIgnored private var generation = UUID()
+
+    var progress: Double {
+        guard duration > 0 else { return 0 }
+        return min(max(currentTime / duration, 0), 1)
+    }
+
+    func resolvedDuration(for selection: ChatMediaSelection) -> TimeInterval? {
+        if selectionID == selection.id, duration > 0 {
+            return duration
+        }
+        if let cached = knownDurations[selection.id], cached > 0 {
+            return cached
+        }
+        if let millis = selection.attachment.durationMilliseconds, millis > 0 {
+            return Double(millis) / 1000
+        }
+        return nil
+    }
 
     func toggle(_ selection: ChatMediaSelection, model: ChatWorkspaceModel) async {
         if selectionID == selection.id, let player {
             if player.isPlaying {
                 player.pause()
                 isPlaying = false
+                currentTime = player.currentTime
+                stopProgressTimer()
             } else {
                 isPlaying = player.play()
-                if !isPlaying { errorMessage = L10n.string("chat.media.recovery") }
+                if isPlaying {
+                    startProgressTimer()
+                } else {
+                    errorMessage = L10n.string("chat.media.recovery")
+                }
             }
             return
         }
@@ -221,9 +249,15 @@ final class ChatVoicePlayback: NSObject, AVAudioPlayerDelegate {
             audio.delegate = self
             guard audio.prepareToPlay(), audio.play() else { throw CocoaError(.fileReadCorruptFile) }
             player = audio
+            duration = audio.duration
+            currentTime = 0
+            if audio.duration > 0 {
+                knownDurations[selection.id] = audio.duration
+            }
             isPlaying = true
             isLoading = false
             loadingTask = nil
+            startProgressTimer()
         } catch {
             guard generation == request else { return }
             stop()
@@ -234,10 +268,19 @@ final class ChatVoicePlayback: NSObject, AVAudioPlayerDelegate {
         }
     }
 
+    func seek(to fraction: Double, selection: ChatMediaSelection) {
+        guard selectionID == selection.id, let player, player.duration > 0 else { return }
+        let clamped = min(max(fraction, 0), 1)
+        let targetTime = clamped * player.duration
+        player.currentTime = targetTime
+        currentTime = targetTime
+    }
+
     func stop() {
         generation = UUID()
         loadingTask?.cancel()
         loadingTask = nil
+        stopProgressTimer()
         player?.stop()
         player = nil
         if let localFile { try? FileManager.default.removeItem(at: localFile) }
@@ -245,14 +288,35 @@ final class ChatVoicePlayback: NSObject, AVAudioPlayerDelegate {
         selectionID = nil
         isLoading = false
         isPlaying = false
+        currentTime = 0
+        duration = 0
         errorMessage = nil
+    }
+
+    private func startProgressTimer() {
+        stopProgressTimer()
+        let request = generation
+        progressTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard let self, self.generation == request, self.isPlaying, let player = self.player else { return }
+                self.currentTime = player.currentTime
+            }
+        }
+    }
+
+    private func stopProgressTimer() {
+        progressTask?.cancel()
+        progressTask = nil
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         let identity = ObjectIdentifier(player)
         Task { @MainActor [weak self] in
             guard let self, let currentPlayer = self.player, ObjectIdentifier(currentPlayer) == identity else { return }
+            self.stopProgressTimer()
             self.isPlaying = false
+            self.currentTime = 0
             currentPlayer.currentTime = 0
             if !flag { self.errorMessage = L10n.string("chat.media.recovery") }
         }
@@ -260,7 +324,201 @@ final class ChatVoicePlayback: NSObject, AVAudioPlayerDelegate {
 
     deinit {
         loadingTask?.cancel()
+        progressTask?.cancel()
         if let localFile { try? FileManager.default.removeItem(at: localFile) }
+    }
+}
+
+/// 现代聊天风格语音波形条：圆形播控按钮 + 有机声纹波形（支持进度着色与点击跳转）+ 精简时长/时间。
+struct ChatVoiceWaveformBar: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    let selection: ChatMediaSelection
+    let playback: ChatVoicePlayback?
+    var isCurrentUser = false
+    var fallbackTimeLabel: String? = nil
+    let onPlay: () -> Void
+
+    private var palette: MacAppearancePalette {
+        MacAppearancePalette(scheme: scheme, increasedContrast: contrast == .increased)
+    }
+
+    private var isActive: Bool {
+        playback?.selectionID == selection.id
+    }
+
+    private var isLoading: Bool {
+        isActive && playback?.isLoading == true
+    }
+
+    private var isPlaying: Bool {
+        isActive && playback?.isPlaying == true
+    }
+
+    private var resolvedDuration: TimeInterval? {
+        playback?.resolvedDuration(for: selection)
+    }
+
+    private var progress: Double {
+        guard isActive, let playback else { return 0 }
+        return playback.progress
+    }
+
+    private var barCount: Int {
+        guard let seconds = resolvedDuration else { return 22 }
+        if seconds < 4 { return 18 }
+        if seconds < 15 { return 24 }
+        return 28
+    }
+
+    private var barHeights: [CGFloat] {
+        Self.deterministicWaveform(seed: selection.attachment.id, count: barCount)
+    }
+
+    private var trailingLabel: String {
+        if isActive, let playback, playback.isPlaying || playback.currentTime > 0 {
+            return Self.formatDuration(playback.currentTime)
+        }
+        if let total = resolvedDuration {
+            return Self.formatDuration(total)
+        }
+        if let fallbackTimeLabel, !fallbackTimeLabel.isEmpty {
+            return fallbackTimeLabel
+        }
+        return L10n.string("ios.chat.voice.label")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Button(action: onPlay) {
+                    ZStack {
+                        Circle()
+                            .fill(isCurrentUser ? Color.white.opacity(0.96) : palette.accentFill)
+                        if isLoading {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(isCurrentUser ? palette.accentFill : Color.white)
+                                .scaleEffect(0.72)
+                        } else {
+                            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(isCurrentUser ? palette.accentFill : Color.white)
+                                .offset(x: isPlaying ? 0 : 1)
+                        }
+                    }
+                    .frame(width: 34, height: 34)
+                    .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isLoading)
+                .accessibilityIdentifier("chat.media.playback")
+                .accessibilityLabel(
+                    L10n.string(isLoading ? "chat.media.loading" : isPlaying ? "chat.media.pause" : "chat.media.play")
+                )
+
+                waveformTrack
+                    .frame(height: 26)
+                    .padding(.trailing, 4)
+                    .layoutPriority(1)
+
+                Text(trailingLabel)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(
+                        isCurrentUser
+                            ? Color.white.opacity(resolvedDuration != nil || isActive ? 0.92 : 0.78)
+                            : Color.secondary
+                    )
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+
+            if isActive, let error = playback?.errorMessage {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(isCurrentUser ? Color.white.opacity(0.90) : Color.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var waveformTrack: some View {
+        GeometryReader { geometry in
+            let heights = barHeights
+            let count = max(heights.count, 1)
+            let activeColor = isCurrentUser ? Color.white : (scheme == .dark ? palette.accentText : palette.accentFill)
+            let inactiveColor = isCurrentUser
+                ? Color.white.opacity(0.48)
+                : (scheme == .dark ? palette.accentText.opacity(0.46) : palette.accentFill.opacity(0.34))
+            let showProgress = isActive && (isPlaying || progress > 0)
+
+            HStack(alignment: .center, spacing: 2.8) {
+                ForEach(Array(heights.enumerated()), id: \.offset) { index, normalized in
+                    let barPosition = (Double(index) + 0.5) / Double(count)
+                    let filled = showProgress && barPosition <= progress
+                    let isPlayhead = isPlaying && abs(barPosition - progress) < (1.0 / Double(count))
+                    Capsule(style: .continuous)
+                        .fill(filled ? activeColor : inactiveColor)
+                        .frame(
+                            maxWidth: 2.8,
+                            minHeight: 4,
+                            idealHeight: max(4, normalized * 23 * (isPlayhead ? 1.12 : 1.0)),
+                            maxHeight: max(4, normalized * 23 * (isPlayhead ? 1.12 : 1.0))
+                        )
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onEnded { value in
+                        guard !isLoading else { return }
+                        if isActive, let playback, playback.duration > 0 {
+                            let fraction = value.location.x / max(geometry.size.width, 1)
+                            playback.seek(to: fraction, selection: selection)
+                        } else {
+                            onPlay()
+                        }
+                    }
+            )
+            .animation(.linear(duration: 0.06), value: progress)
+        }
+    }
+
+    private static func formatDuration(_ seconds: TimeInterval) -> String {
+        let totalSeconds = max(1, Int(seconds.rounded()))
+        let minutes = totalSeconds / 60
+        let remaining = totalSeconds % 60
+        return String(format: "%d:%02d", minutes, remaining)
+    }
+
+    /// 由附件 ID 确定性生成非对称类人声多音节包络，避免单调或左右对称的机械感。
+    private static func deterministicWaveform(seed: String, count: Int) -> [CGFloat] {
+        var hash: UInt64 = 14_695_981_039_346_656_037
+        for byte in seed.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 1_099_511_628_211
+        }
+        func nextUnit() -> Double {
+            hash ^= hash >> 12
+            hash ^= hash << 25
+            hash ^= hash >> 27
+            return Double((hash &* 2_685_821_657_736_338_717) >> 40) / Double(1 << 24)
+        }
+        let peak1 = 0.22 + nextUnit() * 0.14
+        let peak2 = 0.56 + nextUnit() * 0.16
+        let peak3 = 0.80 + nextUnit() * 0.10
+        return (0..<count).map { index in
+            let p = Double(index) / Double(max(count - 1, 1))
+            let burst1 = exp(-pow((p - peak1) / 0.15, 2))
+            let burst2 = 0.92 * exp(-pow((p - peak2) / 0.18, 2))
+            let burst3 = 0.68 * exp(-pow((p - peak3) / 0.13, 2))
+            let envelope = min(1.0, 0.22 + 0.85 * max(burst1, max(burst2, burst3)))
+            let detail = 0.42 + 0.58 * nextUnit()
+            let amplitude = 0.16 + 0.84 * envelope * detail
+            return CGFloat(min(max(amplitude, 0.16), 1.0))
+        }
     }
 }
 
@@ -271,27 +529,36 @@ struct ChatMediaPlaybackButton: View {
     let onPlay: () -> Void
 
     var body: some View {
-        let active = playback?.selectionID == selection.id
-        let loading = active && playback?.isLoading == true
-        let playing = active && playback?.isPlaying == true
-        VStack(alignment: .leading, spacing: 7) {
-            Button(action: onPlay) {
-                HStack(spacing: 8) {
-                    if loading { ProgressView().controlSize(.small) }
-                    Label(L10n.string(loading ? "chat.media.loading" : playing ? "chat.media.pause" : "chat.media.play"),
-                          systemImage: playing ? "pause.circle.fill" : "play.circle.fill")
+        if selection.attachment.kind == .voice {
+            ChatVoiceWaveformBar(
+                selection: selection,
+                playback: playback,
+                isCurrentUser: isCurrentUser,
+                onPlay: onPlay
+            )
+        } else {
+            let active = playback?.selectionID == selection.id
+            let loading = active && playback?.isLoading == true
+            let playing = active && playback?.isPlaying == true
+            VStack(alignment: .leading, spacing: 6) {
+                Button(action: onPlay) {
+                    HStack(spacing: 8) {
+                        if loading { ProgressView().controlSize(.small) }
+                        Label(L10n.string(loading ? "chat.media.loading" : playing ? "chat.media.pause" : "chat.media.play"),
+                              systemImage: playing ? "pause.circle.fill" : "play.circle.fill")
+                    }
+                    .padding(.horizontal, 10).frame(minHeight: 32)
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 10).frame(minHeight: 32)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(isCurrentUser ? Color.white : Color.accentColor)
-            .background(isCurrentUser ? Color.white.opacity(0.12) : Color.accentColor.opacity(0.08),
-                        in: RoundedRectangle(cornerRadius: 7))
-            .disabled(loading)
-            .accessibilityIdentifier("chat.media.playback")
-            if active, let error = playback?.errorMessage {
-                Text(error).font(.caption).fixedSize(horizontal: false, vertical: true)
+                .buttonStyle(.plain)
+                .foregroundStyle(isCurrentUser ? Color.white : MacAppearancePalette.adaptiveAccentText)
+                .background(isCurrentUser ? Color.white.opacity(0.14) : MacAppearancePalette.adaptiveAccentText.opacity(0.10),
+                            in: RoundedRectangle(cornerRadius: 8))
+                .disabled(loading)
+                .accessibilityIdentifier("chat.media.playback")
+                if active, let error = playback?.errorMessage {
+                    Text(error).font(.caption).fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }

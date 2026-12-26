@@ -158,12 +158,33 @@ public sealed class FileUploadContractTests
         var wrongFormat = await client.UploadFileAsync(
             Profile,
             Session,
-            Capability with { RequestFormat = "FORM" },
+            Capability with { RequestFormat = "XML" },
             new FileUploadRequest(new MemoryStream([1]), 1, "/projects", "file.bin"));
 
         Assert.Equal(FileUploadTransportStatus.Unsupported, wrongSession.Status);
         Assert.Equal(FileUploadTransportStatus.Unsupported, wrongFormat.Status);
         Assert.Equal(0, sendCount);
+    }
+
+    [Fact]
+    public async Task UploadAcceptsLiveDsmJsonRequestFormatCapability()
+    {
+        var sendCount = 0;
+        using var handler = new AsyncStubHandler((_, _) =>
+        {
+            sendCount++;
+            return Task.FromResult(JsonResponse("{\"success\":true}"));
+        });
+        using var http = new HttpClient(handler);
+
+        var result = await new DsmApiClient(http).UploadFileAsync(
+            Profile,
+            Session,
+            Capability with { RequestFormat = "JSON" },
+            new FileUploadRequest(new MemoryStream([1, 2]), 2, "/projects", "live.bin"));
+
+        Assert.Equal(FileUploadTransportStatus.ResponseReceived, result.Status);
+        Assert.Equal(1, sendCount);
     }
 
     [Fact]

@@ -433,6 +433,30 @@ public sealed class DownloadStationRepositoryContractTests
     }
 
     [Fact]
+    public async Task BtSearchCatalogFallsBackToEmptyCategoriesWhenGetCategoryReturns403()
+    {
+        var api = new DownloadRecordingApiClient(request => request.Method switch
+        {
+            "getModule" => new JsonObject
+            {
+                ["modules"] = new JsonArray(
+                    new JsonObject { ["id"] = "provider-a", ["title"] = "Provider A", ["enabled"] = true }),
+            },
+            "getCategory" => throw new DsmException("forbidden", "retry", code: 403),
+            _ => throw new InvalidOperationException(request.Method),
+        });
+        var repository = (IDownloadStationRepository)CreateRepository(
+            api,
+            Capability(PublicTaskApi),
+            Capability(PublicBtSearchApi));
+
+        var catalog = await repository.LoadBtSearchCatalogAsync();
+
+        Assert.Equal(["provider-a"], catalog.Modules.Select(m => m.Id));
+        Assert.Empty(catalog.Categories);
+    }
+
+    [Fact]
     public async Task BtSearchSendsFilterSortDirectionAndAlwaysCleansFinishedTask()
     {
         var api = new DownloadRecordingApiClient(request => request.Method switch

@@ -285,7 +285,7 @@ public sealed partial class DsmRepository
         var state = FileMutationState();
         lock (state.Sync)
         {
-            if (OfficeEditingConflicts(requested.Targets) || CrossNasRecoveryConflicts(requested.Targets) || CrossNasDeletionConflicts(state, requested.Targets)) return default;
+            if (CrossNasRecoveryConflicts(requested.Targets) || CrossNasDeletionConflicts(state, requested.Targets)) return default;
             if (state.Reviews.TryGetValue(requested.Key, out var pending))
             {
                 if (state.ActiveTargets.Overlaps(requested.Targets)) return default;
@@ -351,7 +351,7 @@ public sealed partial class DsmRepository
             var data = await _api.CallReadJsonObjectAsync(_profile, _session, capability, 2,
                 "list", new Dictionary<string, string>
                 {
-                    ["folder_path"] = path,
+                    ["folder_path"] = DsmApiClient.EncodeParameter(capability, path),
                     ["offset"] = offset.ToString(CultureInfo.InvariantCulture),
                     ["limit"] = requestedLimit.ToString(CultureInfo.InvariantCulture),
                     ["additional"] = "[\"size\",\"time\",\"perm\"]",
@@ -414,7 +414,8 @@ public sealed partial class DsmRepository
     private bool MutationCapability(string name, int version) =>
         _capabilities.TryGetValue(name, out var capability) && capability.Name == name &&
         version >= capability.MinVersion && version <= capability.MaxVersion &&
-        capability.RequestFormat.Equals("FORM", StringComparison.OrdinalIgnoreCase) &&
+        (capability.RequestFormat.Equals("FORM", StringComparison.OrdinalIgnoreCase) ||
+            capability.RequestFormat.Equals("JSON", StringComparison.OrdinalIgnoreCase)) &&
         SafeMutationCapabilityPath(capability.Path);
 
     private static bool SafeMutationCapabilityPath(string path) =>

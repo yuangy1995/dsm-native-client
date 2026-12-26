@@ -60,7 +60,7 @@ public sealed partial class DsmRepository
                     "start",
                     new Dictionary<string, string>(StringComparer.Ordinal)
                     {
-                        ["file_path"] = normalizedPath,
+                        ["file_path"] = DsmApiClient.EncodeParameter(capability, normalizedPath),
                     },
                     startTimeout.Token).ConfigureAwait(false);
             }
@@ -88,7 +88,7 @@ public sealed partial class DsmRepository
                         "status",
                         new Dictionary<string, string>(StringComparer.Ordinal)
                         {
-                            ["taskid"] = taskId,
+                            ["taskid"] = DsmApiClient.EncodeParameter(capability, taskId),
                         },
                         cancellationToken).ConfigureAwait(false);
 
@@ -149,7 +149,8 @@ public sealed partial class DsmRepository
         capability.Name == FileMD5Api &&
         capability.MinVersion <= FileMD5Version &&
         capability.MaxVersion >= FileMD5Version &&
-        string.Equals(capability.RequestFormat, "FORM", StringComparison.OrdinalIgnoreCase);
+        (string.Equals(capability.RequestFormat, "FORM", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(capability.RequestFormat, "JSON", StringComparison.OrdinalIgnoreCase));
 
     private ApiCapability FixedFileMD5Capability() =>
         _capabilities[FileMD5Api] with
@@ -170,7 +171,7 @@ public sealed partial class DsmRepository
                 "stop",
                 new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    ["taskid"] = taskId,
+                    ["taskid"] = DsmApiClient.EncodeParameter(capability, taskId),
                 },
                 timeout.Token).ConfigureAwait(false);
         }

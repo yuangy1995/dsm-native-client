@@ -43,7 +43,8 @@ final class NasScheduledTaskFlowTests: XCTestCase {
         let (task, original) = try await original(repo)
         let result = try await repo.changeScheduledTaskResult(.run(task: task, original: original)) { _ in }
         XCTAssertEqual(result.status, .confirmedSuccess)
-        let calls = await transport.calls; XCTAssertEqual(calls.last?["method"], "run"); XCTAssertEqual(calls.last?["version"], "3")
+        let calls = await transport.calls; XCTAssertEqual(calls.last?["method"], "run"); XCTAssertEqual(calls.last?["version"], "2")
+        XCTAssertTrue(calls.last?["tasks"]?.contains(#""id":12"#) == true)
         XCTAssertFalse(calls.contains { $0["api"] == DsmAPIName.coreEventScheduler })
     }
     func test未知原星期不改动时可保存其他字段但不能伪造新重复策略() async throws {
@@ -60,8 +61,12 @@ final class NasScheduledTaskFlowTests: XCTestCase {
         let tasks = try await repo.loadScheduledTasks(); let task = try XCTUnwrap(tasks.first)
         let result = try await repo.changeScheduledTaskResult(.setEnabled(task: task, original: nil, enabled: false)) { _ in }
         XCTAssertEqual(result.status, .confirmedSuccess)
-        let calls = await transport.calls; XCTAssertFalse(calls.contains { $0["method"] == "get" }); XCTAssertTrue(calls.allSatisfy { $0["version"] == "3" })
-        XCTAssertEqual(calls.filter { $0["method"] == "set_enable" }.count, 1)
+        let calls = await transport.calls; XCTAssertFalse(calls.contains { $0["method"] == "get" })
+        XCTAssertTrue(calls.filter { $0["method"] == "list" }.allSatisfy { $0["version"] == "3" })
+        let toggles = calls.filter { $0["method"] == "set_enable" }
+        XCTAssertEqual(toggles.count, 1)
+        XCTAssertEqual(toggles[0]["version"], "2")
+        XCTAssertTrue(toggles[0]["status"]?.contains(#""enable":false"#) == true)
     }
     func test运行丢失回执不读取历史记录也不重发() async throws {
         let transport = ScheduledTaskFlowTransport(), repo = try repository(transport)
@@ -102,7 +107,8 @@ final class NasScheduledTaskFlowTests: XCTestCase {
             if reuse { await transport.setMode("nas-tasks-reuse-id") }
             let result = try await repo.changeScheduledTaskResult(.delete(task: task)) { _ in }
             XCTAssertEqual(result.status, reuse ? .submittedButUnverified : .confirmedSuccess)
-            let writes = await transport.writes; XCTAssertEqual(writes.count, 1); XCTAssertEqual(writes[0]["version"], "3")
+            let writes = await transport.writes; XCTAssertEqual(writes.count, 1); XCTAssertEqual(writes[0]["version"], "2")
+            XCTAssertTrue(writes[0]["tasks"]?.contains(#""id":12"#) == true)
         }
     }
     func test写前权限或记录失败零请求而回执记录失败不继续读() async throws {

@@ -24,7 +24,7 @@ $cases = @(
     @('desktop-lifecycle', 'Light', 'restore'), @('desktop-lifecycle', 'Dark', 'restore'),
     @('desktop-lifecycle', 'Light', 'restore-late'), @('desktop-lifecycle', 'Dark', 'restore-shutdown'),
     @('desktop-lifecycle', 'Light', 'logout-switch'), @('desktop-lifecycle', 'Dark', 'logout-switch'),
-    @('desktop-lifecycle', 'Dark', 'logout-shutdown'), @('desktop-lifecycle', 'Light', 'office-owners'),
+    @('desktop-lifecycle', 'Dark', 'logout-shutdown'),
     @('desktop-lifecycle', 'Light', 'transfer-switch'), @('desktop-lifecycle', 'Dark', 'transfer-switch'),
     @('desktop-lifecycle', 'Light', 'transfer-drain'), @('desktop-lifecycle', 'Dark', 'folder-drain'),
     @('chat-interactions', 'Light', 'workspaces-language'), @('chat-interactions', 'Dark', 'workspaces-language'),
@@ -72,15 +72,7 @@ $cases = @(
     @('chat-interactions', 'Light', 'workspaces'), @('chat-interactions', 'Dark', 'workspaces'),
     @('office', 'Light', 'preview-missing'), @('office', 'Dark', 'preview-missing'), @('office', 'Light', 'preview-ready'),
     @('office', 'Dark', 'preview-failed'), @('office', 'Light', 'preview-loading'), @('office', 'Light', 'preview-empty'),
-    @('office', 'Dark', 'preview-large'), @('office', 'Light', 'readonly'), @('office', 'Light', 'sessions-empty'),
-    @('office', 'Light', 'watching'), @('office', 'Dark', 'saved'), @('office', 'Light', 'paused'),
-    @('office', 'Dark', 'conflict'), @('office', 'Light', 'unknown'), @('office', 'Light', 'review'),
-    @('office', 'Dark', 'resume'), @('office', 'Light', 'end-confirm'), @('office', 'Dark', 'end'),
-    @('office', 'Light', 'stopped'), @('office', 'Dark', 'saving'), @('office', 'Light', 'cold'),
-    @('office', 'Light', 'open-copy'), @('office', 'Dark', 'choose-app'), @('office', 'Light', 'open-failed'),
-    @('office', 'Light', 'auto-confirm'), @('office', 'Dark', 'edit-run'), @('office', 'Light', 'save-as'),
-    @('office', 'Dark', 'close-preserve'), @('office', 'Light', 'storage-error'),
-    @('office', 'Light', 'quit-busy'), @('office', 'Dark', 'quit-keep-running'), @('office', 'Light', 'quit-keep-copies'),
+    @('office', 'Dark', 'preview-large'),
     @('cross-nas', 'Light', 'storage-error'), @('cross-nas', 'Light', 'global-history'), @('cross-nas', 'Dark', 'global-deleted'),
     @('cross-nas', 'Light', 'choose'), @('cross-nas', 'Dark', 'empty'), @('cross-nas', 'Light', 'loading'), @('cross-nas', 'Dark', 'error'),
     @('cross-nas', 'Light', 'success'), @('cross-nas', 'Dark', 'success'), @('cross-nas', 'Light', 'unknown'), @('cross-nas', 'Dark', 'refresh'),
@@ -1008,8 +1000,7 @@ try {
         $env:LANSTASH_SMOKE_SCENARIO = $case[0]
         $env:LANSTASH_SMOKE_THEME = $case[1]
         $env:LANSTASH_SMOKE_STATE = $case[2]
-        $expectsExit = ($case[0] -eq 'office' -and $case[2] -eq 'quit-keep-copies') -or
-            ($case[0] -eq 'desktop-lifecycle' -and $case[2] -eq 'quit-keep-voice')
+        $expectsExit = $case[0] -eq 'desktop-lifecycle' -and $case[2] -eq 'quit-keep-voice'
         $started = Get-Date
         $process = Start-Process -FilePath (Join-Path $output 'LanStash.App.exe') -WindowStyle Hidden -PassThru
         $nativeMonitor = $null

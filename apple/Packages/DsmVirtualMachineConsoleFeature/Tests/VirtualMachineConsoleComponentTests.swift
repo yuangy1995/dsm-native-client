@@ -99,13 +99,26 @@ final class VirtualMachineConsoleComponentTests: XCTestCase {
             controller.close(); withExtendedLifetime(web) {}
         }
     }
+    func test缺失语言JSON返回404不会中断控制台连接() async throws {
+        #if os(macOS)
+        _ = NSApplication.shared
+        #endif
+        let policy = try VirtualMachineConsolePolicy(baseURL: XCTUnwrap(URL(string: "https://nas.example.invalid:5001")), machineID: "vm-1", name: "Synthetic", keyboardLayout: "en-us")
+        let transport = ConsoleComponentTransport(missingLocale: true)
+        let controller = VirtualMachineConsoleController(session: .init(policy: policy, transport: transport))
+        let web = controller.makeWebView()
+        defer { controller.close() }
+        try await wait(web, condition: "window.received === 300000 && window.sent === true && window.localeFailed === true")
+        XCTAssertEqual(controller.state, .connected)
+    }
 }
 
 private actor ConsoleComponentTransport: VirtualMachineConsoleTransport {
     let restrictScripts: Bool
     let resourceFailure: AppErrorCategory?
-    init(restrictScripts: Bool = false, resourceFailure: AppErrorCategory? = nil) {
-        self.restrictScripts = restrictScripts; self.resourceFailure = resourceFailure
+    let missingLocale: Bool
+    init(restrictScripts: Bool = false, resourceFailure: AppErrorCategory? = nil, missingLocale: Bool = false) {
+        self.restrictScripts = restrictScripts; self.resourceFailure = resourceFailure; self.missingLocale = missingLocale
     }
     var sent: [Data] = []
     var paths: [String] = []
@@ -118,6 +131,9 @@ private actor ConsoleComponentTransport: VirtualMachineConsoleTransport {
         if let resourceFailure { throw AppError(category: resourceFailure, isRetryable: false, safeUserMessage: "") }
         paths.append(url.path)
         if url.path.hasSuffix(".json") {
+            if missingLocale {
+                throw AppError(category: .notFound, isRetryable: false, safeUserMessage: "", httpStatus: 404)
+            }
             return .init(data: Data(#"{"synthetic":true}"#.utf8), mediaType: "application/json")
         }
         return .init(data: Data(Self.html.utf8), mediaType: "text/html", serverPolicy: restrictScripts ? "script-src 'none'" : nil)
@@ -142,7 +158,8 @@ private actor ConsoleComponentTransport: VirtualMachineConsoleTransport {
     socket.onopen=()=>{socket.send(new Uint8Array([1,2]));socket.send(new Uint8Array([3,4]));socket._tail.then(()=>window.sent=true);};
     socket.onmessage=e=>window.received+=e.data.byteLength;
     const locale = new XMLHttpRequest(); locale.open('GET','app/locale/zh.json');
-    locale.onload=()=>{window.localeText=locale.responseText;window.localeLoaded=locale.status===200;};locale.send();
+    locale.onload=()=>{window.localeText=locale.responseText;window.localeLoaded=locale.status===200;};
+    locale.onerror=()=>{window.localeFailed=true;};locale.send();
     </script></body></html>
     """#
 }

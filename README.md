@@ -1,5 +1,5 @@
 <!-- doc-role: entrypoint -->
-<!-- last-reviewed: 2026-12-05 -->
+<!-- last-reviewed: 2026-12-26 -->
 
 <div align="center">
   <img src="apple/Apps/DsmMac/Resources/AppIcon.png" alt="LanStash Logo" width="96" height="96" />
@@ -145,7 +145,7 @@
 
 ## 核心功能一览
 
-- **文件与云端协作**：浏览、搜索、收藏、在线预览（图片/视频/PDF/文本/Office 副本编辑回传）、批量上传下载、压缩解压、分享链接与文件收集、SMB/WebDAV/云挂载及跨 NAS 复制移动。
+- **文件与云端协作**：浏览、搜索、收藏、在线预览（图片/视频/PDF/文本与 Office 只读预览）、批量上传下载、压缩解压、分享链接与文件收集、SMB/WebDAV/云挂载及跨 NAS 复制移动。
 - **照片与即时通讯**：Synology Photos 时间线、文件夹、相册、人物/主题浏览与原件导出；Synology Chat 单聊/群聊、语音录制发送、搜索与实时消息更新。
 - **下载与运维管理**：Download Station 任务管理、BT 搜索与 RSS；NAS 健康与性能监控、存储池与磁盘 SMART、套件启停安装、Container Manager 容器与 Virtual Machine Manager 虚拟机管理。
 

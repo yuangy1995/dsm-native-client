@@ -10,7 +10,7 @@ public sealed record DownloadRecoveryRow(DownloadActionInfo Action)
     {
         DownloadActionKind.CreateLink => "DownloadActionCreateLink", DownloadActionKind.CreateFile => "DownloadActionCreateFile",
         DownloadActionKind.Pause => "DownloadActionPause", DownloadActionKind.Resume => "DownloadActionResume", DownloadActionKind.Remove => "DownloadActionRemove",
-        DownloadActionKind.FinishIncomplete => "DownloadActionFinishIncomplete", DownloadActionKind.EditDestination => "DownloadActionEditDestination",
+        DownloadActionKind.FinishIncomplete => "DownloadActionFinishIncomplete", DownloadActionKind.FinishSeeding => "DownloadActionFinishSeeding", DownloadActionKind.EditDestination => "DownloadActionEditDestination",
         DownloadActionKind.RefreshRss => "DownloadActionRefreshRss", _ => "DownloadActionSettings",
     }), Action.CreatedAt.ToLocalTime().ToString("g"));
 }
@@ -35,12 +35,13 @@ public sealed class DownloadRecoveryModel(IDownloadStationRepository repository)
     public bool CanReview => !IsBusy && !HasError && Selected?.RequiresReview == true;
     public bool CanContinue => !IsBusy && !HasError && Selected?.CanContinue == true;
     public bool CanCancel => !IsBusy && !HasError && Selected?.CanCancelRemaining == true;
-    public bool NeedsDangerConfirmation => Selected?.Kind is DownloadActionKind.Remove or DownloadActionKind.FinishIncomplete;
+    public bool NeedsDangerConfirmation => Selected?.Kind is DownloadActionKind.Remove or DownloadActionKind.FinishIncomplete or DownloadActionKind.FinishSeeding;
     public string? NoticeKey => Selected?.Kind switch
     {
         DownloadActionKind.CreateLink or DownloadActionKind.CreateFile when Selected.RequiresReview => "DownloadActionCreateUnknown",
         DownloadActionKind.Remove => "DownloadBatchRemoveWarning",
         DownloadActionKind.FinishIncomplete => "DownloadBatchFinishWarning",
+        DownloadActionKind.FinishSeeding => "DownloadBatchFinishSeedingWarning",
         DownloadActionKind.EditDestination => "DownloadEditDestinationHint",
         _ => null,
     };

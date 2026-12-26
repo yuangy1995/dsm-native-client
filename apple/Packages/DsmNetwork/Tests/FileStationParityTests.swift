@@ -417,6 +417,14 @@ final class FileStationParityTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(additional.contains("owner"))
     }
 
+    func test本地空挂载类型目录允许编辑权限() async throws {
+        let transport = ParityTransport(try permissionPages(mountPointType: ""))
+        let repo = try repository(transport)
+        let snapshot = try await repo.loadFilePermissions(permissionItem(profileID: repo.profileID))
+        XCTAssertNil(snapshot.target.mountPointType)
+        XCTAssertTrue(snapshot.canChangePermissions)
+    }
+
     func test权限缺少实际路径时不猜测路径也不继续读取ACL() async throws {
         let transport = ParityTransport(try permissionPages(omitsRealPath: true))
         let repo = try repository(transport)
@@ -517,6 +525,21 @@ final class FileStationParityTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(reviewed.localizationKey, "files.permissions.partial-failure")
         do { _ = try await repo.changeFilePermissions(change); XCTFail("不重放部分应用的权限写") } catch { }
         let calls = await transport.requests; XCTAssertEqual(calls.filter { parameters($0)["method"] == "set" }.count, 1)
+    }
+
+    func test常规设置兼容数字与数字字符串默认链接上限并拒绝非法类型() async throws {
+        for (rawLimit, expected) in [(0 as Any, 0), (1000 as Any, 1000), ("1000" as Any, 1000)] {
+            let repo = try repository(ParityTransport([try settingsPage(defaultLimit: rawLimit)]))
+            let loaded = try await repo.loadFileStationSettings()
+            XCTAssertEqual(loaded.defaultLinkLimit, expected)
+        }
+        for invalid in [true as Any, 12.5 as Any, -1 as Any, "-1" as Any, "10a" as Any, "" as Any, 1_000_000_000 as Any] {
+            let repo = try repository(ParityTransport([try settingsPage(defaultLimit: invalid)]))
+            do {
+                _ = try await repo.loadFileStationSettings()
+                XCTFail("非法默认链接上限必须拒绝：\(invalid)")
+            } catch { }
+        }
     }
 
     func test设置只提交变化字段且保存前后核对() async throws {
@@ -721,6 +744,7 @@ final class FileStationParityTests: XCTestCase, @unchecked Sendable {
         let profile = try XCTUnwrap(loadedProfiles.first)
         do { _ = try await repo.changeFileVFS(.disconnect(profile), password: nil, confirmed: true); XCTFail("目标变化不得断开") } catch { }
         let calls = await transport.requests; XCTAssertFalse(calls.contains { parameters($0)["method"] == "delete" })
+        XCTAssertEqual(parameters(try XCTUnwrap(calls.first))["protocol"], "all")
     }
 
     func testVFS编辑保留密码时不发送占位密码() async throws {
@@ -1024,12 +1048,13 @@ final class FileStationParityTests: XCTestCase, @unchecked Sendable {
             "logo_seq": logoSequence, "background_seq": backgroundSequence])
     }
 
-    private func settingsPage(log: Bool = false, sharingMember: Bool = false, customPage: Bool = false) throws -> ParityTransport.Response {
+    private func settingsPage(log: Bool = false, sharingMember: Bool = false, customPage: Bool = false,
+                              defaultLimit: Any = "1000") throws -> ParityTransport.Response {
         try response(["transfer_log_enable": log, "use_unix_default_perm": false, "enable_list_usergrp": true,
             "sharing_allow": sharingMember ? "per_user" : "admin", "file_request_allow": "admin", "rf_allow": "admin", "vd_allow": "admin",
             "sharing_privilege": ["items": sharingMember ? [["uid": 1001, "enabled": true]] : []],
             "sharing_group_privilege": ["items": []], "file_request_privilege": ["items": []], "file_request_group_privilege": ["items": []],
-            "sharing_default_limit": "1000", "bandwidth_enable": "bandwidth_disable", "schedule_plan": "", "enable_sharing_custom_setting": customPage ? "true" : "false"])
+            "sharing_default_limit": defaultLimit, "bandwidth_enable": "bandwidth_disable", "schedule_plan": "", "enable_sharing_custom_setting": customPage ? "true" : "false"])
     }
     private func bandwidthPage(limit: Int = 0, schedule: String = "", policy: String? = nil,
                                ownerType: FileStationBandwidthEntry.OwnerType = .localUser) throws -> ParityTransport.Response {

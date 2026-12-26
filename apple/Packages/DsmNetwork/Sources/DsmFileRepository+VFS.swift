@@ -57,7 +57,12 @@ extension DsmFileRepository {
     }
 
     public func listFileVFSProfiles() async throws -> [FileVFSProfile] {
-        let data: VFSProfilesPayload = try await advancedFileCall(DsmAPIName.fileStationVFSProfile, method: "list")
+        // DSM 7.2.1 在未传 protocol 时会挂起超时，传入 protocol="all" 可立即返回全部配置。
+        let data: VFSProfilesPayload = try await advancedFileCall(
+            DsmAPIName.fileStationVFSProfile,
+            method: "list",
+            parameters: ["protocol": .string("all")]
+        )
         guard data.total == nil || data.total == data.profiles.count, Set(data.profiles.map(\.id)).count == data.profiles.count else {
             throw Self.advancedFileError()
         }

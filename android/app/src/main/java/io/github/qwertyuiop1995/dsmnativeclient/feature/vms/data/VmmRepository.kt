@@ -6,7 +6,12 @@ import io.github.qwertyuiop1995.dsmnativeclient.core.session.ConnectedWorkspace
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ApiCapability
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmErrorKind
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmFailure
+import io.github.qwertyuiop1995.dsmnativeclient.feature.vms.console.DsmVmmConsoleTransport
+import io.github.qwertyuiop1995.dsmnativeclient.feature.vms.console.VmmConsoleException
+import io.github.qwertyuiop1995.dsmnativeclient.feature.vms.console.VmmConsolePolicy
+import io.github.qwertyuiop1995.dsmnativeclient.feature.vms.console.VmmConsoleTransport
 import io.github.qwertyuiop1995.dsmnativeclient.network.arrayValue
+import io.github.qwertyuiop1995.dsmnativeclient.network.bool
 import io.github.qwertyuiop1995.dsmnativeclient.network.encodeParameter
 import io.github.qwertyuiop1995.dsmnativeclient.network.int
 import io.github.qwertyuiop1995.dsmnativeclient.network.long
@@ -39,13 +44,32 @@ data class VmmProtectionSummary(
     val protectIds: List<String>,
 )
 
+data class VmmConsoleSession(
+    val policy: VmmConsolePolicy,
+    val transport: VmmConsoleTransport,
+) {
+    val id: String get() = policy.idString
+}
+
 /**
  * Virtual Machine Manager 仓储，严格区分公开 API (SYNO.Virtualization.API.*) 与内部 API，
  * 遵循 docs/api/reference/virtual-machines.md。
  */
-class VmmRepository(
+class VmmRepository internal constructor(
     private val workspace: ConnectedWorkspace,
+    private val consoleTransportFactory: (VmmConsolePolicy) -> VmmConsoleTransport,
 ) {
+    constructor(workspace: ConnectedWorkspace) : this(
+        workspace = workspace,
+        consoleTransportFactory = { policy ->
+            DsmVmmConsoleTransport(
+                policy = policy,
+                profile = workspace.resolvedProfile,
+                session = workspace.session,
+                api = workspace.api,
+            )
+        },
+    )
     private fun requireCap(name: String): ApiCapability =
         workspace.capability(name)
             ?: throw DsmFailure(102, "Virtual Machine Manager is unavailable", "Install or enable Virtual Machine Manager.", kind = DsmErrorKind.FEATURE_UNSUPPORTED)
@@ -151,5 +175,110 @@ class VmmRepository(
             runCatching { it.toString().trim('"') }.getOrNull()?.takeIf(String::isNotBlank)
         }
         return VmmProtectionSummary(protectIds = ids)
+    }
+
+    fun supportsConsole(): Boolean {
+        val cap = workspace.capability("SYNO.Virtualization.Guest") ?: return false
+        return 2 in cap.minVersion..cap.maxVersion
+    }
+
+    /**
+     * 控制台连接前只读校验：核实虚拟机处于 running、在线且键盘布局非 Default，
+     * 随后生成固定单窗口策略与隔离传输实例（绝不向网页暴露会话凭据）。
+     */
+    suspend fun openConsole(guest: VmmGuestItem): VmmConsoleSession {
+        if (!VmmConsolePolicy.isSegment(guest.id) || !supportsConsole()) {
+            throw DsmFailure(
+                102,
+                "Virtual Machine Manager console is unavailable",
+                "Install or update Virtual Machine Manager.",
+                kind = DsmErrorKind.FEATURE_UNSUPPORTED,
+            )
+        }
+        val current = listGuests().firstOrNull { it.id == guest.id }
+        if (current == null || !current.isRunning || current.name != guest.name) {
+            throw DsmFailure(
+                null,
+                "The virtual machine is no longer available",
+                "Refresh the virtual machine list and try again.",
+                kind = DsmErrorKind.CHANGE_NOT_CONFIRMED,
+            )
+        }
+        val guestCap = requireCap("SYNO.Virtualization.Guest")
+        if (2 !in guestCap.minVersion..guestCap.maxVersion) {
+            throw DsmFailure(
+                104,
+                "Version unsupported",
+                "Update Virtual Machine Manager.",
+                kind = DsmErrorKind.PACKAGE_VERSION_UNSUPPORTED,
+            )
+        }
+        val detail = workspace.api.call(
+            workspace.resolvedProfile,
+            workspace.session,
+            guestCap,
+            method = "get",
+            preferredVersion = 2,
+            parameters = mapOf("guest_id" to guestCap.encodeParameter(guest.id)),
+        )
+        val actualId = detail.string("guest_id")
+        val actualName = detail.string("name") ?: detail.string("guest_name")
+        val isOnline = detail.bool("is_online") == true
+        var keyboard = detail.string("kb_layout")?.takeIf { it.isNotBlank() }
+        if (actualId != guest.id || actualName != current.name || !isOnline || keyboard == null) {
+            throw DsmFailure(
+                null,
+                "The NAS returned an invalid virtual machine state",
+                "Refresh the virtual machine list and try again.",
+                kind = DsmErrorKind.INVALID_RESPONSE,
+            )
+        }
+        if (keyboard == "Default") {
+            val generalCap = workspace.capability("SYNO.Virtualization.Setting.General")
+                ?: throw DsmFailure(
+                    102,
+                    "Virtual Machine Manager settings are unavailable",
+                    "Install or enable Virtual Machine Manager.",
+                    kind = DsmErrorKind.FEATURE_UNSUPPORTED,
+                )
+            if (1 !in generalCap.minVersion..generalCap.maxVersion) {
+                throw DsmFailure(
+                    104,
+                    "Version unsupported",
+                    "Update Virtual Machine Manager.",
+                    kind = DsmErrorKind.PACKAGE_VERSION_UNSUPPORTED,
+                )
+            }
+            val general = workspace.api.call(
+                workspace.resolvedProfile,
+                workspace.session,
+                generalCap,
+                method = "get",
+                preferredVersion = 1,
+            )
+            keyboard = general.string("kb_layout")?.takeIf { it.isNotBlank() && it != "Default" }
+                ?: throw DsmFailure(
+                    null,
+                    "The NAS returned an invalid keyboard layout",
+                    "Check Virtual Machine Manager settings in DSM and try again.",
+                    kind = DsmErrorKind.INVALID_RESPONSE,
+                )
+        }
+        val policy = try {
+            VmmConsolePolicy(
+                baseUrl = workspace.api.endpoint(workspace.resolvedProfile),
+                machineId = guest.id,
+                name = current.name,
+                keyboardLayout = keyboard,
+            )
+        } catch (_: VmmConsoleException) {
+            throw DsmFailure(
+                null,
+                "The virtual machine console target is invalid",
+                "Check the NAS address and virtual machine settings.",
+                kind = DsmErrorKind.INVALID_RESPONSE,
+            )
+        }
+        return VmmConsoleSession(policy = policy, transport = consoleTransportFactory(policy))
     }
 }

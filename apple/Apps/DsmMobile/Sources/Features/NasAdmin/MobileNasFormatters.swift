@@ -514,6 +514,10 @@ enum MobileNasMetricFormatter {
         switch normalized {
         case "script":
             return L10n.string("ios.nas.tasks.type.script")
+        case "event_script":
+            return L10n.string("nas.tasks.type.triggered")
+        case "custom":
+            return L10n.string("nas.tasks.type.custom")
         case "recycle":
             return L10n.string("ios.nas.tasks.type.recycle")
         case "beep":
@@ -524,6 +528,22 @@ enum MobileNasMetricFormatter {
             return L10n.string("ios.nas.tasks.type.power")
         default:
             return L10n.string("ios.nas.tasks.type.other")
+        }
+    }
+
+    static func taskNextTriggerTitle(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        switch trimmed.lowercased() {
+        case "bootup":
+            return L10n.string("nas.tasks.trigger.bootup")
+        case "shutdown":
+            return L10n.string("nas.tasks.trigger.shutdown")
+        case "never", "none":
+            return L10n.string("nas.tasks.trigger.never")
+        default:
+            return trimmed
         }
     }
 

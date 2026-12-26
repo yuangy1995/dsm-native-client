@@ -263,6 +263,8 @@
     <string name="downloads_link_label">Download URL or magnet link</string>
     <string name="downloads_bt_search_hint">Search torrents</string>
     <string name="downloads_edit_destination">Change folder</string>
+    <string name="downloads_finish_seeding">Finish seeding</string>
+    <string name="downloads_finish_seeding_confirm">Stop seeding “%1$s” and mark this task as completed?</string>
     <string name="downloads_remove_confirm">Remove “%1$s” from the download list?</string>
     <string name="downloads_move_incomplete">Move incomplete files to destination</string>
 
@@ -297,8 +299,15 @@
     <string name="vms_tab_images">Images</string>
     <string name="vms_console">Console</string>
     <string name="vms_console_trackpad">Trackpad</string>
-    <string name="vms_console_ready">Console ready for %1$s</string>
-    <string name="vms_console_hint">Use the toolbar below to send common keyboard shortcuts.</string>
+    <string name="vms_console_connecting">Connecting to virtual machine screen…</string>
+    <string name="vms_console_disconnected">The console connection was closed.</string>
+    <string name="vms_console_access_denied">Your account does not have permission to view this console, or your sign-in has expired.</string>
+    <string name="vms_console_trust_required">Unable to verify the NAS security certificate. Check your connection and trust the certificate before opening the console.</string>
+    <string name="vms_console_failed">Unable to open the virtual machine screen right now.</string>
+    <string name="vms_console_reconnect">Reconnect</string>
+    <string name="vms_console_shortcut_failed">Could not send the shortcut. Check the console connection and try again.</string>
+    <string name="vms_console_trackpad_on">Trackpad mode enabled: drag to move pointer, tap to click.</string>
+    <string name="vms_console_trackpad_off">Direct touch mode enabled: tap directly on screen targets.</string>
     <string name="vms_delete_confirm">Delete virtual machine “%1$s”? This removes its virtual disks.</string>
 
     <string name="action_previous">Previous</string>
@@ -391,6 +400,17 @@
 
     <string name="media_rewind_10s">Rewind 10 seconds</string>
     <string name="media_forward_10s">Forward 10 seconds</string>
+    <string name="media_playback_speed">Playback speed</string>
+    <string name="media_speed_value">%1$s×</string>
+    <string name="media_video_quality">Video quality</string>
+    <string name="media_quality_original">Original</string>
+    <string name="media_quality_orig_h264">Ultra</string>
+    <string name="media_quality_high">High</string>
+    <string name="media_quality_medium">Standard</string>
+    <string name="media_quality_low">Low</string>
+    <string name="media_quality_mobile">Mobile</string>
+    <string name="media_enter_fullscreen">Landscape fullscreen</string>
+    <string name="media_exit_fullscreen">Exit fullscreen</string>
 
     <string name="files_favorites_empty_title">No favorites yet</string>
     <string name="files_favorites_empty_desc">Tap the menu on any folder or file to add it to Favorites for quick access.</string>
@@ -774,4 +794,77 @@
     <string name="photos_batch_delete_confirm">Delete %1$d selected photo(s)/video(s)?</string>
     <string name="photos_batch_saved_toast">Saved %1$d item(s) to device</string>
     <string name="photos_no_albums_to_add">No editable albums available yet. Create an album first.</string>
+
+    <string name="common_read_only">Read-only</string>
+    <string name="common_enabled">Enabled</string>
+    <string name="common_disabled">Disabled</string>
+    <string name="common_default">Default</string>
+    <string name="common_not_set">Not set</string>
+    <string name="common_unlimited">Unlimited</string>
+    <string name="common_speed_kbps">%1$d KB/s</string>
+    <string name="common_mutation_unconfirmed">The request was sent, but its result could not be confirmed yet. Refresh to check.</string>
+
+    <string name="files_bandwidth_rules_title">Speed limit rules</string>
+    <string name="files_bandwidth_rules_empty">No File Station speed limit rules configured.</string>
+    <string name="files_bandwidth_rules_unavailable">Speed limit rules are unavailable for this account.</string>
+    <string name="files_bandwidth_owner_user">User</string>
+    <string name="files_bandwidth_owner_group">Group</string>
+    <string name="files_bandwidth_owner_other">Account</string>
+    <string name="files_bandwidth_policy_enabled">Enabled</string>
+    <string name="files_bandwidth_policy_disabled">Disabled</string>
+    <string name="files_bandwidth_policy_scheduled">Scheduled</string>
+    <string name="files_bandwidth_policy_inherited">Follows group rule</string>
+    <string name="files_bandwidth_policy_custom">Custom</string>
+    <string name="files_bandwidth_limits_detail">Upload: %1$s · Download: %2$s</string>
+    <string name="files_share_theme_title">Share page appearance</string>
+    <string name="files_share_theme_unavailable">Share page appearance is unavailable for this account.</string>
+    <string name="files_share_theme_logo">Custom logo</string>
+    <string name="files_share_theme_background">Custom background</string>
+    <string name="files_share_theme_bg_color">Background color</string>
+    <string name="files_share_theme_footer">Footer text</string>
+    <string name="files_settings_unavailable">File Station settings are unavailable for this account.</string>
+
+    <string name="photos_tab_concepts">Topics</string>
+    <string name="photos_concepts_empty_title">No topics yet</string>
+    <string name="photos_concepts_empty_desc">Recognized photo topics will appear here when ready on your NAS.</string>
+    <string name="photos_delete_album">Delete album</string>
+    <string name="photos_delete_album_confirm">Delete album “%1$s”? Original photos and videos will be kept.</string>
+    <string name="photos_taken_time_label">Date &amp; time taken</string>
+    <string name="photos_edit_date">Change date</string>
+    <string name="photos_edit_time">Change time</string>
+
+    <string name="chat_forward">Forward</string>
+    <string name="chat_forward_title">Forward message</string>
+    <string name="chat_forward_empty">No other available conversations to forward to.</string>
+    <string name="chat_forward_action">Forward (%1$d)</string>
+    <string name="chat_forward_success">Message forwarded</string>
+    <string name="chat_close_conversation">Close conversation</string>
+    <string name="chat_close_conversation_confirm">Hide “%1$s” from your conversation list? Message history on your NAS will not be deleted.</string>
+    <string name="chat_close_conversation_success">Conversation hidden</string>
+    <string name="chat_thread_reply">Reply in thread</string>
+    <string name="chat_thread_title">Thread</string>
+    <string name="chat_thread_replies_count">%1$d replies</string>
+    <string name="chat_thread_empty_title">No replies yet</string>
+    <string name="chat_thread_empty_desc">Send the first reply in this thread below.</string>
+    <string name="chat_thread_input_hint">Reply in thread…</string>
+
+    <string name="downloads_settings_title">Download settings</string>
+    <string name="downloads_settings_default_dest">Default download folder</string>
+    <string name="downloads_settings_bt_down">BT max download</string>
+    <string name="downloads_settings_bt_up">BT max upload</string>
+    <string name="downloads_settings_http_down">HTTP / FTP max download</string>
+    <string name="downloads_settings_auto_extract">Auto-extract archives</string>
+    <string name="downloads_settings_schedule">Download schedule</string>
+    <string name="downloads_rss_empty_feeds">No items in this feed.</string>
+    <string name="downloads_rss_create_title">Create download from RSS</string>
+    <string name="downloads_rss_task_created">Download task added</string>
+    <string name="downloads_rss_updating">Updating…</string>
+
+    <string name="pkg_manual_install">Manual install</string>
+    <string name="pkg_manual_install_confirm">Upload and install “%1$s” (%2$s) on this NAS? Only install packages from trusted sources.</string>
+    <string name="pkg_manual_install_action">Upload &amp; install</string>
+    <string name="pkg_manual_uploading">Uploading package…</string>
+    <string name="pkg_manual_upload_success">Uploaded “%1$s” to NAS.</string>
+    <string name="pkg_manual_invalid_file">Please choose a valid .spk package file.</string>
+    <string name="pkg_manual_invalid_size">Could not read the selected package file.</string>
 </resources>

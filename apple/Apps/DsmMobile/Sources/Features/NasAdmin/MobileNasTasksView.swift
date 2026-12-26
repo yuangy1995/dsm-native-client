@@ -107,7 +107,7 @@ struct MobileNasTasksView: View {
                     Text(L10n.string(task.isEnabled ? "ios.nas.tasks.status.enabled" : "ios.nas.tasks.status.disabled"))
                         .font(.caption.weight(.medium))
                         .foregroundStyle(task.isEnabled ? palette.success : .secondary)
-                    if let next = task.nextTriggerDescription, !next.isEmpty {
+                    if let next = MobileNasMetricFormatter.taskNextTriggerTitle(task.nextTriggerDescription) {
                         Text(L10n.string("ios.nas.tasks.next-run", next))
                             .font(.caption2)
                             .foregroundStyle(.secondary)

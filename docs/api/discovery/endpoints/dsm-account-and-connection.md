@@ -41,26 +41,27 @@
 
 ### 请求契约
 
-| 字段 | 本次实际观察 |
+| 字段 | 观察结果 |
 | --- | --- |
 | API | SYNO.Core.Desktop.Initdata |
 | 路径 | /webapi/entry.cgi |
 | HTTP 方法 | GET |
 | method | get_user_service |
 | version | 1 |
-| launch_app | 查询参数字符串 null，不是空串；必需性未验证 |
+| requestFormat | `SYNO.API.Info` 声明 `JSON`（2026-12-25 DSM 7.2.1-69057 Update 13 实测核验） |
+| launch_app | 实测传 `"\"null\""`、`null` 或省略该参数均正常返回 `AppPrivilege` 与 `Session.isLogined=true` |
 | 请求 Content-Type | application/x-www-form-urlencoded; charset=UTF-8 |
 | 鉴权 | 官方已登录网页，请求有令牌 Header；没有复制任何值，未验证本地 App 会话兼容性 |
 
-未重放请求，不推断 POST 可用，也不推断可省略 launch_app。其他同名 API 方法不在本记录契约范围内。
+未重放写请求，不推断 POST 可用。其他同名 API 方法不在本记录契约范围内。
 
 ### 响应与权限
 
 - 成功包络：success=true，data 为对象。
 - data 字段结构：ActionPrivilege 为数组；AppPrivilege、GroupSettings、ServiceStatus、Session、UserSettings 为对象。
-- 本次 AppPrivilege 为对象，13 个键的值均为布尔值；以下仅列本任务必要投影：
+- 2026-09-09 非管理员观察的 AppPrivilege 为对象，13 个键的值均为布尔值；以下仅列必要投影：
 
-| 稳定应用键 | 本次状态 | 官方主菜单 |
+| 稳定应用键 | 非管理员观察状态 | 官方主菜单 |
 | --- | --- | --- |
 | SYNO.SDS.App.FileStation3.Instance | true | 可见 |
 | SYNO.SDS.Chat.Application | true | 可见 |
@@ -105,7 +106,7 @@
 - AppPrivilege 整表缺失或已知字段类型错误与有效空表严格区分：有效空表不额外请求文件；摘要失败才保留原文件只读会话确认；Photos 由独立访问设置决定，其他模块关闭，并提供本地化刷新提示。安全错误和取消不触发额外探测。没有伪造空授权响应或改写 119。
 - 请求缺失、失败或响应类型变化不得阻断文件主流程；不能退回逐个加载容器/虚拟机/下载业务列表的权限试探。
 - AppPrivilege 只决定入口可用性候选，不替代具体操作的权限校验，尤其不能解锁危险写操作。
-- 未确认有公开 API 能等价提供本次摘要；不据此宣称不存在公开替代。
+- 未确认有公开 API 能等价提供该权限摘要；不据此宣称不存在公开替代。
 
 ### 安全与副作用
 
@@ -212,11 +213,11 @@
 
 兼容整数与原有文本形式的 `pid`，只对该标识字段执行转换，拒绝小数和越界编号。
 其余权限、身份摘要、重复目标、预检与断开回读保持不变。当前连接错误不再误报
-为区域与时间错误。来源和现场观察限制见 [本次观察](../environments/INDEX.md#2026-09-26-nas-settings-read-observation)。
+为区域与时间错误。来源和现场观察限制见 [2026-09-26 观察](../environments/INDEX.md#2026-09-26-nas-settings-read-observation)。
 
-2026-09-27 补充：已在当前浏览器成功响应中核对数字 PID，以及文本身份字段和
+2026-09-27 与 2026-12-25 补充：已在实机成功响应中核对数字 `pid`、`systime` 为字符串（非整数），以及文本身份字段和
 布尔 `is_current_connected/can_be_kicked`；未执行断开。见
-[实测记录](../environments/INDEX.md#2026-09-27-nas-settings-live-validation)。
+[2026-09-27 实测记录](../environments/INDEX.md#2026-09-27-nas-settings-live-validation)与[2026-12-25 发现记录](../environments/INDEX.md#2026-12-25-full-api-static-discovery)。
 
 <a id="dsm-remote-access-settings"></a>
 ## DSM 远程访问设置内部 API
@@ -421,7 +422,234 @@ QuickConnect 登录、隧道建立或 `SYNO.API.Info` 探测证据也不外推�
 
 ### macOS 读取回归修复
 
-当前待归属浏览器观察确认用户列表的 `expired` 是 `normal/now` 文本枚举，Apple
-兼容这两个状态及原有布尔响应。完整资料缺少 `can_edit` 时允许打开编辑器；显式 false
+当前待归属浏览器观察与 2026-12-25 `admin_center.js` 静态核对确认用户列表的 `expired` 为三态文本字段：`"normal"`（启用）、`"now"`（立即停用）、其余非空字符串为到期日期（前端以 `new Date(expired)` 解析）；客户端解码须兼容三态字符串及历史布尔样例，禁止因日期字符串报错。完整资料缺少 `can_edit` 时允许打开编辑器；显式 false
 继续禁止，缺少可编辑资料继续关闭，服务端权限拒绝不绕过。删除仍要求显式许可，
-当前账号与保留账号保护不变。证据见 [本次观察](../environments/INDEX.md#2026-09-26-nas-settings-read-observation)。
+当前账号与保留账号保护不变。证据见 [2026-09-26 观察](../environments/INDEX.md#2026-09-26-nas-settings-read-observation)与[2026-12-25 发现记录](../environments/INDEX.md#2026-12-25-full-api-static-discovery)。
+
+<a id="dsm-account-directory-extended"></a>
+## DSM 账号策略、AD/LDAP/SSO 目录、Synology 账户与桌面配置扩展内部 API
+
+### 标识与范围
+
+| 字段 | 值 |
+| --- | --- |
+| 端点或端点组标识 | `dsm-account-directory-extended` |
+| 项目组件标识 | `dsm-core` |
+| 所属范围 | DSM 账号、目录与桌面 |
+| 能力名称 | DSM 密码策略、家目录、AD/LDAP/Azure SSO 与目录诊断、Synology 账户、桌面与区域配置扩展接口 |
+| 分类 | `internal` |
+| 操作性质 | `mixed` |
+| 风险等级 | `high` |
+| 证据等级 | `static` + 部分 `read-verified`（66 个 API；52 个已提取方法候选、37 个含参数候选、35 个含响应字段/骨架，其中 20 个完成脱敏只读响应骨架核验，14 个未提取方法） |
+| 覆盖环境 | 待归属观察（DSM `7.2.1-69057 Update 13`，见 [2026-12-25 全量只读能力与前端静态发现](../environments/INDEX.md#2026-12-25-full-api-static-discovery)） |
+
+### 请求契约与静态提取明细
+
+- **路径与编码**：运行时统一经 `SYNO.API.Info` 发现真实路径（本快照涉及 `/webapi/entry.cgi`）与 `requestFormat`（`JSON` 格式须对表单值逐字段做 JSON 编码）。
+- **HTTP 方法与鉴权**：默认 `POST`（只读查询部分支持 `GET`），使用现有 DSM 会话 Cookie 与 `X-SYNO-TOKEN` 请求头；不记录或拼接会话凭据到 URL。
+- **静态边界**：下表参数键与响应字段键提取自官方前端脚本静态调用上下文，不代表字段完整列表、必填性或运行时成功响应；标记为“未知（不猜测）”的项不得凭空构造请求。
+
+| API 名称 | 注册版本 / 路径与格式 | 静态提取方法（及调用版本） | 请求参数候选键 | 响应字段候选键 | 静态来源 |
+| --- | --- | --- | --- | --- | --- |
+| `SYNO.Core.AppNotify` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`record` (v1)、`view` (v1) | `app` | `read-verified`（`get` v1）：`{"SYNO.SDS.AdminCenter.Application":{"customized":"boolean","fn":"object","lastView":"number","time":"number","unread":"number"},"SYNO.SDS.PkgManApp.Instance":{"customized"...` | `synoSDSjslib/dist/extjs-patch.bundle.js`、`modules/AdminCenter/admin_center.js`、`modules/AppNotify/AppNotify.js` |
+| `SYNO.Core.Desktop.Defs` | `v1` / `entry.cgi` (JSON) | `getjs` (v1) | 静态调用未提取显式键名（待实机观察） | 静态调用未提取显式字段（待实机观察） | `webman/desktop/dist/dsm.desktop.bundle.js` |
+| `SYNO.Core.Desktop.JSUIString` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.Desktop.PersonalUpdater` | `v1` / `entry.cgi` (JSON) | `get_update_progress` (v1)、`need_update` (v1)、`start` (v1) | 静态调用未提取显式键名（待实机观察） | 静态调用未提取显式字段（待实机观察） | `webman/login/dist/dsm.login.bundle.fad4b0de9e882ee919f3.207.js`、`webman/login/dist/dsm.login.bundle.js`、`webman/sds/dist/dsm.common.bundle.js` |
+| `SYNO.Core.Desktop.SessionData` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.Desktop.Timeout` | `v1` / `entry.cgi` (JSON) | `check` (v1)、`reset` (v1) | `id` | 静态调用未提取显式字段（待实机观察） | `Spreadsheet/dist/ui.doc.js`、`Spreadsheet/dist/ui.presentation.js`、`Spreadsheet/dist/ui.sheet.js` |
+| `SYNO.Core.Desktop.UIString` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.Desktop.Upgrade` | `v1` / `entry.cgi` (JSON) | `done` (v1) | 静态调用未提取显式键名（待实机观察） | 静态调用未提取显式字段（待实机观察） | `webman/login/dist/dsm.login.bundle.js` |
+| `SYNO.Core.Directory.Azure.SSO` | `v1` / `entry.cgi` (JSON) | `list` (v1) | `azure_client_id`、`azure_client_secret`、`azure_redirect_uri`、`azure_tenant_id` | `display`、`profiles`、`value` | `modules/AdminCenter/DirectoryServiceVueBundle.js`、`modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Directory.Domain.Conf` | `v1–v3` / `entry.cgi` (JSON) | `get` (v2)、`set` (v2) | 静态调用未提取显式键名（待实机观察） | `read-verified`（`get` v2）：`{"direct_connect_trust":"boolean","disable_domain_admins":"boolean","domain_nested_group":"number","enable_rpc_enum_usergroup":"boolean","enable_sync_time":"boolean","encry...`；静态补充：`encrypt_ad_ldap` | `SMBService/domain-options-dialog.js`、`modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Directory.Domain.Schedule` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`get_stages` (v1)、`set` (v1) | 静态调用未提取显式键名（待实机观察） | `read-verified`（`get` v1）：`{"date_type":"number"}`；静态补充：`display`、`value` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Directory.Domain.Trust` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`list` (v1)、`set` (v1)、`set_allow_domain` (v1) | `name`、`domain_list` | 静态调用未提取显式字段（待实机观察） | `modules/AdminCenter/DirectoryServiceVueBundle.js`、`modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Directory.LDAP.BaseDN` | `v1–v2` / `entry.cgi` (JSON) | `list` (v1,v2) | 静态调用未提取显式键名（待实机观察） | `base_dn`、`display`、`item`、`value` | `DirectoryServer/synoldap.js`、`modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Directory.LDAP.Login.Notify` | `v1` / `entry.cgi` (JSON) | `check` (v1) | `username` | 静态调用未提取显式字段（待实机观察） | `modules/LoginNotify/LoginNotify.js` |
+| `SYNO.Core.Directory.LDAP.Profile` | `v1–v2` / `entry.cgi` (JSON) | `get` (v1)、`get_stages` (v1)、`list` (v1)、`set` (v2) | `name`、`createArrayElement`、`display`、`profile_rules` | `read-verified`（`list` v1）：`{"profiles":["string"]}`；静态补充：`display`、`item`、`profiles`、`value`、`enable_samba`、`rules` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Directory.LDAP.Refresh` | `v1` / `entry.cgi` (JSON) | `get_status` (v1)、`start` (v1) | `filename_crt` | `read-verified`（`get_status` v1）：`{"ready":"boolean"}`；静态补充：`filename_crt` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Directory.LDAP.User` | `v1` / `entry.cgi` (JSON) | `set_pwd` (v1) | `new_pwd`、`old_pwd` | 静态调用未提取显式字段（待实机观察） | `modules/PersonalSettings/PersonalSettingsBundle.js` |
+| `SYNO.Core.Directory.OIDC.SSO` | `v1` / `entry.cgi` (JSON) | `get` (v1) | `oidc_allow_local_user`、`oidc_client_id`、`oidc_client_secret`、`oidc_name`、`oidc_redirect_uri`、`oidc_scope`、`oidc_user_claim`、`oidc_wellknown` | `read-verified`（`get` v1）：`{"oidc_allow_local_user":"boolean","oidc_authorization_endpoint":"string","oidc_client_id":"string","oidc_client_secret":"string","oidc_name":"string","oidc_redirect_uri":"...`；静态补充：`code` | `modules/AdminCenter/DirectoryServiceVueBundle.js`、`modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Directory.SSO` | `v1–v2` / `entry.cgi` (JSON) | `get` (v1,v2)、`set` (v1,v2) | `sso_cas_enable` | `read-verified`（`get` v1）：`{"appid":"string","enable_sso":"boolean","host":"string","pingpong":"null","sso_default_login":"boolean"}`；静态补充：`code`、`host` | `modules/AdminCenter/DirectoryServiceVueBundle.js`、`modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Directory.SSO.CAS` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`set` (v1) | `sso_cas_enable`、`sso_saml_enable` | `read-verified`（`get` v1）：`{"cas_allow_local_user":"boolean","cas_auth_url":"string","cas_name":"string","cas_service_ids":"string","cas_validate_url":"string","sso_cas_enable":"string"}`；静态补充：`cas_auth_url`、`enable_sso`、`host`、`saml_idp_entity_id`、`saml_idp_signin_url`、`saml_name` | `modules/AdminCenter/DirectoryServiceVueBundle.js`、`modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Directory.SSO.IWA` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`set` (v1) | 静态调用未提取显式键名（待实机观察） | `read-verified`（`get` v1）：`{"enable_http_negotiate":"boolean"}` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Directory.SSO.Profile` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`list` (v1)、`set` (v1) | `enabled` | `read-verified`（`list` v1）：`{"profiles":["string"]}` | `modules/AdminCenter/DirectoryServiceVueBundle.js`、`modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Directory.SSO.SAML` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`set` (v1) | `saml_idp_certificate_info` | `read-verified`（`get` v1）：`{"saml_allow_local_user":"boolean","saml_cert_detail":"string","saml_idp_entity_id":"string","saml_idp_signin_url":"string","saml_name":"string","saml_system_date":"string"...`；静态补充：`display`、`saml_cert_detail`、`saml_idp_certificate`、`saml_idp_entity_id`、`saml_idp_signin_url`、`saml_name` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Directory.SSO.SAML.Metadata` | `v1` / `entry.cgi` (JSON) | `import` (v1) | `metadata` | `metadata` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Directory.SSO.SAML.Status` | `v1` / `entry.cgi` (JSON) | `set` (v1) | `sso_saml_enable` | 静态调用未提取显式字段（待实机观察） | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Directory.SSO.Setting` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`set` (v1) | `sso_default_login` | `read-verified`（`get` v1）：`{"sso_default_login":"boolean"}` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Directory.SSO.Status` | `v1` / `entry.cgi` (JSON) | `set` (v1) | `enabled`、`sso_default_login` | 静态调用未提取显式字段（待实机观察） | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Directory.SSO.utils` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.Directory.WebSphere.SSO` | `v1` / `entry.cgi` (JSON) | `list` (v1) | 静态调用未提取显式键名（待实机观察） | 静态调用未提取显式字段（待实机观察） | `modules/AdminCenter/DirectoryServiceVueBundle.js`、`modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.DirectoryServiceCheck.Common` | `v1–v2` / `entry.cgi` (JSON) | `get_last_test` (v1)、`get_stages` (v1,v2)、`set` (v1,v2)、`set_last_test` (v1) | 静态调用未提取显式键名（待实机观察） | `last_test_time` | `modules/AdminCenter/DirectoryServiceVueBundle.js`、`modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.DirectoryServiceCheck.Debug` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.DirectoryServiceCheck.Domain` | `v1` / `entry.cgi` (JSON) | `check_server_address` (v1) | 静态调用未提取显式键名（待实机观察） | `check_address_fail`、`server_address` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.DirectoryServiceCheck.DomainJoin` | `v1` / `entry.cgi` (JSON) | `join_domain` (v1) | 静态调用未提取显式键名（待实机观察） | `code` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.DirectoryServiceCheck.DomainService` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.DirectoryServiceCheck.DomainValidation` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.DirectoryServiceCheck.LDAP` | `v1` / `entry.cgi` (JSON) | `check_server_address` (v1) | 静态调用未提取显式键名（待实机观察） | `result`、`server_address` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.DirectoryServiceCheck.Progress` | `v1–v2` / `entry.cgi` (JSON) | `end_progress` (v1) | `force_remove`、`init_time` | `errCode`、`level`、`result` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Group.ExtraAdmin` | `v1` / `entry.cgi` (JSON) | `add` (v1)、`delete` (v1)、`get` (v1) | `category`、`list`、`ingroup` | `asNaturalUCString`、`list`、`name`、`total` | `SMBService/directory-admin-list-dialog.js` |
+| `SYNO.Core.Group.Member` | `v1` / `entry.cgi` (JSON) | `add` (v1)、`admin_check` (v1)、`change` (v1)、`create` (v1)、`get` (v1)、`list` (v1) | `group`、`name`、`password`、`support_share_quota`、`add_member`、`remove_member`、`ingroup` | `has_fail`、`users`、`result` | `modules/AdminCenter/admin_center.js`、`modules/WelcomeApp/WelcomeApp.js` |
+| `SYNO.Core.Group.ValidLocalAdmin` | `v1` / `entry.cgi` (JSON) | `list` (v1) | 静态调用未提取显式键名（待实机观察） | `read-verified`（`list` v1）：`{"users":["object"]}`；静态补充：`is_checked`、`name`、`user`、`users` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.MyDSCenter` | `v1–v2` / `entry.cgi` (JSON) | `check_server_connectable` (v1,v2)、`get` (v1,v2)、`get_iframe_info` (v2)、`handle_apikey_error` (v2)、`oauth_login` (v2)、`query` (v1,v2) | `use_extended_cache`、`access_token`、`apikey_error` | `read-verified`（`get_iframe_info` v2）：`{"api_key":"string","mac":"string","serial_no":"string","server_url":"string"}`；静态补充：`has_fail`、`account`、`activated`、`auth_key`、`code`、`is_logged_in` | `ActiveInsight/Bundle.js`、`SupportForm/SupportForm.js`、`SupportService/Bundle.js` |
+| `SYNO.Core.MyDSCenter.Account` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.MyDSCenter.Login` | `v1` / `entry.cgi` (JSON) | `pkce_config_get` (v1)、`pkce_login` (v1)、`request` (v1) | `client_id`、`code_challenge`、`grant_code`、`redirect_uri`、`token_endpoint` | 静态调用未提取显式字段（待实机观察） | `modules/SynologyAccount/SynologyAccount.js` |
+| `SYNO.Core.MyDSCenter.Logout` | `v1` / `entry.cgi` (JSON) | `pkce_logout` (v1) | `force` | 静态调用未提取显式字段（待实机观察） | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.MyDSCenter.Purchase` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.OAuth.Scope` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.OAuth.Server` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.PersonalNotification.Device` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.PersonalNotification.Event` | `v1` / `entry.cgi` (JSON) | `fire` (v1) | 静态调用未提取显式键名（待实机观察） | 静态调用未提取显式字段（待实机观察） | `modules/PersonalNotification/PersonalNotificaiton.js` |
+| `SYNO.Core.PersonalNotification.Filter` | `v1` / `entry.cgi` (JSON) | `list` (v1)、`set` (v1) | `packages`、`settings` | `has_fail`、`name`、`result` | `modules/PersonalNotification/PersonalNotificaiton.js` |
+| `SYNO.Core.PersonalNotification.Mobile` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.PersonalNotification.Settings` | `v1` / `entry.cgi` (JSON) | `set` (v1) | `email_enable`、`email_provider`、`set` | `email_enable`、`email_provider` | `modules/PersonalNotification/PersonalNotificaiton.js` |
+| `SYNO.Core.PersonalSettings` | `v1` / `entry.cgi` (JSON) | `quota` (v1)、`wallpaper` (v1) | `id`、`path`、`preview`、`retina` | `read-verified`（`quota` v1）：`{"items":["object"],"total":"number"}` | `modules/PersonalSettings/PersonalSettingsBundle.js`、`webman/sds/dist/dsm.common.bundle.js`、`webman/sds/dist/dsm.sds.bundle.js` |
+| `SYNO.Core.Region.Language` | `v1` / `entry.cgi` (JSON) | `set` (v1) | `auth_key`、`codepage`、`language`、`maillang`、`set` | `codepage`、`display`、`language`、`maillang`、`value` | `modules/AdminCenter/admin_center.js`、`modules/WelcomeApp/WelcomeApp.js` |
+| `SYNO.Core.Region.NTP.DateTimeFormat` | `v1` / `entry.cgi` (JSON) | `hide_welcome` (v1)、`set` (v1) | `date_format`、`time_format`、`welcome_upgrade_step` | 静态调用未提取显式字段（待实机观察） | `modules/WelcomeApp/WelcomeApp.js` |
+| `SYNO.Core.Region.NTP.Server` | `v1` / `entry.cgi` (JSON) | `set` (v1) | `enable`、`set` | `enable` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.Theme.AppPortalLogin` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`set` (v1) | `app` | 静态调用未提取显式字段（待实机观察） | `modules/AdminCenter/LoginStyleVueBundle.js` |
+| `SYNO.Core.Theme.Desktop` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Core.Theme.Login` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`list` (v1)、`set` (v1) | 静态调用未提取显式键名（待实机观察） | `read-verified`（`get` v1）：`{"background_color":"string","background_position":"string","background_seq":"number","enable_background_customize":"boolean","enable_logo_customize":"boolean","login_foote...` | `modules/AdminCenter/LoginStyleVueBundle.js` |
+| `SYNO.Core.User.Group` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`join` (v1)、`join_list` (v1)、`join_status` (v1)、`join_stop` (v1)、`list` (v1) | `app_id`、`name`、`join_group`、`leave_group`、`task_id` | `has_fail`、`name`、`finished`、`interrupted`、`running`、`task_id` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.User.Home` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`info` (v1)、`list` (v1)、`list_ftp_share` (v1)、`move_check` (v1)、`set` (v1)、`status` (v1)、`stop` (v1)、`validate_set` (v1) | `additional`、`shareType`、`location`、`enable`、`set`、`task_id`、`enable_domain`、`enable_ldap` | `read-verified`（`get` v1）：`{"enable":"boolean","enable_domain":"boolean","enable_ldap":"boolean","enable_recycle_bin":"boolean","encryption":"number","location":"string","remote_location":"string","u...`；静态补充：`code`、`enable_domain`、`enable_ldap`、`location`、`shares`、`enable` | `SynologyDrive/cloudstation_explorer.js`、`modules/AdminCenter/admin_center.js`、`modules/TaskSchedulerUtils/TaskSchedulerUtils.js` |
+| `SYNO.Core.User.PasswordConfirm` | `v1–v2` / `entry.cgi` (JSON) | `auth` (v1,v2) | `password` | 静态调用未提取显式字段（待实机观察） | `AIConsole/dist/bundle.iife.js`、`Spreadsheet/dist/ui.doc.js`、`Spreadsheet/dist/ui.presentation.js` |
+| `SYNO.Core.User.PasswordExpiry` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`set` (v1) | `additional`、`name`、`enable_login_prompt`、`max_age`、`min_age`、`min_age_enable`、`password_expire_enable`、`set`、`never_expired_list`、`strong_password` | `read-verified`（`get` v1）：`{"allow_reset_after_expired":"boolean","enable_login_prompt":"boolean","enable_mail_notification":"boolean","mail_notification_days":"string","min_age_enable":"boolean","pa...`；静态补充：`display`、`enable_login_prompt`、`max_age`、`min_age`、`min_age_enable`、`password_expire_enable` | `modules/AdminCenter/admin_center.js` |
+| `SYNO.Core.User.PasswordMeter` | `v1` / `entry.cgi` (JSON) | `evaluate` (v1) | `password`、`required_rules` | 静态调用未提取显式字段（待实机观察） | `synoSDSjslib/dist/extjs-patch.bundle.js`、`webman/login/dist/dsm.login.bundle.js`、`modules/PersonalSettings/PersonalSettingsBundle.js` |
+| `SYNO.Core.User.PasswordPolicy` | `v1` / `entry.cgi` (JSON) | `check` (v1)、`get` (v1)、`set` (v1) | `action`、`description`、`name`、`password`、`email`、`module`、`password_must_change`、`enable_reset_passwd_by_email`、`exclude_common_password`、`exclude_username`、`included_numeric_char`、`included_special_char`、`min_length_enable`、`mixed_case` 等 | `read-verified`（`get` v1）：`{"enable_reset_passwd_by_email":"boolean","password_must_change":"boolean","strong_password":{"exclude_common_password":"boolean","exclude_history":"boolean","exclude_usern...`；静态补充：`result`、`code`、`password_must_change`、`strong_password`、`strong_password_enable`、`enable_reset_passwd_by_email` | `modules/AdminCenter/admin_center.js`、`modules/PersonalSettings/PersonalSettingsBundle.js`、`modules/WelcomeApp/WelcomeApp.js` |
+| `SYNO.Core.User.UsernamePolicy` | `v1` / `entry.cgi` (JSON) | `admin_check` (v1)、`get` (v1)、`list` (v1) | `name` | `read-verified`（`list` v1）：`["string"]`；静态补充：`has_fail`、`result` | `modules/AdminCenter/admin_center.js`、`modules/WelcomeApp/WelcomeApp.js` |
+
+### 权限、副作用与降级
+
+- **权限与能力探测**：调用前必须先通过 `SYNO.API.Info` 确认目标 API 名称与版本在当前 NAS 注册范围内，并结合当前账号角色与套件授权判定可用性；不得按 DSM 或套件精确版本号白名单禁用。
+- **副作用与安全约束**：包含配置修改、任务控制、文件/数据写入或同步策略变更候选；禁止仅凭静态提取结果直接放开写操作，调用前须先完成能力发现、账号权限检查、用户确认与结果复查。
+- **失败语义与降级**：目标 API 缺失、版本不支持、套件未运行或返回 `101`/`102`/`103`/`105`/`106` 等通用错误时，按[通用标准](../../reference/common.md)局部降级对应功能分区，不阻断无关页面；结果未知的写操作仅查询状态，不盲目重放。
+<a id="dsm-auth-and-otp-extended"></a>
+## DSM 登录认证扩展、OTP 与找回密码内部 API
+
+### 标识与范围
+
+| 字段 | 值 |
+| --- | --- |
+| 端点或端点组标识 | `dsm-auth-and-otp-extended` |
+| 项目组件标识 | `dsm-core` |
+| 所属范围 | DSM 认证与登录 |
+| 能力名称 | DSM 认证密钥、认证类型、登录界面配置、OTP 验证与忘记密码/救援邮箱接口 |
+| 分类 | `internal` |
+| 操作性质 | `mixed` |
+| 风险等级 | `critical` |
+| 证据等级 | `static` + 部分 `read-verified`（9 个 API；8 个已提取方法候选、6 个含参数候选、6 个含响应字段/骨架，其中 3 个完成脱敏只读响应骨架核验，1 个未提取方法） |
+| 覆盖环境 | 待归属观察（DSM `7.2.1-69057 Update 13`，见 [2026-12-25 全量只读能力与前端静态发现](../environments/INDEX.md#2026-12-25-full-api-static-discovery)） |
+
+### 请求契约与静态提取明细
+
+- **路径与编码**：运行时统一经 `SYNO.API.Info` 发现真实路径（本快照涉及 `/webapi/entry.cgi`, `/webapi/otp.cgi`）与 `requestFormat`（`JSON` 格式须对表单值逐字段做 JSON 编码）。
+- **HTTP 方法与鉴权**：默认 `POST`（只读查询部分支持 `GET`），使用现有 DSM 会话 Cookie 与 `X-SYNO-TOKEN` 请求头；不记录或拼接会话凭据到 URL。
+- **静态边界**：下表参数键与响应字段键提取自官方前端脚本静态调用上下文，不代表字段完整列表、必填性或运行时成功响应；标记为“未知（不猜测）”的项不得凭空构造请求。
+
+| API 名称 | 注册版本 / 路径与格式 | 静态提取方法（及调用版本） | 请求参数候选键 | 响应字段候选键 | 静态来源 |
+| --- | --- | --- | --- | --- | --- |
+| `SYNO.API.Auth.Key` | `v7` / `entry.cgi` (JSON) | `get` (v7)、`grant` (v7) | `allow_api`、`allow_methods`、`count` | `tid` | `FileBrowser/FileBrowserUtil.js`、`FileBrowser/FolderSharingBase.js`、`Spreadsheet/dist/ui.basic_app.js` |
+| `SYNO.API.Auth.Key.Code` | `v7` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.API.Auth.RedirectURI` | `v1` / `entry.cgi` (JSON) | `run` (v1) | `redirect_url`、`session` | `account`、`code`、`redirect_uri`、`rs`、`synotoken` | `webman/sds/dist/dsm.common.bundle.js` |
+| `SYNO.API.Auth.Type` | `v1` / `entry.cgi` (JSON) | `get` (v1) | `account`、`force_login` | `read-verified`（`get` v1）：`[{"type":"string"}]` | `webman/login/dist/dsm.login.bundle.js`、`modules/HelpBrowser/HelpBrowser.js`、`webman/sds/dist/dsm.common.bundle.js` |
+| `SYNO.API.Auth.UIConfig` | `v1` / `entry.cgi` (JSON) | `get` (v1) | 静态调用未提取显式键名（待实机观察） | `read-verified`（`get` v1）：`[{"jsPath":"string","texts":"object","version":"string"}]` | `webman/login/dist/dsm.login.bundle.js` |
+| `SYNO.API.Encryption` | `v1` / `entry.cgi` (JSON) | `getinfo` (v1) | `format`（如 `"module"`） | `cipherkey`、`ciphertoken`、`public_key`、`server_time`（官方非 HTTPS 密码封装静态线索，本项目仅走 HTTPS） | `SynologyPhotos/react_bundle.js`、`webman/login/dist/dsm.login.bundle.js` |
+| `SYNO.API.OTP` | `v1` / `otp.cgi` (form) | `setup` (v1) | 静态调用未提取显式键名（待实机观察） | 静态调用未提取显式字段（待实机观察） | `synoSDSjslib/dist/extjs-patch.bundle.js` |
+| `SYNO.Auth.ForgotPwd` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`reset` (v1) | `key`、`passwd` | 静态调用未提取显式字段（待实机观察） | `webman/login/dist/dsm.login.bundle.js` |
+| `SYNO.Auth.RescueEmail` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`set` (v1)、`verify` (v1) | `email` | `read-verified`（`get` v1）：`{"verified":"boolean"}` | `SecureSignIn/SecureSignIn.js`、`modules/PersonalSettings/PersonalSettingsBundle.js`、`modules/WelcomeApp/PromotionApp.js` |
+
+### 权限、副作用与降级
+
+- **权限与能力探测**：调用前必须先通过 `SYNO.API.Info` 确认目标 API 名称与版本在当前 NAS 注册范围内，并结合当前账号角色与套件授权判定可用性；不得按 DSM 或套件精确版本号白名单禁用。
+- **副作用与安全约束**：包含系统认证、证书、密钥库、存储池/卷、备份还原、快照/灾备或高权限目录等高危写操作候选；未经过授权测试环境 `behavior-verified` 前，所有写入口必须保持关闭或受显式确认、权限核查、重复提交保护与写后回读约束。
+- **失败语义与降级**：目标 API 缺失、版本不支持、套件未运行或返回 `101`/`102`/`103`/`105`/`106` 等通用错误时，按[通用标准](../../reference/common.md)局部降级对应功能分区，不阻断无关页面；结果未知的写操作仅查询状态，不盲目重放。
+<a id="dsm-desktop-and-entry"></a>
+## DSM 基础信息、推送、批量复合请求与 Socket.IO 入口内部 API
+
+### 标识与范围
+
+| 字段 | 值 |
+| --- | --- |
+| 端点或端点组标识 | `dsm-desktop-and-entry` |
+| 项目组件标识 | `dsm-core` |
+| 所属范围 | DSM 桌面与复合入口 |
+| 能力名称 | DSM 信息与网络摘要、设备查找、端口启用、推送通知以及复合批量请求与 Socket.IO 入口接口 |
+| 分类 | `internal` |
+| 操作性质 | `mixed` |
+| 风险等级 | `medium` |
+| 证据等级 | `static` + 部分 `read-verified`（7 个 API；4 个已提取方法候选、3 个含参数候选、3 个含响应字段/骨架，其中 1 个完成脱敏只读响应骨架核验，3 个未提取方法） |
+| 覆盖环境 | 待归属观察（DSM `7.2.1-69057 Update 13`，见 [2026-12-25 全量只读能力与前端静态发现](../environments/INDEX.md#2026-12-25-full-api-static-discovery)） |
+
+### 请求契约与静态提取明细
+
+- **路径与编码**：运行时统一经 `SYNO.API.Info` 发现真实路径（本快照涉及 `/webapi/entry.cgi`）与 `requestFormat`（`JSON` 格式须对表单值逐字段做 JSON 编码）。
+- **HTTP 方法与鉴权**：默认 `POST`（只读查询部分支持 `GET`），使用现有 DSM 会话 Cookie 与 `X-SYNO-TOKEN` 请求头；不记录或拼接会话凭据到 URL。
+- **静态边界**：下表参数键与响应字段键提取自官方前端脚本静态调用上下文，不代表字段完整列表、必填性或运行时成功响应；标记为“未知（不猜测）”的项不得凭空构造请求。
+
+| API 名称 | 注册版本 / 路径与格式 | 静态提取方法（及调用版本） | 请求参数候选键 | 响应字段候选键 | 静态来源 |
+| --- | --- | --- | --- | --- | --- |
+| `SYNO.DSM.FindMe` | `v2` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.DSM.Info` | `v2` / `entry.cgi` (JSON) | `GetInfo`、`getinfo` (v2) | 静态调用未提取显式键名（待实机观察） | `read-verified`（`getinfo` v2）：`{"codepage":"string","model":"string","ram":"number","serial":"string","temperature":"number","temperature_warn":"boolean","time":"string","uptime":"number","version":"stri...`；静态补充：`time` | `AudioStation/audio-common.js`、`FileBrowser/FileBrowserUtil.js`、`FileBrowser/FolderSharingBase.js` |
+| `SYNO.DSM.Network` | `v2` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.DSM.PortEnable` | `v1` / `entry.cgi` (JSON) | `is_pkg_enable` (v1)、`is_port_block` (v1)、`open_block_port` (v1) | `isDirectID`、`isPkg`、`name`、`prompt`、`sectionList` | `code`、`isPortAllow`、`pkgEnable`、`portcheck`、`errors` | `DhcpServer/dhcp.js`、`modules/PortEnable/PortEnable.js` |
+| `SYNO.DSM.PushNotification` | `v2` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Entry.Request` | `v1–v2` / `entry.cgi` (JSON) | `create` (v2)、`delete_space_reclaim_background_task` (v1)、`enum_resource` (v1)、`estimate_size` (v1)、`first_get` (v1)、`get` (v1,v2)、`get_basic` (v2)、`get_conf` (v1,v2)、`get_poll_task` (v1,v2)、`get_progress` (v1)、`get_repo` (v2)、`get_space_usage` (v1)、`get_state` (v1)、`get_volume_info` (v1) 等（共 35 项） | `mode`、`device_type`、`disk_id`、`estimate_for`、`stopwhenerror`、`task_id`、`volume_path`、`space_id`、`vol_paths`、`pool_path`、`auth_key`、`background_job_type`、`category`、`confautobkp_value` 等 | `has_fail`、`size`、`account`、`bookmarks`、`enable_mail`、`http_port`、`https_port`、`is_logged_in`、`result`、`template_id`、`timezone`、`zonedata` 等 | `synoSDSjslib/dist/extjs-patch.bundle.js`、`synoSDSjslib/dist/sds.bundle.js`、`AIConsole/dist/bundle.iife.js` |
+| `SYNO.Entry.SocketIo` | `v1` / `entry.cgi` (JSON) | `emit` (v1) | `custom` | 静态调用未提取显式字段（待实机观察） | `synoSDSjslib/dist/sds.bundle.js` |
+
+### 权限、副作用与降级
+
+- **权限与能力探测**：调用前必须先通过 `SYNO.API.Info` 确认目标 API 名称与版本在当前 NAS 注册范围内，并结合当前账号角色与套件授权判定可用性；不得按 DSM 或套件精确版本号白名单禁用。
+- **副作用与安全约束**：以读取、查询、通知、偏好或媒体播放为主，部分接口含偏好/规则写入；只读接口失败须局部降级，不阻断无关主流程，写操作须经明确核验后启用。
+- **失败语义与降级**：目标 API 缺失、版本不支持、套件未运行或返回 `101`/`102`/`103`/`105`/`106` 等通用错误时，按[通用标准](../../reference/common.md)局部降级对应功能分区，不阻断无关页面；结果未知的写操作仅查询状态，不盲目重放。
+<a id="dsm-personal-and-mail"></a>
+## DSM 个人账户偏好、通知与个人邮件配置内部 API
+
+### 标识与范围
+
+| 字段 | 值 |
+| --- | --- |
+| 端点或端点组标识 | `dsm-personal-and-mail` |
+| 项目组件标识 | `dsm-core` |
+| 所属范围 | DSM 个人设置与邮件账户 |
+| 能力名称 | DSM 个人资料、应用偏好、个人通知设置及 SMTP/OAuth 个人邮件账户接口 |
+| 分类 | `internal` |
+| 操作性质 | `mixed` |
+| 风险等级 | `medium` |
+| 证据等级 | `static` + 部分 `read-verified`（21 个 API；17 个已提取方法候选、14 个含参数候选、14 个含响应字段/骨架，其中 9 个完成脱敏只读响应骨架核验，4 个未提取方法） |
+| 覆盖环境 | 待归属观察（DSM `7.2.1-69057 Update 13`，见 [2026-12-25 全量只读能力与前端静态发现](../environments/INDEX.md#2026-12-25-full-api-static-discovery)） |
+
+### 请求契约与静态提取明细
+
+- **路径与编码**：运行时统一经 `SYNO.API.Info` 发现真实路径（本快照涉及 `/webapi/entry.cgi`）与 `requestFormat`（`JSON` 格式须对表单值逐字段做 JSON 编码）。
+- **HTTP 方法与鉴权**：默认 `POST`（只读查询部分支持 `GET`），使用现有 DSM 会话 Cookie 与 `X-SYNO-TOKEN` 请求头；不记录或拼接会话凭据到 URL。
+- **静态边界**：下表参数键与响应字段键提取自官方前端脚本静态调用上下文，不代表字段完整列表、必填性或运行时成功响应；标记为“未知（不猜测）”的项不得凭空构造请求。
+
+| API 名称 | 注册版本 / 路径与格式 | 静态提取方法（及调用版本） | 请求参数候选键 | 响应字段候选键 | 静态来源 |
+| --- | --- | --- | --- | --- | --- |
+| `SYNO.PersonMailAccount` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.PersonMailAccount.Contacts` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`list` (v1)、`reply` (v1)、`tokens` (v1) | `alias`、`email_type` | `read-verified`（`list` v1）：`{"result":"array","total":"number"}`；静态补充：`code`、`result` | `AIConsole/dist/bundle.iife.js`、`modules/PersonalSettings/MailDialogBundle.js` |
+| `SYNO.PersonMailAccount.Mail` | `v1` / `entry.cgi` (JSON) | `clean` (v1)、`list` (v1)、`send` (v1)、`status` (v1)、`stop` (v1) | `alias`、`email_type`、`taskid` | `result`、`code`、`taskid` | `modules/PersonalSettings/MailDialogBundle.js` |
+| `SYNO.PersonMailAccount.Mail.Oauth` | `v1` / `entry.cgi` (JSON) | `gmail` (v1)、`list` (v1)、`logout` (v1)、`outlook` (v1) | `code`、`code_challenge`、`menubar` | 静态调用未提取显式字段（待实机观察） | `AIConsole/dist/bundle.iife.js`、`modules/PersonalSettings/PersonalSettingsBundle.js` |
+| `SYNO.Personal.Application.Info` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`has_converted_fake_email` (v1)、`logout` (v1)、`setorder` (v1) | `app_name`、`findAppWindow`、`is_app_portal` | `read-verified`（`get` v1）：`{"applications":["object"],"total":"number"}`；静态补充：`applications`、`appname`、`badge`、`description`、`id`、`launch_url` | `AIConsole/dist/bundle.iife.js`、`Spreadsheet/dist/ui.fb_ext.js`、`SynologyApplicationService/AppLauncher.js` |
+| `SYNO.Personal.Application.Info.Local` | `v1` / `entry.cgi` (JSON) | `get` (v1) | `app_name`、`findAppWindow`、`is_app_portal` | `read-verified`（`get` v1）：`{"applications":["object"],"total":"number"}`；静态补充：`applications`、`appname`、`badge`、`description`、`id`、`launch_url` | `SynologyApplicationService/AppLauncher.js` |
+| `SYNO.Personal.MailAccount` | `v1` / `entry.cgi` (JSON) | `delete` (v1)、`get` (v1)、`getinfo` (v1)、`list` (v1)、`send` (v1)、`send_cancel` (v1)、`set` (v1)、`test` (v1)、`update` (v1)、`upload` (v1) | `alias`、`email_type`、`is_default` | `read-verified`（`get` v1）：`{"data":["object"]}`；静态补充：`account`、`alias`、`email_type`、`is_default`、`code` | `AIConsole/dist/bundle.iife.js`、`SynologyApplicationService/EmailAccountWizard.js`、`SynologyApplicationService/Mail.js` |
+| `SYNO.Personal.MailAccount.Contacts` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`list` (v1) | `alias`、`email_type` | `read-verified`（`list` v1）：`{"result":"array","total":"number"}`；静态补充：`result`、`code` | `SynologyApplicationService/Mail.js`、`SynologyDrive-Drive/drive_bundle.js`、`SynologyDrive-Drive/synodrive_common.js` |
+| `SYNO.Personal.MailAccount.Mail` | `v1` / `entry.cgi` (JSON) | `clean` (v1)、`delete` (v1)、`list` (v1)、`send` (v1)、`status` (v1)、`stop` (v1) | `alias`、`email_type`、`taskid`、`background` | `result`、`code`、`taskid` | `AIConsole/dist/bundle.iife.js`、`SynologyApplicationService/Mail.js`、`SynologyDrive-Drive/drive_bundle.js` |
+| `SYNO.Personal.Notification.Conf` | `v1–v2` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Personal.Notification.Device` | `v1–v2` / `entry.cgi` (JSON) | `cal_list` (v1)、`create` (v1)、`delete` (v1,v2)、`get` (v1)、`list` (v1,v2)、`logout` (v1)、`outlook` (v1)、`send` (v1)、`set` (v1)、`setorder` (v1)、`setup` (v1)、`task_create_ics` (v1)、`unpair` (v1,v2) | `package`、`list` | `read-verified`（`list` v1）：`{"count":"number","list":["object"]}`；静态补充：`getSelected` | `AIConsole/dist/bundle.iife.js`、`Chat/synochat-common.js`、`SynologyApplicationService/PersonalNotificaiton.js` |
+| `SYNO.Personal.Notification.Event` | `v1–v2` / `entry.cgi` (JSON) | `create` (v1,v2)、`delete` (v1,v2)、`get` (v1,v2)、`list` (v1,v2)、`logout` (v1,v2)、`outlook` (v1,v2)、`send` (v1,v2)、`set` (v1,v2)、`setup` (v1,v2)、`unpair` (v1,v2) | `additional`、`limit`、`package`、`start` | `additional`、`id`、`message`、`sent_time` | `AIConsole/dist/bundle.iife.js`、`SynologyApplicationService/PersonalNotificaiton.js` |
+| `SYNO.Personal.Notification.Filter` | `v1` / `entry.cgi` (JSON) | `list` (v1)、`set` (v1) | `packages`、`settings` | `has_fail`、`result` | `SynologyApplicationService/PersonalNotificaiton.js` |
+| `SYNO.Personal.Notification.GDPR` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Personal.Notification.Identifier` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`listzone` (v1)、`stat` (v1) | 静态调用未提取显式键名（待实机观察） | `read-verified`（`get` v1）：`{"id":"string"}` | `AIConsole/dist/bundle.iife.js`、`SynologyApplicationService/PersonalNotificaiton.js` |
+| `SYNO.Personal.Notification.Mobile` | `v1–v3` / `entry.cgi` (JSON) | `get` (v1)、`set` (v1,v2)、`stat` (v1,v2) | `endpoint`、`target_id` | 静态调用未提取显式字段（待实机观察） | `AIConsole/dist/bundle.iife.js`、`SynologyApplicationService/PersonalNotificaiton.js` |
+| `SYNO.Personal.Notification.Settings` | `v1–v2` / `entry.cgi` (JSON) | `delete` (v1,v2)、`get` (v1,v2)、`list` (v1,v2)、`logout` (v1,v2)、`send` (v1,v2)、`set` (v1,v2)、`setup` (v1,v2)、`stat` (v1,v2)、`unpair` (v1,v2) | `desktop_enable`、`set` | `desktop_enable` | `AIConsole/dist/bundle.iife.js`、`SynologyApplicationService/PersonalNotificaiton.js` |
+| `SYNO.Personal.Notification.Token` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Personal.Notification.VapidPublicKey` | `v1` / `entry.cgi` (JSON) | `get` (v1) | 静态调用未提取显式键名（待实机观察） | `read-verified`（`get` v1）：`{"public_key":"string"}` | `SynologyApplicationService/PersonalNotificaiton.js` |
+| `SYNO.Personal.Profile` | `v1–v3` / `entry.cgi` (JSON) | `cancel` (v1,v3)、`delete` (v1,v2,v3)、`get` (v1,v2,v3)、`getinfo` (v1,v2,v3)、`list` (v1,v2,v3)、`send` (v1,v2,v3)、`send_cancel` (v1,v3)、`set` (v1,v2,v3)、`sync` (v1,v3)、`test` (v1,v2,v3)、`upload` (v1,v2,v3) | 静态调用未提取显式键名（待实机观察） | `read-verified`（`list` v1）：`{"users":"array"}` | `AIConsole/dist/bundle.iife.js`、`SynologyApplicationService/Profile.js`、`SynologyDrive-Drive/synodrive_common.js` |
+| `SYNO.Personal.Profile.Photo` | `v1–v2` / `entry.cgi` (JSON) | `cancel` (v1)、`convert_fake_email` (v1)、`delete` (v1,v2)、`get` (v1,v2)、`list` (v1,v2)、`send` (v1,v2)、`send_cancel` (v1)、`set` (v1,v2)、`sync` (v1)、`upload` (v1,v2) | `size`、`user_id`、`html5upload`、`uploadData` | 静态调用未提取显式字段（待实机观察） | `AIConsole/dist/bundle.iife.js`、`Spreadsheet/dist/ui.doc.js`、`Spreadsheet/dist/ui.presentation.js` |
+
+### 权限、副作用与降级
+
+- **权限与能力探测**：调用前必须先通过 `SYNO.API.Info` 确认目标 API 名称与版本在当前 NAS 注册范围内，并结合当前账号角色与套件授权判定可用性；不得按 DSM 或套件精确版本号白名单禁用。
+- **副作用与安全约束**：以读取、查询、通知、偏好或媒体播放为主，部分接口含偏好/规则写入；只读接口失败须局部降级，不阻断无关主流程，写操作须经明确核验后启用。
+- **失败语义与降级**：目标 API 缺失、版本不支持、套件未运行或返回 `101`/`102`/`103`/`105`/`106` 等通用错误时，按[通用标准](../../reference/common.md)局部降级对应功能分区，不阻断无关页面；结果未知的写操作仅查询状态，不盲目重放。

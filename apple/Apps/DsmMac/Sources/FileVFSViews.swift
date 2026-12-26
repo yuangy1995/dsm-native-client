@@ -33,7 +33,7 @@ struct FileVFSProfileRow: View {
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 } icon: {
                     Image(systemName: FileVFSProtocol.cloudProtocolIDs.contains(profile.protocolID) ? "cloud" : "network")
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).disabled(profile.state == .unknown || busy || needsReview)
                 .accessibilityIdentifier("remote-vfs.row." + profile.id)

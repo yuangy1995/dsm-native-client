@@ -476,8 +476,14 @@ struct MobileTaskCenterView: View {
                 taskHeader(task, tint: task.status == .pausedByCellular ? .orange : palette.accent)
             }
 
-            ProgressView(value: task.progressFraction)
-                .tint(task.status.isPaused ? .secondary : palette.accent)
+            if task.hasIndeterminateProgress {
+                ProgressView()
+                    .progressViewStyle(.linear)
+                    .tint(palette.accent)
+            } else {
+                ProgressView(value: task.progressFraction)
+                    .tint(task.status.isPaused ? .secondary : palette.accent)
+            }
 
             HStack(spacing: 8) {
                 Text(task.statusLabel)
@@ -486,6 +492,10 @@ struct MobileTaskCenterView: View {
                 Spacer(minLength: 8)
                 if task.totalBytes > 0 {
                     Text("\(Self.formatBytes(task.transferredBytes)) / \(Self.formatBytes(task.totalBytes))")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                } else if task.transferredBytes > 0 {
+                    Text(Self.formatBytes(task.transferredBytes))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -624,7 +634,7 @@ struct MobileTaskCenterView: View {
 
     private func taskHeader(_ task: MobileTransferTask, tint: Color) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: task.kind.systemImage)
+            Image(systemName: task.iconSystemImage)
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(tint)
                 .frame(width: 36, height: 36)

@@ -2,10 +2,14 @@ package io.github.qwertyuiop1995.dsmnativeclient.feature
 
 import io.github.qwertyuiop1995.dsmnativeclient.core.media.formatDurationMs
 import io.github.qwertyuiop1995.dsmnativeclient.core.model.ConnectionRoute
+import io.github.qwertyuiop1995.dsmnativeclient.core.model.DsmDesktopAppPrivileges
+import io.github.qwertyuiop1995.dsmnativeclient.core.model.DsmDesktopApplication
 import io.github.qwertyuiop1995.dsmnativeclient.core.model.MutationResult
+import io.github.qwertyuiop1995.dsmnativeclient.core.model.WorkspaceSection
 import io.github.qwertyuiop1995.dsmnativeclient.core.session.ConnectedWorkspace
 import io.github.qwertyuiop1995.dsmnativeclient.core.ui.normalizeNasFolderPath
 import io.github.qwertyuiop1995.dsmnativeclient.domain.ApiCapability
+import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmErrorKind
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmFailure
 import io.github.qwertyuiop1995.dsmnativeclient.domain.DsmSession
 import io.github.qwertyuiop1995.dsmnativeclient.domain.NasProfile
@@ -15,14 +19,17 @@ import io.github.qwertyuiop1995.dsmnativeclient.feature.downloads.data.DownloadS
 import io.github.qwertyuiop1995.dsmnativeclient.feature.files.data.FileStationRepository
 import io.github.qwertyuiop1995.dsmnativeclient.feature.files.model.isSafeArchiveEntryPath
 import io.github.qwertyuiop1995.dsmnativeclient.feature.nas.data.NasAdminRepository
+import io.github.qwertyuiop1995.dsmnativeclient.feature.nas.data.NasScheduledTask
 import io.github.qwertyuiop1995.dsmnativeclient.feature.photos.data.SynologyPhotosRepository
 import io.github.qwertyuiop1995.dsmnativeclient.feature.photos.model.PhotoItem
 import io.github.qwertyuiop1995.dsmnativeclient.feature.photos.model.PhotoSpace
 import io.github.qwertyuiop1995.dsmnativeclient.feature.vms.data.VmmRepository
 import io.github.qwertyuiop1995.dsmnativeclient.network.DsmApiClient
+import io.github.qwertyuiop1995.dsmnativeclient.network.dsmApiFailure
 import io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceCacheDirectories
 import io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceOwner
 import io.github.qwertyuiop1995.dsmnativeclient.storage.WorkspaceOwnerLease
+import java.net.URLDecoder
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
@@ -464,5 +471,495 @@ class FeatureRepositoriesContractTest {
         val upper = lower.copy(name = "SAMPLE.JFIF", path = "/share/SAMPLE.JFIF", extension = "JFIF")
         assertTrue(lower.isImage)
         assertTrue(upper.isImage)
+    }
+
+    private fun parseForm(body: String): Map<String, String> =
+        body.split('&')
+            .filter { it.isNotBlank() }
+            .associate { pair ->
+                val idx = pair.indexOf('=')
+                if (idx < 0) {
+                    URLDecoder.decode(pair, "UTF-8") to ""
+                } else {
+                    URLDecoder.decode(pair.substring(0, idx), "UTF-8") to URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
+                }
+            }
+
+    @Test
+    fun `FileStation Settings 读取保留真实枚举并按合法枚举差量提交`() = runBlocking {
+        val captured = mutableListOf<Map<String, String>>()
+        val ws = workspaceWith(
+            mapOf("SYNO.FileStation.Settings" to ApiCapability("SYNO.FileStation.Settings", "entry.cgi", 1, 1, "JSON")),
+        ) { _, body ->
+            val form = parseForm(body)
+            captured += form
+            if (form["method"] == "get") {
+                """{"success":true,"data":{"bandwidth_enable":"bandwidth_schedule","sharing_allow":"per_user","file_request_allow":"admin","transfer_log_enable":false,"use_unix_default_perm":true}}"""
+            } else {
+                """{"success":true}"""
+            }
+        }
+        val repo = FileStationRepository(ws)
+        val baseline = repo.getSettings()
+        assertEquals("bandwidth_schedule", baseline.bandwidthMode)
+        assertEquals("per_user", baseline.sharingAllowMode)
+        assertEquals("admin", baseline.fileRequestAllowMode)
+        assertTrue(baseline.bandwidthEnable)
+        assertTrue(baseline.sharingAllow)
+        assertFalse(baseline.fileRequestAllow)
+
+        val logRes = repo.updateSettings(baseline.copy(transferLogEnable = true), baseline = baseline)
+        assertTrue(logRes is MutationResult.ConfirmedSuccess)
+        val logForm = captured.last()
+        assertEquals("set", logForm["method"])
+        assertEquals("true", logForm["transfer_log_enable"])
+        assertNull("Delta update must not resend unchanged sharing_allow", logForm["sharing_allow"])
+        assertNull("Delta update must not resend unchanged bandwidth_enable", logForm["bandwidth_enable"])
+
+        val shareRes = repo.updateSettings(
+            baseline.copy(sharingAllow = false, sharingAllowMode = "admin", fileRequestAllow = true, fileRequestAllowMode = "everyone"),
+            baseline = baseline,
+        )
+        assertTrue(shareRes is MutationResult.ConfirmedSuccess)
+        val shareForm = captured.last()
+        assertEquals("\"admin\"", shareForm["sharing_allow"])
+        assertEquals("\"everyone\"", shareForm["file_request_allow"])
+    }
+
+    @Test
+    fun `FileStation BackgroundTask Sharing Mount 与 Extract 严格遵循协议参数格式`() = runBlocking {
+        val captured = mutableListOf<Map<String, String>>()
+        val ws = workspaceWith(
+            mapOf(
+                "SYNO.FileStation.BackgroundTask" to ApiCapability("SYNO.FileStation.BackgroundTask", "entry.cgi", 1, 3, "JSON"),
+                "SYNO.FileStation.CopyMove" to ApiCapability("SYNO.FileStation.CopyMove", "entry.cgi", 1, 3, "JSON"),
+                "SYNO.FileStation.Sharing" to ApiCapability("SYNO.FileStation.Sharing", "entry.cgi", 1, 3, "JSON"),
+                "SYNO.FileStation.Mount.List" to ApiCapability("SYNO.FileStation.Mount.List", "entry.cgi", 1, 1, "JSON"),
+                "SYNO.FileStation.Extract" to ApiCapability("SYNO.FileStation.Extract", "entry.cgi", 1, 2, "JSON"),
+            ),
+        ) { _, body ->
+            val form = parseForm(body)
+            captured += form
+            when {
+                form["api"] == "SYNO.FileStation.Sharing" && form["method"] == "create" ->
+                    """{"success":true,"data":{"links":[{"id":"lnk1","name":"dir","path":"/share/dir","url":"https://nas.example.invalid/s/lnk1","isFolder":true}]}}"""
+                form["api"] == "SYNO.FileStation.Mount.List" && form["method"] == "get" ->
+                    """{"success":true,"data":{"remoteList":[{"mount_point":"/share/remote","source":"//srv/data","type":"cifs"}],"isoList":[{"mount_point":"/share/iso","source":"/share/a.iso","type":"iso"}]}}"""
+                form["api"] == "SYNO.FileStation.Extract" && form["method"] == "list" ->
+                    """{"success":true,"data":{"items":[{"itemid":7,"name":"doc.txt","path":"doc.txt","is_dir":false,"size":42}]}}"""
+                form["api"] == "SYNO.FileStation.Extract" && form["method"] == "start" ->
+                    """{"success":true,"data":{"taskid":"ext_1"}}"""
+                form["api"] == "SYNO.FileStation.Extract" && form["method"] == "status" ->
+                    """{"success":true,"data":{"finished":true}}"""
+                else -> """{"success":true,"data":{}}"""
+            }
+        }
+        val repo = FileStationRepository(ws)
+
+        assertTrue(repo.stopOrCleanBackgroundTask("bg_1", clean = true) is MutationResult.ConfirmedSuccess)
+        val clearForm = captured.last()
+        assertEquals("SYNO.FileStation.BackgroundTask", clearForm["api"])
+        assertEquals("clear_finished", clearForm["method"])
+        assertEquals("""["bg_1"]""", clearForm["taskid"])
+
+        assertTrue(repo.stopOrCleanBackgroundTask("bg_2", clean = false, taskApi = "SYNO.FileStation.CopyMove") is MutationResult.ConfirmedSuccess)
+        val stopForm = captured.last()
+        assertEquals("SYNO.FileStation.CopyMove", stopForm["api"])
+        assertEquals("stop", stopForm["method"])
+        assertEquals("\"bg_2\"", stopForm["taskid"])
+
+        assertTrue(repo.stopOrCleanBackgroundTask("bg_3", clean = false, taskApi = "SYNO.FileStation.Unknown") is MutationResult.Unsupported)
+
+        val shareCreated = repo.createShareLink("/share/dir", enableUpload = true)
+        assertTrue(shareCreated is MutationResult.ConfirmedSuccess)
+        val createShareForm = captured.last()
+        assertEquals("""["/share/dir"]""", createShareForm["path"])
+        assertEquals("true", createShareForm["file_request"])
+        assertNull(createShareForm["enable_upload"])
+
+        assertTrue(repo.deleteShareLink("lnk1") is MutationResult.ConfirmedSuccess)
+        assertEquals("""["lnk1"]""", captured.last()["id"])
+
+        val mounts = repo.listMounts()
+        assertEquals(2, mounts.size)
+        assertEquals("//srv/data", mounts[0].remotePath)
+        assertEquals("cifs", mounts[0].protocol)
+        assertEquals("/share/a.iso", mounts[1].remotePath)
+
+        assertTrue(repo.unmount("/share/remote") is MutationResult.ConfirmedSuccess)
+        val unmountForm = captured.last()
+        assertEquals("SYNO.FileStation.Mount.List", unmountForm["api"])
+        assertEquals("unmount", unmountForm["method"])
+        assertEquals("""["/share/remote"]""", unmountForm["mount_point"])
+
+        val archiveItems = repo.listArchive("/share/pack.zip")
+        assertEquals(7, archiveItems.single().itemId)
+
+        assertTrue(repo.extract("/share/pack.zip", "/share/out", overwrite = false, itemIds = listOf(8, 3, 3)) is MutationResult.ConfirmedSuccess)
+        val extractStartForm = captured.first { it["api"] == "SYNO.FileStation.Extract" && it["method"] == "start" }
+        assertEquals("\"3,8\"", extractStartForm["item_id"])
+    }
+
+    @Test
+    fun `Chat 线程回复置顶转发与编辑时间解析对齐最新契约`() = runBlocking {
+        val captured = mutableListOf<Map<String, String>>()
+        val ws = workspaceWith(
+            mapOf("SYNO.Chat.Post" to ApiCapability("SYNO.Chat.Post", "entry.cgi", 1, 8, "JSON")),
+        ) { _, body ->
+            val form = parseForm(body)
+            captured += form
+            when (form["method"]) {
+                "create" -> """{"success":true,"data":{"post_id":"9001"}}"""
+                "list" -> """{"success":true,"data":{"posts":[{"post_id":"101","channel_id":"7","creator_id":2,"message":"edited","create_at":1700000000000,"update_at":1700000005000}]}}"""
+                else -> """{"success":true,"data":{}}"""
+            }
+        }
+        val repo = ChatRepository(ws)
+
+        assertTrue(repo.sendMessage("7", "reply", threadId = "100") is MutationResult.ConfirmedSuccess)
+        val replyForm = captured.last()
+        assertEquals("false", replyForm["is_thread"])
+        assertEquals("\"100\"", replyForm["thread_id"])
+
+        assertTrue(repo.setPin("7", "101", pin = true) is MutationResult.ConfirmedSuccess)
+        val pinForm = captured.last()
+        assertEquals("pin", pinForm["method"])
+        assertEquals("\"101\"", pinForm["post_id"])
+        assertNull("pin must not send channel_id", pinForm["channel_id"])
+
+        assertTrue(repo.forwardMessage("101", listOf("12", "34")) is MutationResult.ConfirmedSuccess)
+        assertEquals("[12,34]", captured.last()["channel_ids"])
+        assertTrue(repo.forwardMessage("101", listOf("not-a-number")) is MutationResult.ConfirmedFailure)
+
+        val posts = repo.listPosts("7")
+        assertEquals(1700000005000L, posts.single().editAt)
+    }
+
+    @Test
+    fun `DownloadStation 校验逐项错误码且完整映射 DS2 整数状态`() = runBlocking {
+        val ws = workspaceWith(
+            mapOf(
+                "SYNO.DownloadStation.Task" to ApiCapability("SYNO.DownloadStation.Task", "DownloadStation/task.cgi", 1, 3, "form"),
+            ),
+        ) { _, body ->
+            val form = parseForm(body)
+            when (form["method"]) {
+                "pause" -> """{"success":true,"data":[{"id":"dbid_1","error":105}]}"""
+                "delete" -> """{"success":true,"data":[{"id":"dbid_1","error":400}]}"""
+                "edit" -> """{"success":true,"data":[{"id":"dbid_1","error":0}]}"""
+                else -> """{"success":true,"data":{}}"""
+            }
+        }
+        val repo = DownloadStationRepository(ws)
+        assertTrue(repo.pauseOrResume(listOf("dbid_1"), pause = true) is MutationResult.PermissionDenied)
+        assertTrue(repo.deleteTasks(listOf("dbid_1"), moveIncompleteFiles = false) is MutationResult.ConfirmedFailure)
+        assertTrue(repo.editDestination("dbid_1", "/downloads") is MutationResult.ConfirmedSuccess)
+
+        val wsDs2 = workspaceWith(
+            mapOf("SYNO.DownloadStation2.Task" to ApiCapability("SYNO.DownloadStation2.Task", "entry.cgi", 1, 2, "JSON")),
+        ) { _, _ ->
+            """{"success":true,"data":{"task":[
+                {"id":"t6","title":"a","size":10,"status":6,"type":"bt","username":"u"},
+                {"id":"t10","title":"b","size":10,"status":10,"type":"bt","username":"u"},
+                {"id":"t102","title":"c","size":10,"status":102,"type":"http","username":"u"},
+                {"id":"t103","title":"d","size":10,"status":103,"type":"http","username":"u"},
+                {"id":"t109","title":"e","size":10,"status":109,"type":"http","username":"u"}
+            ]}}"""
+        }
+        val statuses = DownloadStationRepository(wsDs2).listTasks().associate { it.id to it.status }
+        assertEquals("hash_checking", statuses["t6"])
+        assertEquals("extracting", statuses["t10"])
+        assertEquals("broken_link", statuses["t102"])
+        assertEquals("dest_not_exist", statuses["t103"])
+        assertEquals("error", statuses["t109"])
+    }
+
+    @Test
+    fun `Photos 解析真实收集请求字段且时间线上传携带必需元数据`() = runBlocking {
+        var uploadBody = ""
+        val ws = workspaceWith(
+            mapOf(
+                "SYNO.Foto.PhotoRequest" to ApiCapability("SYNO.Foto.PhotoRequest", "entry.cgi", 1, 1, "JSON"),
+                "SYNO.Foto.Upload.Item" to ApiCapability("SYNO.Foto.Upload.Item", "entry.cgi", 1, 8, "JSON"),
+            ),
+        ) { _, body ->
+            if (body.contains("Upload.Item")) {
+                uploadBody = body
+                """{"success":true,"data":{"id":77}}"""
+            } else {
+                """{"success":true,"data":{"list":[{"passphrase":"req_abc","subject":"Family Trip","is_folder_valid":true,"sharing_link":"https://nas.example.invalid/mo/r/req_abc"}]}}"""
+            }
+        }
+        val repo = SynologyPhotosRepository(ws)
+        val reqs = repo.listPhotoRequests()
+        assertEquals(1, reqs.size)
+        assertEquals("Family Trip", reqs.single().name)
+        assertEquals("req_abc", reqs.single().passphrase)
+        assertTrue(reqs.single().enabled)
+
+        val payload = byteArrayOf(1, 2, 3)
+        val uploadRes = repo.uploadItem(
+            space = PhotoSpace.PERSONAL,
+            filename = "pic.jpg",
+            contentType = "image/jpeg",
+            contentLength = payload.size.toLong(),
+            targetFolderId = null,
+            openInputStream = { payload.inputStream() },
+            mtimeEpochSeconds = 1760688000L,
+        )
+        assertTrue(uploadRes is MutationResult.ConfirmedSuccess)
+        assertTrue(uploadBody.contains("name=\"folder\""))
+        assertTrue(uploadBody.contains("[\"PhotoLibrary\"]"))
+        assertTrue(uploadBody.contains("name=\"uploadDestination\""))
+        assertTrue(uploadBody.contains("\"timeline\""))
+        assertTrue(uploadBody.contains("name=\"mtime\""))
+        assertTrue(uploadBody.contains("1760688000"))
+    }
+
+    @Test
+    fun `NAS 套件控制与计划任务遵循官方协议，Storage 与 Container 兼容真机结构，权限门禁与错误映射正确`() = runBlocking {
+        val captured = mutableListOf<Map<String, String>>()
+        val ws = workspaceWith(
+            mapOf(
+                "SYNO.Core.Package" to ApiCapability("SYNO.Core.Package", "entry.cgi", 1, 2, "JSON"),
+                "SYNO.Core.Package.Control" to ApiCapability("SYNO.Core.Package.Control", "entry.cgi", 1, 1, "JSON"),
+                "SYNO.Core.TaskScheduler" to ApiCapability("SYNO.Core.TaskScheduler", "entry.cgi", 1, 4, "JSON"),
+                "SYNO.Storage.CGI.Storage" to ApiCapability("SYNO.Storage.CGI.Storage", "entry.cgi", 1, 1, "JSON"),
+                "SYNO.Docker.Container" to ApiCapability("SYNO.Docker.Container", "entry.cgi", 1, 1, "JSON"),
+            ),
+        ) { _, body ->
+            val form = parseForm(body)
+            captured += form
+            when (form["api"]) {
+                "SYNO.Storage.CGI.Storage" ->
+                    """{"success":true,"data":{"storagePools":[{"id":"reuse_1","data_scrubbing":{"status":"running"},"is_actioning":false}],"volumes":[],"disks":[]}}"""
+                "SYNO.Docker.Container" ->
+                    """{"success":true,"data":{"containers":[{"id":"abc","name":"/app","image":"demo:1","status":"running","up_status":"Up 3 days","State":{"ExitCode":0}}]}}"""
+                else -> """{"success":true,"data":{}}"""
+            }
+        }
+        val nas = NasAdminRepository(ws)
+        assertTrue(nas.controlPackage("Chat", start = true, dsmApps = listOf("SYNO.SDS.Chat.Application")) is MutationResult.ConfirmedSuccess)
+        val checkForm = captured[captured.size - 2]
+        val startForm = captured.last()
+        assertEquals("SYNO.Core.Package", checkForm["api"])
+        assertEquals("feasibility_check", checkForm["method"])
+        assertEquals("\"start_check\"", checkForm["type"])
+        assertEquals("""["Chat"]""", checkForm["packages"])
+        assertEquals("SYNO.Core.Package.Control", startForm["api"])
+        assertEquals("start", startForm["method"])
+        assertEquals("""["SYNO.SDS.Chat.Application"]""", startForm["dsm_apps"])
+
+        val task = NasScheduledTask(id = 5, name = "backup", owner = "root", realOwner = "root", enabled = false, canRun = true)
+        assertTrue(nas.setScheduledTaskEnabled(task, enabled = true) is MutationResult.ConfirmedSuccess)
+        val enableForm = captured.last()
+        assertEquals("2", enableForm["version"])
+        assertEquals("set_enable", enableForm["method"])
+        assertEquals("""[{"id":5,"real_owner":"root","enable":true}]""", enableForm["status"])
+
+        assertTrue(nas.runScheduledTask(5, "root") is MutationResult.ConfirmedSuccess)
+        val runForm = captured.last()
+        assertEquals("2", runForm["version"])
+        assertEquals("run", runForm["method"])
+        assertEquals("""[{"id":5,"real_owner":"root"}]""", runForm["tasks"])
+
+        val storage = nas.getStorageSnapshot()
+        assertTrue(storage.pools.single().isScrubbing)
+
+        val container = ContainerRepository(ws).listContainers().single()
+        assertEquals("abc", container.id)
+        assertEquals("app", container.name)
+        assertTrue(container.isRunning)
+        assertEquals("Up 3 days", container.status)
+
+        val deniedAdminWs = ConnectedWorkspace(
+            profile = profile,
+            resolvedProfile = profile,
+            session = session,
+            owner = ws.owner,
+            lease = ws.lease,
+            capabilities = mapOf("SYNO.Docker.Container" to ApiCapability("SYNO.Docker.Container", "entry.cgi", 1, 1, "JSON")),
+            privileges = DsmDesktopAppPrivileges(
+                applications = mapOf(
+                    DsmDesktopApplication.CONTAINERS to false,
+                    DsmDesktopApplication.NAS_ADMIN to false,
+                ),
+                isAdministrator = true,
+            ),
+            route = ConnectionRoute.LOCAL_DIRECT,
+            api = ws.api,
+            cacheDirectories = ws.cacheDirectories,
+        )
+        assertFalse(deniedAdminWs.isModuleAllowed(WorkspaceSection.CONTAINERS))
+        assertFalse(deniedAdminWs.isModuleAllowed(WorkspaceSection.NAS_ADMIN))
+
+        assertEquals(DsmErrorKind.PERMISSION_DENIED, dsmApiFailure(402, authenticationRequest = true).kind)
+        assertEquals(DsmErrorKind.AUTHENTICATION_FAILED, dsmApiFailure(408, authenticationRequest = true).kind)
+        assertEquals(DsmErrorKind.AUTHENTICATION_FAILED, dsmApiFailure(410, authenticationRequest = true).kind)
+    }
+
+    @Test
+    fun `DownloadStation finishSeeding 遵循 start status stop 链路、失败清理与回读核实`() = runBlocking {
+        // 1. 完整成功：start -> 轮询 status(false -> true) -> stop -> 回读任务变为 finished
+        val forms = mutableListOf<Map<String, String>>()
+        var statusPoll = 0
+        var listCall = 0
+        val caps = mapOf(
+            "SYNO.DownloadStation2.Task" to ApiCapability("SYNO.DownloadStation2.Task", "entry.cgi", 1, 2, "JSON"),
+            "SYNO.DownloadStation2.Task.Complete" to ApiCapability("SYNO.DownloadStation2.Task.Complete", "entry.cgi", 1, 1, "JSON"),
+        )
+        val wsSuccess = workspaceWith(caps) { _, body ->
+            val form = parseForm(body)
+            forms += form
+            when {
+                form["api"] == "SYNO.DownloadStation2.Task" && form["method"] == "list" -> {
+                    listCall++
+                    val statusCode = if (listCall == 1) 8 else 5
+                    """{"success":true,"data":{"task":[{"id":"dbid_1","title":"ubuntu.iso","size":1000,"status":$statusCode,"type":"bt","username":"u","additional":{"transfer":{"size_downloaded":1000}}}]}}"""
+                }
+                form["api"] == "SYNO.DownloadStation2.Task.Complete" && form["method"] == "start" ->
+                    """{"success":true,"data":{"task_id":"async_99"}}"""
+                form["api"] == "SYNO.DownloadStation2.Task.Complete" && form["method"] == "status" -> {
+                    statusPoll++
+                    if (statusPoll == 1) {
+                        """{"success":true,"data":{"finish":false}}"""
+                    } else {
+                        """{"success":true,"data":{"finish":true,"success":true}}"""
+                    }
+                }
+                form["api"] == "SYNO.DownloadStation2.Task.Complete" && form["method"] == "stop" ->
+                    """{"success":true,"data":{}}"""
+                else -> """{"success":false,"error":{"code":101}}"""
+            }
+        }
+        val repoSuccess = DownloadStationRepository(wsSuccess, completePollIntervalMs = 0L)
+        assertTrue(repoSuccess.supportsFinishSeeding())
+        val successRes = repoSuccess.finishSeeding(listOf("dbid_1"))
+        assertTrue("Expected ConfirmedSuccess but got $successRes", successRes is MutationResult.ConfirmedSuccess)
+        val startForm = forms.single { it["method"] == "start" }
+        assertEquals("""["dbid_1"]""", startForm["id"])
+        assertEquals(2, forms.count { it["method"] == "status" })
+        val stopForm = forms.single { it["method"] == "stop" }
+        assertEquals("\"async_99\"", stopForm["task_id"])
+
+        // 2. status 报错时仍调用 stop 清理后台句柄，且保留原始错误
+        val errForms = mutableListOf<Map<String, String>>()
+        val wsStatusFail = workspaceWith(caps) { _, body ->
+            val form = parseForm(body)
+            errForms += form
+            when {
+                form["api"] == "SYNO.DownloadStation2.Task" && form["method"] == "list" ->
+                    """{"success":true,"data":{"task":[{"id":"dbid_1","title":"ubuntu.iso","size":1000,"status":8,"type":"bt","username":"u","additional":{"transfer":{"size_downloaded":1000}}}]}}"""
+                form["method"] == "start" -> """{"success":true,"data":{"task_id":"async_err"}}"""
+                form["method"] == "status" -> """{"success":false,"error":{"code":105}}"""
+                form["method"] == "stop" -> """{"success":true,"data":{}}"""
+                else -> """{"success":true,"data":{}}"""
+            }
+        }
+        val deniedRes = DownloadStationRepository(wsStatusFail, completePollIntervalMs = 0L).finishSeeding(listOf("dbid_1"))
+        assertTrue(deniedRes is MutationResult.PermissionDenied)
+        assertEquals(1, errForms.count { it["method"] == "stop" })
+
+        // 3. 回读后任务仍处于 seeding 时返回 SubmittedButUnverified
+        val wsStillSeeding = workspaceWith(caps) { _, body ->
+            val form = parseForm(body)
+            when {
+                form["api"] == "SYNO.DownloadStation2.Task" && form["method"] == "list" ->
+                    """{"success":true,"data":{"task":[{"id":"dbid_1","title":"ubuntu.iso","size":1000,"status":8,"type":"bt","username":"u","additional":{"transfer":{"size_downloaded":1000}}}]}}"""
+                form["method"] == "start" -> """{"success":true,"data":{"task_id":"async_unverified"}}"""
+                form["method"] == "status" -> """{"success":true,"data":{"finish":true,"success":true}}"""
+                form["method"] == "stop" -> """{"success":true,"data":{}}"""
+                else -> """{"success":true,"data":{}}"""
+            }
+        }
+        val unverifiedRes = DownloadStationRepository(wsStillSeeding, completePollIntervalMs = 0L).finishSeeding(listOf("dbid_1"))
+        assertTrue(unverifiedRes is MutationResult.SubmittedButUnverified)
+
+        // 4. 非 seeding 或已下载字节为 0 必须在提交 start 前拒绝；缺失能力返回 Unsupported
+        val precheckForms = mutableListOf<Map<String, String>>()
+        val wsZeroBytes = workspaceWith(caps) { _, body ->
+            val form = parseForm(body)
+            precheckForms += form
+            """{"success":true,"data":{"task":[{"id":"dbid_1","title":"ubuntu.iso","size":1000,"status":8,"type":"bt","username":"u","additional":{"transfer":{"size_downloaded":0}}}]}}"""
+        }
+        val zeroRes = DownloadStationRepository(wsZeroBytes, completePollIntervalMs = 0L).finishSeeding(listOf("dbid_1"))
+        assertTrue(zeroRes is MutationResult.ConfirmedFailure)
+        assertEquals(0, precheckForms.count { it["method"] == "start" })
+
+        val wsUnsupported = workspaceWith(
+            mapOf("SYNO.DownloadStation2.Task" to ApiCapability("SYNO.DownloadStation2.Task", "entry.cgi", 1, 2, "JSON")),
+        ) { _, _ -> """{"success":true,"data":{}}""" }
+        val repoUnsupported = DownloadStationRepository(wsUnsupported)
+        assertFalse(repoUnsupported.supportsFinishSeeding())
+        assertTrue(repoUnsupported.finishSeeding(listOf("dbid_1")) is MutationResult.Unsupported)
+
+        // 5. 非 JSON requestFormat 时拒绝开放及提交
+        val wsFormFormat = workspaceWith(
+            mapOf(
+                "SYNO.DownloadStation2.Task" to ApiCapability("SYNO.DownloadStation2.Task", "entry.cgi", 1, 2, "JSON"),
+                "SYNO.DownloadStation2.Task.Complete" to ApiCapability("SYNO.DownloadStation2.Task.Complete", "entry.cgi", 1, 1, "form"),
+            ),
+        ) { _, _ -> """{"success":true,"data":{}}""" }
+        val repoFormFormat = DownloadStationRepository(wsFormFormat, completePollIntervalMs = 0L)
+        assertFalse(repoFormFormat.supportsFinishSeeding())
+        assertTrue(repoFormFormat.finishSeeding(listOf("dbid_1")) is MutationResult.Unsupported)
+
+        // 6. status 返回 finish=true 且带 error.code=400（即便顶层未置 success=false）时失败且仍触发 stop 清理
+        val statusErrorForms = mutableListOf<Map<String, String>>()
+        val wsStatusPayloadErr = workspaceWith(caps) { _, body ->
+            val form = parseForm(body)
+            statusErrorForms += form
+            when {
+                form["api"] == "SYNO.DownloadStation2.Task" && form["method"] == "list" ->
+                    """{"success":true,"data":{"task":[{"id":"dbid_1","title":"ubuntu.iso","size":1000,"status":8,"type":"bt","username":"u","additional":{"transfer":{"size_downloaded":1000}}}]}}"""
+                form["method"] == "start" -> """{"success":true,"data":{"task_id":"async_err_payload"}}"""
+                form["method"] == "status" -> """{"success":true,"data":{"finish":true,"error":{"code":400}}}"""
+                form["method"] == "stop" -> """{"success":true,"data":{}}"""
+                else -> """{"success":true,"data":{}}"""
+            }
+        }
+        val payloadErrRes = DownloadStationRepository(wsStatusPayloadErr, completePollIntervalMs = 0L).finishSeeding(listOf("dbid_1"))
+        assertTrue(payloadErrRes is MutationResult.ConfirmedFailure)
+        assertEquals(400, (payloadErrRes as MutationResult.ConfirmedFailure).failure.code)
+        assertEquals(1, statusErrorForms.count { it["method"] == "stop" })
+
+        // 7. status 完成(finish=true)后 stop 返回 404：严禁直接报 ConfirmedFailure，必须仍回读 listTasks 确认
+        var listAfterStop404Verified = 0
+        val wsStop404Verified = workspaceWith(caps) { _, body ->
+            val form = parseForm(body)
+            when {
+                form["api"] == "SYNO.DownloadStation2.Task" && form["method"] == "list" -> {
+                    listAfterStop404Verified++
+                    val code = if (listAfterStop404Verified == 1) 8 else 5
+                    """{"success":true,"data":{"task":[{"id":"dbid_1","title":"ubuntu.iso","size":1000,"status":$code,"type":"bt","username":"u","additional":{"transfer":{"size_downloaded":1000}}}]}}"""
+                }
+                form["method"] == "start" -> """{"success":true,"data":{"task_id":"async_404_ok"}}"""
+                form["method"] == "status" -> """{"success":true,"data":{"finish":true,"success":true}}"""
+                form["method"] == "stop" -> """{"success":false,"error":{"code":404}}"""
+                else -> """{"success":true,"data":{}}"""
+            }
+        }
+        val stop404OkRes = DownloadStationRepository(wsStop404Verified, completePollIntervalMs = 0L).finishSeeding(listOf("dbid_1"))
+        assertTrue("Expected ConfirmedSuccess when readback confirms finished despite stop 404, got $stop404OkRes", stop404OkRes is MutationResult.ConfirmedSuccess)
+        assertEquals(2, listAfterStop404Verified)
+
+        var listAfterStop404Unverified = 0
+        val wsStop404Unverified = workspaceWith(caps) { _, body ->
+            val form = parseForm(body)
+            when {
+                form["api"] == "SYNO.DownloadStation2.Task" && form["method"] == "list" -> {
+                    listAfterStop404Unverified++
+                    """{"success":true,"data":{"task":[{"id":"dbid_1","title":"ubuntu.iso","size":1000,"status":8,"type":"bt","username":"u","additional":{"transfer":{"size_downloaded":1000}}}]}}"""
+                }
+                form["method"] == "start" -> """{"success":true,"data":{"task_id":"async_404_unverified"}}"""
+                form["method"] == "status" -> """{"success":true,"data":{"finish":true,"success":true}}"""
+                form["method"] == "stop" -> """{"success":false,"error":{"code":404}}"""
+                else -> """{"success":true,"data":{}}"""
+            }
+        }
+        val stop404UnverifiedRes = DownloadStationRepository(wsStop404Unverified, completePollIntervalMs = 0L).finishSeeding(listOf("dbid_1"))
+        assertTrue("Expected SubmittedButUnverified when stop returns 404 and readback is not finished, got $stop404UnverifiedRes", stop404UnverifiedRes is MutationResult.SubmittedButUnverified)
+        assertEquals(404, (stop404UnverifiedRes as MutationResult.SubmittedButUnverified).failure.code)
+        assertEquals(2, listAfterStop404Unverified)
     }
 }

@@ -14,7 +14,9 @@ import io.github.qwertyuiop1995.dsmnativeclient.network.long
 import io.github.qwertyuiop1995.dsmnativeclient.network.objectValue
 import io.github.qwertyuiop1995.dsmnativeclient.network.string
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 data class DockerContainerItem(
@@ -82,15 +84,16 @@ class ContainerRepository(
                 ?: when (stateObj?.bool("Running") ?: obj.bool("running")) {
                     true -> "running"
                     false -> "stopped"
-                    null -> ""
+                    null -> obj.string("status").orEmpty()
                 }
-            val resolvedStatus = obj.string("Status")
+            val resolvedStatus = obj.string("up_status")?.takeIf(String::isNotBlank)
+                ?: obj.string("Status")
                 ?: obj.string("status")
                 ?: resolvedState
             DockerContainerItem(
-                id = obj.string("Id") ?: obj.string("id") ?: obj.string("name") ?: return@mapNotNull null,
-                name = (obj.string("Name") ?: obj.string("name").orEmpty()).trimStart('/'),
-                image = obj.string("Image") ?: obj.string("image").orEmpty(),
+                id = obj.string("id") ?: obj.string("Id") ?: obj.string("name") ?: return@mapNotNull null,
+                name = (obj.string("name") ?: obj.string("Name").orEmpty()).trimStart('/'),
+                image = obj.string("image") ?: obj.string("Image").orEmpty(),
                 state = resolvedState,
                 status = resolvedStatus,
             )
@@ -143,7 +146,7 @@ class ContainerRepository(
             DockerImageItem(
                 id = obj.string("id") ?: return@mapNotNull null,
                 repository = obj.string("repository").orEmpty(),
-                tags = obj.arrayValue("tags").mapNotNull { it.jsonPrimitive.content },
+                tags = obj.arrayValue("tags").mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
                 size = obj.long("size") ?: obj.long("virtual_size") ?: 0L,
                 upgradable = obj["upgradable"]?.jsonPrimitive?.booleanOrNull == true,
             )

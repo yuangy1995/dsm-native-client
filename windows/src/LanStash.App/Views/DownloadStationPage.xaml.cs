@@ -21,6 +21,7 @@ public sealed partial class DownloadStationPage : Page, IDisposable
     private bool _updatingFilter;
     private bool _disposed;
     private ContentDialog? _deleteDialog;
+    private ContentDialog? _finishSeedingDialog;
 
     internal DownloadStationPage(
         IDownloadStationRepository repository,
@@ -74,6 +75,9 @@ public sealed partial class DownloadStationPage : Page, IDisposable
 
     private async void Resume_Click(object sender, RoutedEventArgs e) =>
         await RunAsync(() => _viewModel.ControlSelectedTaskAsync(DownloadTaskControlAction.Resume));
+
+    private async void FinishSeeding_Click(object sender, RoutedEventArgs e) =>
+        await ShowFinishSeedingDialogAsync();
 
     private async void Delete_Click(object sender, RoutedEventArgs e) =>
         await ShowDeleteTaskDialogAsync();
@@ -254,6 +258,56 @@ public sealed partial class DownloadStationPage : Page, IDisposable
         finally { _deleteDialog = null; }
     }
 
+    private async Task ShowFinishSeedingDialogAsync()
+    {
+        if (_disposed || _finishSeedingDialog is not null || !_viewModel.CanFinishSeedingSelectedTask ||
+            _viewModel.SelectedTask is not { } selected || XamlRoot is null)
+        {
+            return;
+        }
+
+        var confirmedTask = selected.Task;
+        var confirmedRepository = _repository;
+        var content = new TextBlock
+        {
+            Text = LocalizationService.Current.Get("DownloadStationFinishSeedingConfirmMessage"),
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 520,
+        };
+
+        var dialog = _finishSeedingDialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            Title = LocalizationService.Current.Get("DownloadStationFinishSeedingConfirmTitle"),
+            Content = content,
+            PrimaryButtonText = LocalizationService.Current.Get("DownloadStationFinishSeedingConfirmSubmit"),
+            CloseButtonText = LocalizationService.Current.Get("ActionCancel"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+
+        try
+        {
+            var result = await dialog.ShowAsync();
+            if (!_disposed &&
+                result == ContentDialogResult.Primary &&
+                ReferenceEquals(_repository, confirmedRepository) &&
+                _viewModel.SelectedTask?.Task == confirmedTask &&
+                _viewModel.CanFinishSeedingSelectedTask)
+            {
+                await RunAsync(() => _viewModel.ControlSelectedTaskAsync(DownloadTaskControlAction.FinishSeeding));
+            }
+            else if (!_disposed)
+            {
+                UpdateState();
+            }
+        }
+        finally
+        {
+            _finishSeedingDialog = null;
+        }
+    }
+
     private async Task RunAsync(Func<Task> operation)
     {
         try
@@ -317,9 +371,11 @@ public sealed partial class DownloadStationPage : Page, IDisposable
         PauseButton.IsEnabled = _viewModel.CanPauseSelectedTask;
         ResumeButton.Visibility = Visible(_viewModel.CanResumeSelectedTask);
         ResumeButton.IsEnabled = _viewModel.CanResumeSelectedTask;
+        FinishSeedingButton.Visibility = Visible(_viewModel.CanFinishSeedingSelectedTask);
+        FinishSeedingButton.IsEnabled = _viewModel.CanFinishSeedingSelectedTask;
         DeleteButton.Visibility = Visible(_viewModel.CanDeleteSelectedTask);
         DeleteButton.IsEnabled = _viewModel.CanDeleteSelectedTask;
-        if (_taskBatch?.HasPending == true) { PauseButton.IsEnabled = false; ResumeButton.IsEnabled = false; DeleteButton.IsEnabled = false; }
+        if (_taskBatch?.HasPending == true) { PauseButton.IsEnabled = false; ResumeButton.IsEnabled = false; FinishSeedingButton.IsEnabled = false; DeleteButton.IsEnabled = false; }
         BatchPendingNotice.IsOpen = _taskBatch?.HasPending == true;
         RssButton.Visibility = Visible(_repository.Availability.SupportedFeatures.Contains(DownloadStationReadFeature.RssSummary));
         ControlProgress.IsActive = _viewModel.IsControllingTask || _viewModel.IsDeletingTask;
@@ -410,6 +466,7 @@ public sealed partial class DownloadStationPage : Page, IDisposable
         CloseBtSearchDialog();
         _disposed = true;
         _deleteDialog?.Hide(); _deleteDialog = null;
+        _finishSeedingDialog?.Hide(); _finishSeedingDialog = null;
         _detailsModel?.Dispose(); _recoveryDialog?.Hide(); _recoveryModel?.Dispose(); _recoveryDialog = null; _recoveryModel = null;
         _detailsDialog?.Hide();
         _rssModel?.Dispose(); _rssDialog?.Hide();

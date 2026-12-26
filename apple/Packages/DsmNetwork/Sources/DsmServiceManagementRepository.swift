@@ -168,6 +168,10 @@ private struct DownloadTaskControlReview: Sendable {
     let key: DownloadTaskControlKey
 }
 
+private struct DownloadFinishSeedingStopError: Error {
+    let underlying: Error
+}
+
 private struct DownloadTaskCreateKey: Hashable, Sendable {
     let digest: String
 }
@@ -202,11 +206,13 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
     VirtualMachineInventoryReading, ContainerInventoryReading {
     private static let downloadControlPageSize = 500
     private static let downloadBTSearchResultLimit = 200
+    private static let downloadFinishMaxPollAttempts = 120
     private let capabilities: CapabilitySet
     private let credential: DsmSessionCredential
     private let baseURL: URL
     private let client: DsmAPIClient
     private let transport: any DsmHTTPTransport
+    private let downloadFinishPollingIntervalNanoseconds: UInt64
     private let consoleTransportFactory: @Sendable (VirtualMachineConsolePolicy, String) throws -> any VirtualMachineConsoleTransport
     private var activeDownloadSettings = false
     private var pendingDownloadSettings: [DownloadSettingsField.Group: DownloadSettingsChange] = [:]
@@ -252,7 +258,8 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
         session: AuthSession,
         transport: (any DsmHTTPTransport)? = nil,
         containerNetworkCreationEnabled: Bool = false,
-        consoleTransportFactory: (@Sendable (VirtualMachineConsolePolicy, String) throws -> any VirtualMachineConsoleTransport)? = nil
+        consoleTransportFactory: (@Sendable (VirtualMachineConsolePolicy, String) throws -> any VirtualMachineConsoleTransport)? = nil,
+        downloadFinishPollingIntervalNanoseconds: UInt64 = 500_000_000
     ) throws {
         let resolvedTransport = transport ?? URLSessionTransport(
             expectedHost: profile.host,
@@ -263,6 +270,7 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
         self.capabilities = capabilities
         // 由客户端组合根显式启用；实际提交仍检查接口能力、配置与同名操作状态。
         self.containerNetworkCreationEnabled = containerNetworkCreationEnabled
+        self.downloadFinishPollingIntervalNanoseconds = downloadFinishPollingIntervalNanoseconds
         credential = DsmSessionCredential(sid: session.sid, synoToken: session.synoToken)
         self.baseURL = baseURL
         self.transport = resolvedTransport
@@ -477,10 +485,19 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
             DsmAPIName.downloadStationBTSearch,
             method: "getModule"
         )
-        let categoriesValue = try await call(
-            DsmAPIName.downloadStationBTSearch,
-            method: "getCategory"
-        )
+        let categoriesValue: ServiceJSON?
+        do {
+            categoriesValue = try await call(
+                DsmAPIName.downloadStationBTSearch,
+                method: "getCategory"
+            )
+        } catch let error as AppError where error.category != .authenticationRequired
+            && error.category != .tlsUntrusted
+            && error.category != .tlsCertificateChanged
+            && error.category != .cancelled {
+            // 部分 DSM 7.2.1 环境下 getCategory 返回 403，降级为空分类列表后仍可使用默认“全部”分类执行搜索。
+            categoriesValue = nil
+        }
         return try Self.downloadBTSearchCatalog(
             modulesValue: modulesValue,
             categoriesValue: categoriesValue
@@ -811,8 +828,12 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
         action: DownloadStationTaskAction
     ) async throws {
         let ids = try validatedIDs(ids)
-        guard let method = Self.downloadControlMethod(for: action) else { throw unavailableError() }
         try ensureNoDownloadEdit(ids)
+        if action == .finish {
+            try await finishSeedingTasks(ids: ids)
+            return
+        }
+        guard let method = Self.downloadControlMethod(for: action) else { throw unavailableError() }
         try await callVoid(
             preferredDownloadTaskAPI(),
             method: method,
@@ -930,18 +951,35 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
                 tag: "download-task.control.unsupported"
             )
         }
-        guard officialDownloadTaskV1Capability() != nil else {
-            return try downloadControlOutcome(
-                status: .unsupported,
-                action: request.action,
-                taskID: taskID,
-                task: nil,
-                submitted: false,
-                requiresRefresh: false,
-                counts: MutationResultCounts(succeeded: 0, failed: 1, unknown: 0),
-                errorCategory: .unsupported,
-                tag: "download-task.control.unsupported"
-            )
+        if request.action == .finish {
+            guard downloadStation2TaskCompleteV1Capability() != nil,
+                  canReadDownloadControlTasks(for: .finish) else {
+                return try downloadControlOutcome(
+                    status: .unsupported,
+                    action: request.action,
+                    taskID: taskID,
+                    task: nil,
+                    submitted: false,
+                    requiresRefresh: false,
+                    counts: MutationResultCounts(succeeded: 0, failed: 1, unknown: 0),
+                    errorCategory: .unsupported,
+                    tag: "download-task.control.unsupported"
+                )
+            }
+        } else {
+            guard officialDownloadTaskV1Capability() != nil else {
+                return try downloadControlOutcome(
+                    status: .unsupported,
+                    action: request.action,
+                    taskID: taskID,
+                    task: nil,
+                    submitted: false,
+                    requiresRefresh: false,
+                    counts: MutationResultCounts(succeeded: 0, failed: 1, unknown: 0),
+                    errorCategory: .unsupported,
+                    tag: "download-task.control.unsupported"
+                )
+            }
         }
         if Task.isCancelled {
             return try downloadControlOutcome(
@@ -985,7 +1023,7 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
 
         let baseline: DownloadStationTask
         do {
-            guard let loaded = try await loadOfficialDownloadControlTask(id: taskID) else {
+            guard let loaded = try await loadDownloadControlTask(id: taskID, for: request.action) else {
                 return try downloadControlConflictOutcome(action: request.action, taskID: taskID)
             }
             baseline = loaded
@@ -1004,7 +1042,8 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
         }
         guard Self.normalizedDownloadTaskStatus(baseline.status)
             == Self.normalizedDownloadTaskStatus(request.task.status),
-            Self.canSubmitDownloadControl(action: request.action, status: baseline.status) else {
+            Self.canSubmitDownloadControl(action: request.action, status: baseline.status),
+            Self.hasEligibleDownloadedBytes(action: request.action, baseline: baseline, requested: request.task) else {
             return try downloadControlConflictOutcome(action: request.action, taskID: taskID)
         }
         if Task.isCancelled {
@@ -1043,15 +1082,34 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
                 tag: "download-task.control.cancelled-before")
         }
         do {
-            try await callOfficialDownloadTaskV1Void(
-                method: method,
-                parameters: ["id": .string(taskID)]
-            )
+            if request.action == .finish {
+                try await performDownloadFinishSeeding(taskIDs: [taskID])
+            } else {
+                try await callOfficialDownloadTaskV1Void(
+                    method: method,
+                    parameters: ["id": .string(taskID)]
+                )
+            }
             pendingDownloadControlReviews[key] = DownloadTaskControlReview(key: key)
             return try await finishDownloadControlReview(
                 key: key,
                 action: request.action,
                 statusIfUnconfirmed: .submittedButUnverified
+            )
+        } catch let stopError as DownloadFinishSeedingStopError {
+            pendingDownloadControlReviews[key] = DownloadTaskControlReview(key: key)
+            return try downloadControlUnknownOutcome(
+                action: request.action,
+                taskID: taskID,
+                status: .submittedButUnverified,
+                category: Self.downloadControlErrorCategory(stopError.underlying)
+            )
+        } catch is CancellationError {
+            pendingDownloadControlReviews[key] = DownloadTaskControlReview(key: key)
+            return try await finishDownloadControlReview(
+                key: key,
+                action: request.action,
+                statusIfUnconfirmed: .cancellationRequestedAfterSubmission
             )
         } catch let error as AppError {
             switch error.category {
@@ -4731,6 +4789,22 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
         return capability
     }
 
+    private nonisolated func downloadStation2TaskCompleteV1Capability() -> ApiCapability? {
+        guard let capability = capabilities[DsmAPIName.downloadStation2TaskComplete],
+              capability.name == DsmAPIName.downloadStation2TaskComplete,
+              capability.selectedVersion != nil,
+              capability.minVersion <= 1,
+              capability.maxVersion >= 1,
+              capability.requestFormat == .json else {
+            return nil
+        }
+        return capability
+    }
+
+    public nonisolated var supportsDownloadFinishSeeding: Bool {
+        downloadStation2TaskCompleteV1Capability() != nil
+    }
+
     private func callOfficialDownloadTask(
         method: String,
         parameters: [String: DsmParameterValue],
@@ -5409,6 +5483,193 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
         try await loadAllOfficialDownloadTasks().first { $0.id == taskID }
     }
 
+    private func canReadDownloadControlTasks(for action: DownloadStationTaskAction) -> Bool {
+        if officialDownloadTaskV1Capability() != nil { return true }
+        return action == .finish && capabilities[DsmAPIName.downloadStation2Task]?.selectedVersion != nil
+    }
+
+    private func loadDownloadControlTasks(for action: DownloadStationTaskAction) async throws -> [DownloadStationTask] {
+        if officialDownloadTaskV1Capability() != nil {
+            return try await loadAllOfficialDownloadTasks()
+        }
+        guard action == .finish,
+              let capability = capabilities[DsmAPIName.downloadStation2Task],
+              capability.selectedVersion != nil else {
+            throw unavailableError()
+        }
+        let value = try await call(
+            DsmAPIName.downloadStation2Task,
+            method: "list",
+            parameters: [
+                "offset": .integer(0),
+                "limit": .integer(1_000),
+                "additional": .stringArray(["detail", "transfer"])
+            ]
+        )
+        return value.objects(for: ["tasks", "task", "items", "list"]).compactMap(Self.downloadTask)
+    }
+
+    private func loadDownloadControlTask(
+        id taskID: String,
+        for action: DownloadStationTaskAction
+    ) async throws -> DownloadStationTask? {
+        try await loadDownloadControlTasks(for: action).first { $0.id == taskID }
+    }
+
+    private func finishSeedingTasks(ids: [String]) async throws {
+        guard downloadStation2TaskCompleteV1Capability() != nil else {
+            throw unavailableError()
+        }
+        let keys = ids.map { DownloadTaskControlKey(taskID: $0, action: DownloadStationTaskAction.finish.rawValue) }
+        guard keys.allSatisfy({ !activeDownloadControlKeys.contains($0) && pendingDownloadControlReviews[$0] == nil }) else {
+            throw validationError(L10n.string("download.workspace.selection-changed"))
+        }
+        for key in keys { activeDownloadControlKeys.insert(key) }
+        defer { for key in keys { activeDownloadControlKeys.remove(key) } }
+
+        let canReadTasks = canReadDownloadControlTasks(for: .finish)
+        if canReadTasks {
+            let currentTasks = try await loadDownloadControlTasks(for: .finish)
+            let byID = Dictionary(uniqueKeysWithValues: currentTasks.map { ($0.id, $0) })
+            for id in ids {
+                guard let task = byID[id],
+                      Self.canSubmitDownloadControl(action: .finish, status: task.status),
+                      Self.hasEligibleDownloadedBytes(action: .finish, baseline: task, requested: nil) else {
+                    throw validationError(L10n.string("download.workspace.selection-changed"))
+                }
+            }
+        }
+
+        do {
+            try await performDownloadFinishSeeding(taskIDs: ids)
+        } catch let stopError as DownloadFinishSeedingStopError {
+            for key in keys { pendingDownloadControlReviews[key] = DownloadTaskControlReview(key: key) }
+            throw stopError.underlying
+        }
+
+        guard canReadTasks else { return }
+        let afterTasks = try await loadDownloadControlTasks(for: .finish)
+        let afterByID = Dictionary(uniqueKeysWithValues: afterTasks.map { ($0.id, $0) })
+        let allFinished = ids.allSatisfy { id in
+            guard let task = afterByID[id] else { return false }
+            return Self.confirmsDownloadControl(action: .finish, status: task.status)
+        }
+        guard allFinished else {
+            for key in keys { pendingDownloadControlReviews[key] = DownloadTaskControlReview(key: key) }
+            throw verificationError(L10n.string("download-task.finish-seeding.unverified"))
+        }
+    }
+
+    private func performDownloadFinishSeeding(taskIDs: [String]) async throws {
+        guard let capability = downloadStation2TaskCompleteV1Capability() else {
+            throw unavailableError()
+        }
+        let started: ServiceJSON
+        do {
+            started = try await client.call(
+                path: capability.path,
+                api: capability.name,
+                version: 1,
+                method: "start",
+                requestFormat: capability.requestFormat,
+                parameters: ["id": .stringArray(taskIDs)],
+                credential: credential,
+                as: ServiceJSON.self
+            )
+        } catch let error as DsmNetworkError {
+            throw DsmErrorMapper.map(error)
+        }
+        guard let asyncTaskID = Self.strictNonEmptyString(started["task_id"]) else {
+            throw invalidServiceResponse()
+        }
+
+        var statusCompleted = false
+        var statusError: Error?
+        do {
+            for _ in 0..<Self.downloadFinishMaxPollAttempts {
+                try Task.checkCancellation()
+                let status = try await client.call(
+                    path: capability.path,
+                    api: capability.name,
+                    version: 1,
+                    method: "status",
+                    requestFormat: capability.requestFormat,
+                    parameters: ["task_id": .string(asyncTaskID)],
+                    credential: credential,
+                    as: ServiceJSON.self
+                )
+                guard case .boolean(let finished)? = status["finish"] else {
+                    throw invalidServiceResponse()
+                }
+                if finished {
+                    if let code = status["error"]?.firstInteger(["code"])
+                        ?? (status["error"].flatMap { node -> Int64? in
+                            if case .number(let number) = node { return Int64(exactly: number) }
+                            return nil
+                        }), code != 0 {
+                        throw DsmErrorMapper.map(.api(code: Int(code), requestID: UUID()))
+                    }
+                    if case .boolean(false)? = status["success"] {
+                        throw invalidServiceResponse()
+                    }
+                    statusCompleted = true
+                    break
+                }
+                if downloadFinishPollingIntervalNanoseconds > 0 {
+                    try await Task.sleep(nanoseconds: downloadFinishPollingIntervalNanoseconds)
+                }
+            }
+            if !statusCompleted {
+                throw AppError(
+                    category: .timeout,
+                    isRetryable: true,
+                    safeUserMessage: L10n.string("shared.847fe982ab6f5ef7")
+                )
+            }
+        } catch let error as DsmNetworkError {
+            statusError = DsmErrorMapper.map(error)
+        } catch {
+            statusError = error
+        }
+
+        if statusCompleted {
+            do {
+                try await client.callVoid(
+                    path: capability.path,
+                    api: capability.name,
+                    version: 1,
+                    method: "stop",
+                    requestFormat: capability.requestFormat,
+                    parameters: ["task_id": .string(asyncTaskID)],
+                    credential: credential
+                )
+                return
+            } catch let error as DsmNetworkError {
+                throw DownloadFinishSeedingStopError(underlying: DsmErrorMapper.map(error))
+            } catch {
+                throw DownloadFinishSeedingStopError(underlying: error)
+            }
+        }
+
+        let cleanupClient = client
+        let cleanupCredential = credential
+        let cleanupTask = Task.detached {
+            try? await cleanupClient.callVoid(
+                path: capability.path,
+                api: capability.name,
+                version: 1,
+                method: "stop",
+                requestFormat: capability.requestFormat,
+                parameters: ["task_id": .string(asyncTaskID)],
+                credential: cleanupCredential
+            )
+        }
+        await cleanupTask.value
+        if let statusError {
+            throw statusError
+        }
+    }
+
     private func finishDownloadControlReview(
         key: DownloadTaskControlKey,
         action: DownloadStationTaskAction,
@@ -5419,10 +5680,10 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
             let current: DownloadStationTask?
             if Task.isCancelled {
                 current = try await Task.detached {
-                    try await self.loadOfficialDownloadControlTask(id: key.taskID)
+                    try await self.loadDownloadControlTask(id: key.taskID, for: action)
                 }.value
             } else {
-                current = try await loadOfficialDownloadControlTask(id: key.taskID)
+                current = try await loadDownloadControlTask(id: key.taskID, for: action)
             }
             if let task = current,
                Self.confirmsDownloadControl(action: action, status: task.status) {
@@ -5548,7 +5809,7 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
         case .resume:
             "resume"
         case .finish:
-            nil
+            "start"
         }
     }
 
@@ -5579,8 +5840,23 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
         case .resume:
             return status == "paused"
         case .finish:
-            return false
+            return status == "seeding"
         }
+    }
+
+    private static func hasEligibleDownloadedBytes(
+        action: DownloadStationTaskAction,
+        baseline: DownloadStationTask,
+        requested: DownloadStationTask?
+    ) -> Bool {
+        guard action == .finish else { return true }
+        if let downloaded = baseline.downloadedBytes {
+            return downloaded > 0
+        }
+        if let requestedDownloaded = requested?.downloadedBytes {
+            return requestedDownloaded > 0
+        }
+        return true
     }
 
     private static func confirmsDownloadControl(
@@ -5602,7 +5878,7 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
                 "seeding"
             ].contains(status)
         case .finish:
-            return false
+            return status == "finished"
         }
     }
 
@@ -6007,7 +6283,7 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
         return DownloadStationTask(
             id: id,
             title: value.firstString(["title", "name", "filename"]) ?? L10n.string("shared.e2106376a5ce15af"),
-            status: value.firstString(["status", "state"]) ?? "unknown",
+            status: downloadTaskStatus(from: value["status"] ?? value["state"]) ?? "unknown",
             sizeBytes: value.firstInteger(["size", "total_size"]),
             downloadedBytes: transfer?.firstInteger(["size_downloaded", "downloaded", "completed"])
                 ?? value.firstInteger(["size_downloaded", "downloaded", "completed"]),
@@ -6020,12 +6296,42 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
         )
     }
 
+    /// 兼容公开字符串状态及 DownloadStation2 v2 整型状态码（`download.js` `TASK_STATUS_INT`）。
+    private static func downloadTaskStatus(from node: ServiceJSON?) -> String? {
+        switch node {
+        case .string(let text):
+            return nonEmpty(text)
+        case .number(let raw):
+            guard let code = Int(exactly: raw) else { return nil }
+            switch code {
+            case 1: return "waiting"
+            case 2: return "downloading"
+            case 3: return "paused"
+            case 4: return "finishing"
+            case 5: return "finished"
+            case 6: return "hash_checking"
+            case 7: return "pre_seeding"
+            case 8: return "seeding"
+            case 9: return "filehosting_waiting"
+            case 10: return "extracting"
+            case 11: return "preprocessing"
+            case 12: return "preprocesspass"
+            case 13: return "downloaded"
+            case 14: return "postprocessing"
+            case 15: return "captcha_needed"
+            case 101...: return "error"
+            default: return "unknown"
+            }
+        default:
+            return nil
+        }
+    }
+
     private static func downloadBTSearchCatalog(
         modulesValue: ServiceJSON,
-        categoriesValue: ServiceJSON
+        categoriesValue: ServiceJSON?
     ) throws -> DownloadBTSearchCatalog {
-        guard let moduleObjects = modulesValue["modules"]?.array,
-              let categoryObjects = categoriesValue["categories"]?.array else {
+        guard let moduleObjects = modulesValue["modules"]?.array else {
             throw invalidDownloadBTSearchResponse()
         }
         var moduleIDs = Set<String>()
@@ -6039,15 +6345,23 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
             }
             return DownloadBTSearchModule(id: id, title: title, isEnabled: enabled)
         }
-        var categoryIDs = Set<String>()
-        let categories = try categoryObjects.map { node -> DownloadBTSearchCategory in
-            guard case .object(let object) = node,
-                  let id = strictNonEmptyString(object["id"], allowComma: true),
-                  let title = strictNonEmptyString(object["title"], allowComma: true),
-                  categoryIDs.insert(id).inserted else {
+        let categories: [DownloadBTSearchCategory]
+        if let categoriesValue {
+            guard let categoryObjects = categoriesValue["categories"]?.array else {
                 throw invalidDownloadBTSearchResponse()
             }
-            return DownloadBTSearchCategory(id: id, title: title)
+            var categoryIDs = Set<String>()
+            categories = try categoryObjects.map { node -> DownloadBTSearchCategory in
+                guard case .object(let object) = node,
+                      let id = strictNonEmptyString(object["id"], allowComma: true),
+                      let title = strictNonEmptyString(object["title"], allowComma: true),
+                      categoryIDs.insert(id).inserted else {
+                    throw invalidDownloadBTSearchResponse()
+                }
+                return DownloadBTSearchCategory(id: id, title: title)
+            }
+        } else {
+            categories = []
         }
         return DownloadBTSearchCatalog(modules: modules, categories: categories)
     }
@@ -6520,11 +6834,27 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
             cpuCount: value.firstInteger(["vcpu_num", "cpu", "cpu_count"]).map(Int.init),
             memoryBytes: memoryBytes,
             storageBytes: storageBytes,
-            ipAddress: value.firstString(["ip", "ip_address", "guest_ip"]),
+            ipAddress: virtualMachineIPAddress(from: value),
             keyboardLayout: value.firstString(["kb_layout", "keyboard_layout"]),
             cpuWeight: parseVirtualMachineCpuWeight(value["cpu_weight"]),
             startupBehavior: parseVirtualMachineStartupBehavior(value["autorun"])
         )
+    }
+
+    /// 公开 `SYNO.Virtualization.API.Guest` 的 `ip` 为字符串数组，内部 `SYNO.Virtualization.Guest` 为字符串。
+    private static func virtualMachineIPAddress(from value: ServiceJSON) -> String? {
+        if let direct = value.firstString(["ip", "ip_address", "guest_ip"]) {
+            return direct
+        }
+        for key in ["ip", "ip_address", "guest_ip"] {
+            if let items = value[key]?.array {
+                let addresses = items.compactMap { $0.stringValue }.compactMap(nonEmpty)
+                if !addresses.isEmpty {
+                    return addresses.joined(separator: ", ")
+                }
+            }
+        }
+        return nil
     }
 
     /// 移动端只读清单只接受公开 Guest v1 的确定形状，避免把内部兼容别名误报为正常数据。
@@ -6763,6 +7093,25 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
                 parsed[keyPath: keyPath] = try strictMappedItems(value, keys: keys, parser: resource)
                 foundArray = true
             }
+            if !foundArray, let rawProtectIDs = root["protect_ids"] {
+                guard case .array(let entries) = rawProtectIDs else {
+                    throw invalidServiceResponseStatic()
+                }
+                var seen = Set<String>()
+                parsed.plans = try entries.map { entry in
+                    if case .object(let object) = entry {
+                        guard let item = resource(object), seen.insert(item.id).inserted else {
+                            throw invalidServiceResponseStatic()
+                        }
+                        return item
+                    }
+                    guard let id = officialIdentifier(entry), seen.insert(id).inserted else {
+                        throw invalidServiceResponseStatic()
+                    }
+                    return VirtualizationResource(id: id, name: id)
+                }
+                foundArray = true
+            }
             guard foundArray else { throw invalidServiceResponseStatic() }
             return (parsed.plans, parsed.schedules, parsed.retentions)
         } catch {
@@ -6798,7 +7147,7 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
             hostID: value.firstString(["host_id"]),
             hostName: value.firstString(["host_name"]),
             allocatedBytes: value.firstInteger([
-                "allocated_size", "allocated_bytes", "used_size"
+                "allocated_size", "allocated_bytes", "used_size", "used"
             ]),
             capacityBytes: value.firstInteger(["size", "capacity", "total_size"])
         )

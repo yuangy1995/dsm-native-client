@@ -199,6 +199,12 @@ fun FilesScreen(
     var vfsProfiles by remember(workspace.owner) { mutableStateOf<List<FileVfsProfile>>(emptyList()) }
     var backgroundTasks by remember(workspace.owner) { mutableStateOf<List<FileBackgroundTask>>(emptyList()) }
     var fsSettings by remember(workspace.owner) { mutableStateOf<FileStationSettings?>(null) }
+    var bandwidthRulesState by remember(workspace.owner) {
+        mutableStateOf<ReadOnlySettingsSection<List<FileBandwidthRule>>>(ReadOnlySettingsSection.Loading)
+    }
+    var shareThemeState by remember(workspace.owner) {
+        mutableStateOf<ReadOnlySettingsSection<FileShareTheme>>(ReadOnlySettingsSection.Loading)
+    }
 
     var loading by remember(workspace.owner) { mutableStateOf(true) }
     var errorFailure by remember(workspace.owner) { mutableStateOf<DsmFailure?>(null) }
@@ -300,6 +306,21 @@ fun FilesScreen(
                     FileBrowserTab.SETTINGS -> {
                         backgroundTasks = runCatching { repository.listBackgroundTasks() }.getOrDefault(emptyList())
                         fsSettings = runCatching { repository.getSettings() }.getOrNull()
+                        // 限速规则与分享页外观为可选管理员只读配置，失败时优雅降级，不阻断常规开关读写。
+                        val userRules = runCatching { repository.listBandwidthRules("local_user") }
+                        val groupRules = runCatching { repository.listBandwidthRules("local_group") }
+                        bandwidthRulesState = if (userRules.isSuccess || groupRules.isSuccess) {
+                            val combined = (userRules.getOrDefault(emptyList()) + groupRules.getOrDefault(emptyList()))
+                                .distinctBy { "${it.ownerType}:${it.name}" }
+                            ReadOnlySettingsSection.Available(combined)
+                        } else {
+                            ReadOnlySettingsSection.Unavailable
+                        }
+                        shareThemeState = runCatching { repository.getShareTheme() }
+                            .fold(
+                                onSuccess = { ReadOnlySettingsSection.Available(it) },
+                                onFailure = { ReadOnlySettingsSection.Unavailable },
+                            )
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -1483,7 +1504,7 @@ fun FilesScreen(
                                     val previous = current
                                     fsSettings = updated
                                     scope.launch {
-                                        val res = repository.updateSettings(updated)
+                                        val res = repository.updateSettings(updated, baseline = previous)
                                         when (res) {
                                             is MutationResult.ConfirmedSuccess -> {
                                                 bannerIsError = false
@@ -1515,19 +1536,40 @@ fun FilesScreen(
                                 SettingToggleRow(
                                     label = stringResource(R.string.files_setting_sharing),
                                     checked = current.sharingAllow,
-                                    onCheckedChange = { checked -> applyFsSetting(current.copy(sharingAllow = checked)) },
+                                    onCheckedChange = { checked ->
+                                        applyFsSetting(
+                                            current.copy(
+                                                sharingAllow = checked,
+                                                sharingAllowMode = if (checked) "everyone" else "admin",
+                                            ),
+                                        )
+                                    },
                                 )
                                 HorizontalDivider(color = LanStashTheme.palette.separator.copy(alpha = 0.6f))
                                 SettingToggleRow(
                                     label = stringResource(R.string.files_setting_file_request),
                                     checked = current.fileRequestAllow,
-                                    onCheckedChange = { checked -> applyFsSetting(current.copy(fileRequestAllow = checked)) },
+                                    onCheckedChange = { checked ->
+                                        applyFsSetting(
+                                            current.copy(
+                                                fileRequestAllow = checked,
+                                                fileRequestAllowMode = if (checked) "everyone" else "admin",
+                                            ),
+                                        )
+                                    },
                                 )
                                 HorizontalDivider(color = LanStashTheme.palette.separator.copy(alpha = 0.6f))
                                 SettingToggleRow(
                                     label = stringResource(R.string.files_setting_bandwidth),
                                     checked = current.bandwidthEnable,
-                                    onCheckedChange = { checked -> applyFsSetting(current.copy(bandwidthEnable = checked)) },
+                                    onCheckedChange = { checked ->
+                                        applyFsSetting(
+                                            current.copy(
+                                                bandwidthEnable = checked,
+                                                bandwidthMode = if (checked) "bandwidth_enable" else "bandwidth_disable",
+                                            ),
+                                        )
+                                    },
                                 )
                                 HorizontalDivider(color = LanStashTheme.palette.separator.copy(alpha = 0.6f))
                                 SettingToggleRow(
@@ -1536,6 +1578,38 @@ fun FilesScreen(
                                     onCheckedChange = { checked -> applyFsSetting(current.copy(transferLogEnable = checked)) },
                                 )
                             }
+                        }
+                    }
+                    if (fsSettings == null &&
+                        bandwidthRulesState is ReadOnlySettingsSection.Unavailable &&
+                        shareThemeState is ReadOnlySettingsSection.Unavailable &&
+                        backgroundTasks.isEmpty()
+                    ) {
+                        item {
+                            LanStashCard(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = stringResource(R.string.files_settings_unavailable),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    } else {
+                        item {
+                            LanStashSectionHeader(
+                                title = stringResource(R.string.files_bandwidth_rules_title),
+                                action = { LanStashPillBadge(label = stringResource(R.string.common_read_only)) },
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            FileBandwidthRulesCard(state = bandwidthRulesState)
+                        }
+                        item {
+                            LanStashSectionHeader(
+                                title = stringResource(R.string.files_share_theme_title),
+                                action = { LanStashPillBadge(label = stringResource(R.string.common_read_only)) },
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            FileShareThemeCard(state = shareThemeState)
                         }
                     }
                     if (backgroundTasks.isNotEmpty()) {
@@ -1553,7 +1627,11 @@ fun FilesScreen(
                                     }
                                     TextButton(onClick = {
                                         scope.launch {
-                                            repository.stopOrCleanBackgroundTask(task.taskId, clean = task.finished)
+                                            repository.stopOrCleanBackgroundTask(
+                                                taskId = task.taskId,
+                                                clean = task.finished,
+                                                taskApi = task.api,
+                                            )
                                             loadCurrent()
                                         }
                                     }) {
@@ -2582,6 +2660,229 @@ private fun SheetActionRow(
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
             modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
+@Composable
+private fun FileBandwidthRulesCard(
+    state: ReadOnlySettingsSection<List<FileBandwidthRule>>,
+) {
+    LanStashCard(modifier = Modifier.fillMaxWidth()) {
+        when (state) {
+            ReadOnlySettingsSection.Loading -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text(
+                        text = stringResource(R.string.state_loading),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            ReadOnlySettingsSection.Unavailable -> {
+                Text(
+                    text = stringResource(R.string.files_bandwidth_rules_unavailable),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            is ReadOnlySettingsSection.Available -> {
+                if (state.value.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.files_bandwidth_rules_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        state.value.forEachIndexed { idx, rule ->
+                            if (idx > 0) {
+                                HorizontalDivider(color = LanStashTheme.palette.separator.copy(alpha = 0.6f))
+                            }
+                            val ownerLabel = when (classifyBandwidthOwner(rule.ownerType)) {
+                                BandwidthOwnerDisplay.USER -> stringResource(R.string.files_bandwidth_owner_user)
+                                BandwidthOwnerDisplay.GROUP -> stringResource(R.string.files_bandwidth_owner_group)
+                                BandwidthOwnerDisplay.OTHER -> stringResource(R.string.files_bandwidth_owner_other)
+                            }
+                            val policyKind = classifyBandwidthPolicy(rule.policy)
+                            val policyLabel = when (policyKind) {
+                                BandwidthPolicyDisplay.ENABLED -> stringResource(R.string.files_bandwidth_policy_enabled)
+                                BandwidthPolicyDisplay.DISABLED -> stringResource(R.string.files_bandwidth_policy_disabled)
+                                BandwidthPolicyDisplay.SCHEDULED -> stringResource(R.string.files_bandwidth_policy_scheduled)
+                                BandwidthPolicyDisplay.INHERITED -> stringResource(R.string.files_bandwidth_policy_inherited)
+                                BandwidthPolicyDisplay.CUSTOM -> stringResource(R.string.files_bandwidth_policy_custom)
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = rule.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        LanStashPillBadge(label = ownerLabel)
+                                    }
+                                    LanStashPillBadge(
+                                        label = policyLabel,
+                                        color = if (policyKind == BandwidthPolicyDisplay.ENABLED || policyKind == BandwidthPolicyDisplay.SCHEDULED) {
+                                            LanStashTheme.palette.glassTint
+                                        } else {
+                                            LanStashTheme.palette.card
+                                        },
+                                        textColor = if (policyKind == BandwidthPolicyDisplay.ENABLED || policyKind == BandwidthPolicyDisplay.SCHEDULED) {
+                                            LanStashTheme.palette.accent
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                }
+                                if (policyKind != BandwidthPolicyDisplay.DISABLED && policyKind != BandwidthPolicyDisplay.INHERITED) {
+                                    val uploadText = if (rule.uploadLimit1 <= 0L) {
+                                        stringResource(R.string.common_unlimited)
+                                    } else {
+                                        stringResource(R.string.common_speed_kbps, rule.uploadLimit1)
+                                    }
+                                    val downloadText = if (rule.downloadLimit1 <= 0L) {
+                                        stringResource(R.string.common_unlimited)
+                                    } else {
+                                        stringResource(R.string.common_speed_kbps, rule.downloadLimit1)
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.files_bandwidth_limits_detail, uploadText, downloadText),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileShareThemeCard(
+    state: ReadOnlySettingsSection<FileShareTheme>,
+) {
+    LanStashCard(modifier = Modifier.fillMaxWidth()) {
+        when (state) {
+            ReadOnlySettingsSection.Loading -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text(
+                        text = stringResource(R.string.state_loading),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            ReadOnlySettingsSection.Unavailable -> {
+                Text(
+                    text = stringResource(R.string.files_share_theme_unavailable),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            is ReadOnlySettingsSection.Available -> {
+                val theme = state.value
+                val parsedColor = remember(theme.backgroundColor) { parseHexColorArgbOrNull(theme.backgroundColor) }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ReadOnlySettingValueRow(
+                        label = stringResource(R.string.files_share_theme_logo),
+                        value = stringResource(if (theme.enableLogoCustomize) R.string.common_enabled else R.string.common_default),
+                    )
+                    HorizontalDivider(color = LanStashTheme.palette.separator.copy(alpha = 0.6f))
+                    ReadOnlySettingValueRow(
+                        label = stringResource(R.string.files_share_theme_background),
+                        value = stringResource(if (theme.enableBackgroundCustomize) R.string.common_enabled else R.string.common_default),
+                    )
+                    HorizontalDivider(color = LanStashTheme.palette.separator.copy(alpha = 0.6f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.files_share_theme_bg_color),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (parsedColor != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(parsedColor))
+                                        .border(1.dp, LanStashTheme.palette.separator, CircleShape),
+                                )
+                            }
+                            Text(
+                                text = theme.backgroundColor.trim().ifBlank { stringResource(R.string.common_default) },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = LanStashTheme.palette.separator.copy(alpha = 0.6f))
+                    ReadOnlySettingValueRow(
+                        label = stringResource(R.string.files_share_theme_footer),
+                        value = theme.footerMessage.trim().ifBlank { stringResource(R.string.common_not_set) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadOnlySettingValueRow(
+    label: String,
+    value: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Spacer(modifier = Modifier.size(12.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f, fill = false),
         )
     }
 }

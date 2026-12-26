@@ -408,21 +408,20 @@ public sealed partial class DsmRepository
         };
         var capability = _capabilities["SYNO.FileStation.List"];
         var data = await _api.CallReadJsonObjectAsync(_profile, _session, capability, 2,
-            "list", new Dictionary<string, string>
+            "list_share", new Dictionary<string, string>
             {
-                ["folder_path"] = string.Empty,
                 ["offset"] = "0",
                 ["limit"] = maximumShares.ToString(CultureInfo.InvariantCulture),
                 ["additional"] = "[\"mount_point_type\"]",
             }, cancellationToken).ConfigureAwait(false);
         var offset = NativeInt(data, "offset");
         var total = NativeInt(data, "total");
-        if (offset != 0 || total > maximumShares || data["files"] is not JsonArray files ||
-            files.Count > maximumShares || files.Count != total)
+        if (offset != 0 || total > maximumShares || data["shares"] is not JsonArray shares ||
+            shares.Count > maximumShares || shares.Count != total)
             throw new InvalidDataException("file.copy-move.invalid-mount-page");
 
         var seenRoots = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var node in files)
+        foreach (var node in shares)
         {
             if (node is not JsonObject item || NativeString(item, "path") is not { } path ||
                 NativeString(item, "name") is not { } name ||
@@ -467,7 +466,7 @@ public sealed partial class DsmRepository
         var mutations = FileMutationState();
         lock (mutations.Sync)
         {
-            if (OfficeEditingConflicts(requested.Targets) || CrossNasRecoveryConflicts(requested.Targets) || CrossNasDeletionConflicts(mutations, requested.Targets)) return default;
+            if (CrossNasRecoveryConflicts(requested.Targets) || CrossNasDeletionConflicts(mutations, requested.Targets)) return default;
             lock (state.Sync)
             {
                 if (state.Reviews.TryGetValue(requested.Key, out var pending))

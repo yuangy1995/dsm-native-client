@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct DsmMobileApp: App {
+    @UIApplicationDelegateAdaptor(DsmMobileAppDelegate.self) private var appDelegate
     @State private var model = MobileAppModel.live()
     @State private var language = AppLanguageStore.shared
 

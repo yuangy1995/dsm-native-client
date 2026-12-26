@@ -249,6 +249,8 @@ private struct DownloadStationView: View {
     @State private var showsDetails = false
     @State private var deleteChoice: DeleteChoice?
     @State private var confirmedDeleteIDs: Set<String> = []
+    @State private var showsFinishSeedingConfirmation = false
+    @State private var confirmedFinishSeedingIDs: Set<String> = []
 
     private enum DeleteChoice {
         case taskOnly
@@ -294,6 +296,16 @@ private struct DownloadStationView: View {
                     .disabled(!model.canControlDownloads(.pause))
                     .labelStyle(.iconOnly)
                     .help(L10n.string("ui.8d12fc0d4eb26021"))
+                    if model.supportsDownloadFinishSeeding {
+                        Button {
+                            prepareFinishSeeding()
+                        } label: {
+                            Label(L10n.string("download-task.finish-seeding.action"), systemImage: "checkmark.circle")
+                        }
+                        .disabled(!model.canControlDownloads(.finish))
+                        .labelStyle(.iconOnly)
+                        .help(L10n.string("download-task.finish-seeding.action"))
+                    }
                     Menu {
                         Button(L10n.string("ui.3a72267129185266"), role: .destructive) {
                             prepareDeletion(.taskOnly)
@@ -471,11 +483,35 @@ private struct DownloadStationView: View {
                     : L10n.string("ui.3719b045e8772446")
             )
         }
+        .confirmationDialog(
+            L10n.string("download-task.finish-seeding.confirm-title"),
+            isPresented: $showsFinishSeedingConfirmation
+        ) {
+            Button(L10n.string("download-task.finish-seeding.confirm-action")) {
+                let ids = confirmedFinishSeedingIDs
+                confirmedFinishSeedingIDs = []
+                showsFinishSeedingConfirmation = false
+                Task { await model.controlDownloads(.finish, confirmedIDs: ids) }
+            }
+            Button(L10n.string("ui.2cd0f3be8738a86c"), role: .cancel) {
+                confirmedFinishSeedingIDs = []
+                showsFinishSeedingConfirmation = false
+            }
+        } message: {
+            Text(L10n.string("download-task.finish-seeding.confirm-message"))
+        }
     }
 
     private func prepareDeletion(_ choice: DeleteChoice) {
         confirmedDeleteIDs = model.downloadSelection
         deleteChoice = choice
+    }
+
+    private func prepareFinishSeeding() {
+        let eligibleIDs = Set(model.downloadActionIDs(.finish))
+        guard !eligibleIDs.isEmpty else { return }
+        confirmedFinishSeedingIDs = eligibleIDs
+        showsFinishSeedingConfirmation = true
     }
 
     private var categorySidebar: some View {
@@ -566,6 +602,19 @@ private struct DownloadStationView: View {
                     Task { await model.controlDownloads(.pause) }
                 }
                 .disabled(model.isPerformingAction || !tasks.contains { ids.contains($0.id) && ServiceManagementModel.supportsDownloadAction(.pause, task: $0) })
+                if model.supportsDownloadFinishSeeding {
+                    Button(L10n.string("download-task.finish-seeding.action")) {
+                        model.downloadSelection = ids
+                        prepareFinishSeeding()
+                    }
+                    .disabled(model.isPerformingAction || !tasks.contains {
+                        ids.contains($0.id) && ServiceManagementModel.supportsDownloadAction(
+                            .finish,
+                            task: $0,
+                            supportsFinishSeeding: model.supportsDownloadFinishSeeding
+                        )
+                    })
+                }
                 Divider()
                 Button(L10n.string("ui.3a72267129185266"), role: .destructive) {
                     model.downloadSelection = ids
@@ -725,18 +774,20 @@ private struct MacDownloadSearchSheet: View {
     private var searchOptions: some View {
         DisclosureGroup(L10n.string("mobile.downloads.bt-search.filters.title")) {
             VStack(alignment: .leading, spacing: 10) {
-                HStack {
+                HStack(spacing: 12) {
                     Picker(L10n.string("mobile.downloads.bt-search.provider.label"), selection: $providerMode) {
                         Text(L10n.string("mobile.downloads.bt-search.provider.enabled")).tag("enabled")
                         Text(L10n.string("mobile.downloads.bt-search.provider.all")).tag("all")
                         Text(L10n.string("mobile.downloads.bt-search.provider.selected")).tag("selected")
                     }
+                    .macFilterControl(height: 30)
                     Picker(L10n.string("mobile.downloads.bt-search.category.label"), selection: $categoryID) {
                         Text(L10n.string("mobile.downloads.bt-search.category.all")).tag(String?.none)
                         ForEach(catalog?.categories ?? []) { category in
                             Text(category.title).tag(Optional(category.id))
                         }
                     }
+                    .macFilterControl(height: 30)
                 }
                 if providerMode == "selected" {
                     Menu(L10n.string("mobile.downloads.bt-search.provider.selected")) {
@@ -747,24 +798,32 @@ private struct MacDownloadSearchSheet: View {
                             ))
                         }
                     }
+                    .fixedSize()
+                    .macFilterControl(height: 30)
                     if providerIDs.isEmpty {
                         Text(L10n.string("mobile.downloads.bt-search.provider.empty-selection"))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                HStack {
+                HStack(spacing: 12) {
                     Picker(L10n.string("mobile.downloads.bt-search.sort.label"), selection: $resultSort) {
                         ForEach(DownloadBTSearchSort.allCases, id: \.self) { sort in
                             Text(sortTitle(sort)).tag(sort)
                         }
                     }
+                    .macFilterControl(height: 30)
                     Picker(L10n.string("mobile.downloads.bt-search.direction.label"), selection: $direction) {
                         Text(L10n.string("mobile.downloads.bt-search.direction.desc")).tag(DownloadBTSearchDirection.descending)
                         Text(L10n.string("mobile.downloads.bt-search.direction.asc")).tag(DownloadBTSearchDirection.ascending)
                     }
+                    .macFilterControl(height: 30)
                 }
-                TextField(L10n.string("mobile.downloads.bt-search.title-filter.label"), text: $titleFilter)
-                    .textFieldStyle(.roundedBorder)
+                MacInlineSearchField(
+                    text: $titleFilter,
+                    prompt: L10n.string("mobile.downloads.bt-search.title-filter.label"),
+                    height: 32,
+                    bindsCommandF: false
+                )
             }.padding(.top, 8)
         }
     }
@@ -784,9 +843,13 @@ private struct MacDownloadSearchSheet: View {
             Text(L10n.string("download.workspace.bt-search"))
                 .font(.title2.weight(.semibold))
             HStack(spacing: 8) {
-                TextField(L10n.string("download.workspace.keywords"), text: $keyword)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { if canSearch { beginSearch() } }
+                MacInlineSearchField(
+                    text: $keyword,
+                    prompt: L10n.string("download.workspace.keywords"),
+                    height: 36,
+                    bindsCommandF: false
+                )
+                .onSubmit { if canSearch { beginSearch() } }
                 Button(action: beginSearch) {
                     Label(L10n.string("mobile.downloads.bt-search.search"), systemImage: "magnifyingglass")
                 }
@@ -1432,7 +1495,7 @@ struct DownloadDestinationPicker: View {
             } label: {
                 HStack(spacing: 10) {
                     Image(systemName: canWrite ? "folder.fill" : "folder.badge.minus")
-                        .foregroundStyle(canWrite ? Color.blue : Color.secondary)
+                        .foregroundStyle(canWrite ? MacAppearancePalette.adaptiveAccentText : Color.secondary)
                         .accessibilityHidden(true)
                     Text(folder.name)
                         .lineLimit(1)
@@ -1661,7 +1724,7 @@ private struct ContainerManagerView: View {
             columns: [GridItem(.adaptive(minimum: 180), spacing: 14)],
             spacing: 14
         ) {
-            SummaryCard(title: L10n.string("ui.6d23f04b26967d64"), value: "\(snapshot?.containers.count ?? 0)", icon: "shippingbox", tint: .blue)
+            SummaryCard(title: L10n.string("ui.6d23f04b26967d64"), value: "\(snapshot?.containers.count ?? 0)", icon: "shippingbox", tint: MacAppearancePalette.adaptiveAccentText)
             SummaryCard(title: L10n.string("ui.ceb4432ba2356217"), value: "\(snapshot?.images.count ?? 0)", icon: "square.stack.3d.up", tint: .purple)
             SummaryCard(title: L10n.string("ui.97b31b5d63f57e51"), value: "\(snapshot?.networks.count ?? 0)", icon: "network", tint: .green)
             SummaryCard(title: L10n.string("ui.79f326be4409d51f"), value: "\(snapshot?.projects.count ?? 0)", icon: "square.grid.2x2", tint: .orange)
@@ -1742,7 +1805,7 @@ private struct ContainerManagerView: View {
                 } label: {
                     Label(L10n.string("ui.54c566409f4d5f69"), systemImage: "magnifyingglass")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(MacToolbarButtonStyle(prominent: true))
             }
             List(model.containers?.images ?? [], selection: $model.imageSelection) { image in
                 HStack {
@@ -1774,9 +1837,14 @@ private struct ContainerManagerView: View {
             networkSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(networkSearch) || $0.driver.localizedCaseInsensitiveContains(networkSearch)
         }
         return VStack(spacing: 10) {
-            HStack {
-                TextField(L10n.string("container.network.search"), text: $networkSearch)
-                    .textFieldStyle(.roundedBorder).frame(maxWidth: 280)
+            HStack(spacing: 10) {
+                MacInlineSearchField(
+                    text: $networkSearch,
+                    prompt: L10n.string("container.network.search"),
+                    height: 36,
+                    bindsCommandF: false
+                )
+                .frame(maxWidth: 300)
                 Spacer()
                 Button(L10n.string("ui.2f9daa828907b93f"), role: .destructive) { confirmsNetworkDelete = true }
                     .disabled(!model.canDeleteNetworks)
@@ -1785,7 +1853,7 @@ private struct ContainerManagerView: View {
                 } label: {
                     Label(L10n.string("ui.bbb95fc4344b8391"), systemImage: "plus")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(MacToolbarButtonStyle(prominent: true))
             }
             List(networks, selection: $model.networkSelection) { network in
                 DisclosureGroup {
@@ -1833,59 +1901,193 @@ private struct ContainerManagerView: View {
     }
 
     private func eventList(_ events: [ServiceEvent]) -> some View {
-        let filtered = events.filter { event in
-            (logLevel == nil || event.level == logLevel) && (logSearch.isEmpty
-                || event.message.localizedCaseInsensitiveContains(logSearch)
-                || event.user?.localizedCaseInsensitiveContains(logSearch) == true)
-        }
-        return VStack(spacing: 10) {
-            HStack {
-                Picker(L10n.string("container.logs.level"), selection: $logLevel) {
-                    Text(L10n.string("ui.5c55a67935af8f45")).tag(String?.none)
-                    ForEach(Array(Set(events.map(\.level))).sorted(), id: \.self) { level in
-                        Text(containerLogLevel(level)).tag(Optional(level))
-                    }
-                }.labelsHidden().frame(width: 170, alignment: .leading)
-                TextField(L10n.string("container.logs.search"), text: $logSearch)
-                    .textFieldStyle(.roundedBorder).frame(maxWidth: 280)
-                Spacer()
-                Text(L10n.string("ui.08f9603e78071336", String(filtered.count))).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 28)
-            HStack {
-                Text(L10n.string("container.logs.time")).frame(width: 170, alignment: .leading)
-                Text(L10n.string("container.logs.level")).frame(width: 80, alignment: .leading)
-                Text(L10n.string("container.logs.user")).frame(width: 120, alignment: .leading)
-                Text(L10n.string("container.logs.event")).frame(maxWidth: .infinity, alignment: .leading)
-            }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 28)
-            List(filtered) { event in
-            HStack(alignment: .top) {
-                Text(event.timestamp?.formatted(.dateTime.year().month().day().hour().minute().second().locale(L10n.locale)) ?? "—")
-                    .foregroundStyle(.secondary)
-                    .frame(width: 170, alignment: .leading)
-                Text(containerLogLevel(event.level)).frame(width: 80, alignment: .leading)
-                Text(event.user ?? "—").frame(width: 120, alignment: .leading)
-                Text(event.message).textSelection(.enabled)
-            }
-            .font(.callout)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .macDataRowSurface()
-        }
-        .listStyle(.inset)
-        .overlay {
-            if filtered.isEmpty {
-                EmptyServiceState(title: L10n.string("container.section.empty"), message: L10n.string(events.isEmpty ? "container.logs.empty" : "container.filter.empty"), icon: "list.bullet.rectangle")
-            }
-        }
+        ServiceEventLogView(
+            events: events,
+            selectedLevel: $logLevel,
+            searchText: $logSearch,
+            levelLabel: L10n.string("container.logs.level"),
+            searchPrompt: L10n.string("container.logs.search"),
+            emptyTitle: L10n.string("container.section.empty"),
+            emptyMessage: L10n.string("container.logs.empty"),
+            filteredEmptyTitle: L10n.string("container.section.empty"),
+            filteredEmptyMessage: L10n.string("container.filter.empty")
+        )
+    }
+}
+
+/// 容器与虚拟机共享的日志筛选与列表视图：筛选条、列头和行卡片严格对齐，并提供语义化日志级别徽章。
+private struct ServiceEventLogView: View {
+    @Environment(\.colorScheme) private var scheme
+    let events: [ServiceEvent]
+    @Binding var selectedLevel: String?
+    @Binding var searchText: String
+    let levelLabel: String
+    let searchPrompt: String
+    let emptyTitle: String
+    let emptyMessage: String
+    let filteredEmptyTitle: String
+    let filteredEmptyMessage: String
+    var isLoading = false
+
+    private var availableLevels: [String] {
+        Array(Set(events.map(\.level))).sorted()
+    }
+
+    private var filteredEvents: [ServiceEvent] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return events.filter { event in
+            let matchesLevel = selectedLevel == nil || event.level == selectedLevel
+            guard matchesLevel, !query.isEmpty else { return matchesLevel }
+            return event.message.localizedCaseInsensitiveContains(query)
+                || event.level.localizedCaseInsensitiveContains(query)
+                || Self.localizedLevel(event.level).localizedCaseInsensitiveContains(query)
+                || event.user?.localizedCaseInsensitiveContains(query) == true
         }
     }
 
-    private func containerLogLevel(_ level: String) -> String {
-        switch level.lowercased() {
-        case "info", "information": L10n.string("container.logs.info")
-        case "warn", "warning": L10n.string("container.logs.warning")
-        case "error": L10n.string("container.logs.error")
-        default: level
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Picker(levelLabel, selection: $selectedLevel) {
+                    Text(L10n.string("ui.5c55a67935af8f45")).tag(String?.none)
+                    ForEach(availableLevels, id: \.self) { level in
+                        Text(Self.localizedLevel(level)).tag(Optional(level))
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+                .macFilterControl(height: 34)
+
+                MacInlineSearchField(
+                    text: $searchText,
+                    prompt: searchPrompt,
+                    height: 34,
+                    bindsCommandF: false
+                )
+                .frame(maxWidth: 320)
+
+                Spacer(minLength: 12)
+
+                Text(L10n.string("ui.08f9603e78071336", String(filteredEvents.count)))
+                    .font(.callout)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(L10n.string("ui.0c920203a10756c5", String(filteredEvents.count)))
+            }
+
+            HStack(spacing: 12) {
+                Text(L10n.string("container.logs.time"))
+                    .frame(width: 168, alignment: .leading)
+                Text(L10n.string("container.logs.level"))
+                    .frame(width: 72, alignment: .leading)
+                Text(L10n.string("container.logs.user"))
+                    .frame(width: 116, alignment: .leading)
+                Text(L10n.string("container.logs.event"))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 12)
+
+            List(filteredEvents) { event in
+                HStack(alignment: .top, spacing: 12) {
+                    Text(
+                        event.timestamp?.formatted(
+                            .dateTime.year().month().day().hour().minute().second().locale(L10n.locale)
+                        ) ?? "—"
+                    )
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .frame(width: 168, alignment: .leading)
+
+                    levelBadge(for: event.level)
+                        .frame(width: 72, alignment: .leading)
+
+                    Text(event.user ?? "—")
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(width: 116, alignment: .leading)
+
+                    Text(event.message)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .font(.callout)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .macDataRowSurface()
+                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .overlay {
+                if filteredEvents.isEmpty && !isLoading {
+                    EmptyServiceState(
+                        title: events.isEmpty ? emptyTitle : filteredEmptyTitle,
+                        message: events.isEmpty ? emptyMessage : filteredEmptyMessage,
+                        icon: "list.bullet.rectangle"
+                    )
+                }
+            }
+        }
+    }
+
+    private func levelBadge(for level: String) -> some View {
+        let severity = Self.severity(of: level)
+        let foreground: Color
+        let background: Color
+        switch severity {
+        case .error:
+            foreground = scheme == .dark ? Color(red: 1.0, green: 0.48, blue: 0.48) : Color(red: 0.78, green: 0.14, blue: 0.14)
+            background = Color.red.opacity(scheme == .dark ? 0.18 : 0.11)
+        case .warning:
+            foreground = scheme == .dark ? Color(red: 1.0, green: 0.72, blue: 0.34) : Color(red: 0.74, green: 0.40, blue: 0.04)
+            background = Color.orange.opacity(scheme == .dark ? 0.18 : 0.12)
+        case .info:
+            foreground = MacAppearancePalette.adaptiveAccentText
+            background = MacAppearancePalette.adaptiveAccentText.opacity(scheme == .dark ? 0.15 : 0.11)
+        case .other:
+            foreground = .secondary
+            background = Color.primary.opacity(0.08)
+        }
+        return Text(Self.localizedLevel(level))
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(foreground)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2.5)
+            .background(background, in: Capsule())
+            .lineLimit(1)
+    }
+
+    private enum Severity {
+        case info, warning, error, other
+    }
+
+    private static func severity(of level: String) -> Severity {
+        let normalized = level.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if ["err", "error", "fatal", "critical", "crit", "emerg", "alert"].contains(normalized)
+            || normalized.contains("error")
+            || level.contains(L10n.string("ui.0bc1fb72ae1be5c5")) {
+            return .error
+        }
+        if ["warn", "warning"].contains(normalized)
+            || normalized.contains("warn")
+            || level.contains(L10n.string("ui.a8b7a4480407ac8a")) {
+            return .warning
+        }
+        if ["info", "information", "notice"].contains(normalized) {
+            return .info
+        }
+        return .other
+    }
+
+    static func localizedLevel(_ level: String) -> String {
+        switch severity(of: level) {
+        case .info: L10n.string("container.logs.info")
+        case .warning: L10n.string("container.logs.warning")
+        case .error: L10n.string("container.logs.error")
+        case .other: level
         }
     }
 }
@@ -2164,6 +2366,8 @@ private struct VirtualMachineManagerView: View {
                     }
                     Button(L10n.string("ui.0552e329ccf875fb"), role: .destructive) { confirmsDelete = true }
                 }
+                .fixedSize()
+                .macFilterControl(height: 36)
                 }
                 .disabled(model.virtualMachineSelection.isEmpty || model.isPerformingAction)
                 Spacer()
@@ -2181,7 +2385,7 @@ private struct VirtualMachineManagerView: View {
                     HStack(spacing: 12) {
                         Image(systemName: "desktopcomputer")
                             .font(.title2)
-                            .foregroundStyle(.tint)
+                            .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                             .frame(width: 42, height: 42)
                             .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
                             .accessibilityHidden(true)
@@ -2409,81 +2613,24 @@ private struct VirtualMachineManagerView: View {
         }
     }
 
+    @ViewBuilder
     private var eventList: some View {
-        VStack(spacing: 10) {
-            HStack {
-                Picker(L10n.string("ui.3d9d02e83d396eb7"), selection: $logLevel) {
-                    Text(L10n.string("ui.5c55a67935af8f45")).tag(String?.none)
-                    ForEach(logLevels, id: \.self) { level in
-                        Text(level).tag(Optional(level))
-                    }
-                }
-                .labelsHidden()
-                .frame(width: 150)
-                TextField(L10n.string("ui.1b9b75f51d2061d7"), text: $logSearch)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 280)
-                Spacer()
-                Text(L10n.string("ui.08f9603e78071336", String(describing: filteredEvents.count)))
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel(L10n.string("ui.0c920203a10756c5", String(describing: filteredEvents.count)))
-            }
-
-            if isUnavailable(.logs) {
-                unavailableState(icon: "list.bullet.rectangle")
-            } else if filteredEvents.isEmpty, !model.isLoading {
-                EmptyServiceState(
-                    title: logSearch.isEmpty && logLevel == nil ? L10n.string("ui.dcb3b8dbca4fe140") : L10n.string("ui.865c08a7984a645c"),
-                    message: logSearch.isEmpty && logLevel == nil
-                        ? L10n.string("ui.ecf80647b8e4391b")
-                        : L10n.string("ui.3304fa471bdc74d4"),
-                    icon: "list.bullet.rectangle"
-                )
-            } else {
-                List(filteredEvents) { event in
-                    HStack(alignment: .top, spacing: 12) {
-                        Text(event.timestamp?.formatted(date: .numeric, time: .standard) ?? "—")
-                            .foregroundStyle(.secondary)
-                            .frame(width: 150, alignment: .leading)
-                        Text(event.level)
-                            .foregroundStyle(logColor(event.level))
-                            .frame(width: 72, alignment: .leading)
-                        Text(event.user ?? "—")
-                            .foregroundStyle(.secondary)
-                            .frame(width: 120, alignment: .leading)
-                        Text(event.message)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .font(.callout)
-                    .macDataRowSurface()
-                }
-                .listStyle(.inset)
-            }
+        if isUnavailable(.logs) {
+            unavailableState(icon: "list.bullet.rectangle")
+        } else {
+            ServiceEventLogView(
+                events: model.virtualMachines?.events ?? [],
+                selectedLevel: $logLevel,
+                searchText: $logSearch,
+                levelLabel: L10n.string("ui.3d9d02e83d396eb7"),
+                searchPrompt: L10n.string("ui.1b9b75f51d2061d7"),
+                emptyTitle: L10n.string("ui.dcb3b8dbca4fe140"),
+                emptyMessage: L10n.string("ui.ecf80647b8e4391b"),
+                filteredEmptyTitle: L10n.string("ui.865c08a7984a645c"),
+                filteredEmptyMessage: L10n.string("ui.3304fa471bdc74d4"),
+                isLoading: model.isLoading
+            )
         }
-    }
-
-    private var logLevels: [String] {
-        let levels = Set((model.virtualMachines?.events ?? []).map(\.level))
-        return levels.sorted()
-    }
-
-    private var filteredEvents: [ServiceEvent] {
-        (model.virtualMachines?.events ?? []).filter { event in
-            let matchesLevel = logLevel == nil || event.level == logLevel
-            let query = logSearch.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard matchesLevel, !query.isEmpty else { return matchesLevel }
-            return event.message.localizedCaseInsensitiveContains(query)
-                || event.level.localizedCaseInsensitiveContains(query)
-                || event.user?.localizedCaseInsensitiveContains(query) == true
-        }
-    }
-
-    private func logColor(_ level: String) -> Color {
-        let normalized = level.lowercased()
-        if normalized.contains("error") || level.contains(L10n.string("ui.0bc1fb72ae1be5c5")) { return .red }
-        if normalized.contains("warn") || level.contains(L10n.string("ui.a8b7a4480407ac8a")) { return .orange }
-        return .primary
     }
 
     private func isUnavailable(_ section: VirtualMachineManagerSection) -> Bool {
@@ -3238,10 +3385,10 @@ struct PullImageSheet: View {
                                     if image.isOfficial {
                                         Text(L10n.string("ui.e73e38c1f65d0326"))
                                             .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(.blue)
+                                            .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
-                                            .background(Color.blue.opacity(0.1), in: Capsule())
+                                            .background(MacAppearancePalette.adaptiveAccentText.opacity(0.12), in: Capsule())
                                     }
                                 }
                                 if let description = image.description {
@@ -3275,7 +3422,7 @@ struct PullImageSheet: View {
                     HStack {
                         Label(L10n.string("ui.389d1756df651b7c", String(describing: repository)), systemImage: "checkmark.circle.fill")
                             .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                         Spacer()
                         if !isLoadingTags && tags.isEmpty {
                             Button(L10n.string("container-image.tags.retry")) { beginTagLoad(for: repository) }

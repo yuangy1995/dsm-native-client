@@ -8,9 +8,9 @@
 
 | API 名称 | 实测路径 | 实测版本区间 (DSM 7.2.1) | macOS 选择区间 | 参数格式 | 分类 / 证据等级 |
 | --- | --- | --- | --- | --- | --- |
-| `SYNO.API.Info` | `query.cgi` / `entry.cgi` | `1...1` | `1...1` | `form` | 公开 / `read-verified` |
-| `SYNO.API.Auth` | `entry.cgi` | `1...7` | `3...6` | `form` | 公开 / `behavior-verified` |
-| `SYNO.Core.Desktop.Initdata` | `entry.cgi` | `1...1` | `1...1` | `form` | 内部 / `read-verified` |
+| `SYNO.API.Info` | `entry.cgi` / `query.cgi` | `1...1` | `1...1` | `JSON`（首次发现以 `form` 调用兼容旧版） | 公开 / `read-verified` |
+| `SYNO.API.Auth` | `entry.cgi` | `1...7` | `3...7` | `form` | 公开 / `behavior-verified` |
+| `SYNO.Core.Desktop.Initdata` | `entry.cgi` | `1...1` | `1...1` | `JSON` | 内部 / `read-verified` |
 | QuickConnect `Serv.php` | `https://global.quickconnect.to/Serv.php`（及区域 `control_host`） | `version=1` | `1` | `application/json` | 内部 / `observed` |
 
 ## 2. 全量读写接口规范
@@ -34,7 +34,12 @@
   "SYNO.API.Auth": {
     "path": "entry.cgi",
     "minVersion": 1,
-    "maxVersion": 7,
+    "maxVersion": 7
+  },
+  "SYNO.Core.Desktop.Initdata": {
+    "path": "entry.cgi",
+    "minVersion": 1,
+    "maxVersion": 1,
     "requestFormat": "JSON"
   }
 }
@@ -46,7 +51,7 @@
 
 - **领域入口**：`AuthRepository.login` / `DsmAuthenticationService.login`
 - **接口**：`POST /webapi/<Auth.path>`，无旧会话
-- **API / Method / Version**：`SYNO.API.Auth` / `login` / `min(maxVersion, 6)`（区间 `3...6`）
+- **API / Method / Version**：`SYNO.API.Auth` / `login` / `min(maxVersion, 7)`（区间 `3...7`）
 
 **请求参数**
 
@@ -93,7 +98,7 @@
 
 - **领域入口**：`DsmDesktopAppPrivilegesService.read`
 - **接口**：`GET /webapi/<Initdata.path>`，会话**仅通过请求头**（`Cookie` + `X-SYNO-TOKEN`）发送，绝不写入 URL
-- **API / Method / Version**：`SYNO.Core.Desktop.Initdata` / `get_user_service` / 固定 `1`（`requestFormat = form`）
+- **API / Method / Version**：`SYNO.Core.Desktop.Initdata` / `get_user_service` / 固定 `1`（`SYNO.API.Info` 声明 `requestFormat = JSON`；实测 `GET` 传 `launch_app="\"null\""`、`launch_app=null` 或省略 `launch_app` 均可返回 `AppPrivilege` 与 `Session.isLogined`）
 
 **请求参数**
 

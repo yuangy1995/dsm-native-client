@@ -49,7 +49,17 @@ actor ScheduledTaskFlowTransport: DsmHTTPTransport {
     func send(_ request: URLRequest) async throws -> DsmHTTPResponse {
         let body = String(data: request.httpBody ?? Data(), encoding: .utf8) ?? ""
         let fields = Dictionary(uniqueKeysWithValues: (URLComponents(string: "https://fixture.invalid/?" + body)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
-        calls.append(fields); let method = fields["method"] ?? "", id = Int(fields["id"] ?? "") ?? 12
+        calls.append(fields); let method = fields["method"] ?? ""
+        func commandEntry(for key: String) -> [String: Any]? {
+            guard let raw = fields[key],
+                  let list = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [[String: Any]],
+                  list.count == 1 else { return nil }
+            return list[0]
+        }
+        let id = Int(fields["id"] ?? "")
+            ?? (commandEntry(for: "tasks")?["id"] as? Int)
+            ?? (commandEntry(for: "status")?["id"] as? Int)
+            ?? 12
         if mode == "nas-tasks-trust" || mode == "nas-tasks-trust-write" && ["create", "set", "set_enable", "run", "delete"].contains(method) { throw URLError(.serverCertificateUntrusted) }
         if ["list", "get", "result_list", "result_get_file"].contains(method) {
             if mode == "nas-tasks-readonly" { await onRead() }
@@ -77,11 +87,23 @@ actor ScheduledTaskFlowTransport: DsmHTTPTransport {
             let enabled = fields["enable"] == "true"
             rows[target] = ["id":target, "name":fields["name"] ?? "", "owner":owner, "real_owner":realOwner, "type":"script", "action":"User script", "enable":enabled, "can_run":true, "can_edit":true]
             details[target] = ["id":target, "name":fields["name"] ?? "", "owner":owner, "real_owner":realOwner, "enable":enabled, "schedule":schedule, "extra":extra]
-        case "set_enable": rows[id]?["enable"] = fields["enable"] == "true"; details[id]?["enable"] = fields["enable"] == "true"
+        case "set_enable":
+            guard fields["version"] == "2", let entry = commandEntry(for: "status"),
+                  let targetID = entry["id"] as? Int, let enabled = entry["enable"] as? Bool else {
+                return .init(data: Data(#"{"success":false,"error":{"code":101}}"#.utf8), statusCode: 200)
+            }
+            rows[targetID]?["enable"] = enabled; details[targetID]?["enable"] = enabled
         case "delete":
-            if mode == "nas-tasks-reuse-id" { rows[id]?["real_owner"] = "different" }
-            else { rows.removeValue(forKey: id); details.removeValue(forKey: id) }
-        case "run": break
+            guard fields["version"] == "2", let entry = commandEntry(for: "tasks"),
+                  let targetID = entry["id"] as? Int else {
+                return .init(data: Data(#"{"success":false,"error":{"code":101}}"#.utf8), statusCode: 200)
+            }
+            if mode == "nas-tasks-reuse-id" { rows[targetID]?["real_owner"] = "different" }
+            else { rows.removeValue(forKey: targetID); details.removeValue(forKey: targetID) }
+        case "run":
+            guard fields["version"] == "2", commandEntry(for: "tasks")?["id"] as? Int != nil else {
+                return .init(data: Data(#"{"success":false,"error":{"code":101}}"#.utf8), statusCode: 200)
+            }
         default: return response([:])
         }
         if mode == "nas-tasks-lost-ack" || mode == "nas-tasks-unknown" || mode == "nas-tasks-run-unknown" && method == "run" { throw URLError(.networkConnectionLost) }

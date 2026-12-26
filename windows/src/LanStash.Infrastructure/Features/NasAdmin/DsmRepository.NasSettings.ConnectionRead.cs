@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LanStash.Domain;
@@ -19,7 +20,7 @@ public sealed partial class DsmRepository
         foreach (var node in rows)
         {
             if (node is not JsonObject row) throw InvalidNasServiceSettings();
-            var pid = DirectoryText(row["pid"]); var did = DirectoryText(row["did"]);
+            var pid = ConnectionProcessId(row["pid"]); var did = DirectoryText(row["did"]);
             if (pid?.Any(char.IsControl) == true || did?.Any(char.IsControl) == true) throw InvalidNasServiceSettings();
             var item = new NasConnectionEntry("", pid, did, DirectoryText(row["who"]), DirectoryText(row["from"]), DirectoryText(row["type"]),
                 DirectoryText(row["descr"]), DirectoryText(row["protocol"]), DirectoryText(row["location"]), DirectoryText(row["time"]),
@@ -33,6 +34,16 @@ public sealed partial class DsmRepository
         return new(Array.AsReadOnly(entries), total, total is int known ? known == rows.Count : rows.Count < 500);
     }
     private ApiCapability? ConnectionCapability() => SecurityCapability("SYNO.Core.CurrentConnection", 1);
+    private static string? ConnectionProcessId(JsonNode? node)
+    {
+        if (node is null) return null;
+        if (node is JsonValue scalar)
+        {
+            if (scalar.TryGetValue<string>(out var text)) return text;
+            if (scalar.TryGetValue<long>(out var number) && number >= 0) return number.ToString(CultureInfo.InvariantCulture);
+        }
+        throw InvalidNasServiceSettings();
+    }
     private static string ConnectionKey(NasConnectionEntry item) => ServiceHash((item.IsWeb ? "web:" : "service:") + item.TargetIdentity);
     private static IReadOnlyList<string> ConnectionIdentityKeys(NasConnectionEntry item)
     {

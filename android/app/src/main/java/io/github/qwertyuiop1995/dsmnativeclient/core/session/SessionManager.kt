@@ -79,11 +79,17 @@ class ConnectedWorkspace internal constructor(
         WorkspaceSection.DOWNLOADS ->
             hasCapability("SYNO.DownloadStation") && (privileges == null || privileges.isAllowed(DsmDesktopApplication.DOWNLOADS))
         WorkspaceSection.CONTAINERS ->
-            hasCapability("SYNO.Docker.") && (privileges == null || privileges.isAdministrator || privileges.isAllowed(DsmDesktopApplication.CONTAINERS))
+            hasCapability("SYNO.Docker.") && (
+                privileges == null ||
+                    (privileges.applications[DsmDesktopApplication.CONTAINERS] != false &&
+                        (privileges.isAdministrator || privileges.isAllowed(DsmDesktopApplication.CONTAINERS)))
+                )
         WorkspaceSection.VMS ->
             hasCapability("SYNO.Virtualization.") && (privileges == null || privileges.isAllowed(DsmDesktopApplication.VIRTUAL_MACHINES))
         WorkspaceSection.NAS_ADMIN ->
-            privileges == null || privileges.isAdministrator || privileges.isAllowed(DsmDesktopApplication.NAS_ADMIN)
+            privileges == null ||
+                (privileges.applications[DsmDesktopApplication.NAS_ADMIN] != false &&
+                    (privileges.isAdministrator || privileges.isAllowed(DsmDesktopApplication.NAS_ADMIN)))
         WorkspaceSection.SETTINGS -> true
     }
 }

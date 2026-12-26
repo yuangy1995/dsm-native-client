@@ -40,6 +40,7 @@ public enum DownloadTaskControlAction
 {
     Pause,
     Resume,
+    FinishSeeding,
 }
 
 public enum DownloadTaskPriority

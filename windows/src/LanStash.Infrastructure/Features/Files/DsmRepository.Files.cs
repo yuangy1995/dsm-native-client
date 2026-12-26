@@ -178,13 +178,15 @@ public sealed partial class DsmRepository
         CancellationToken cancellationToken = default)
     {
         ValidateName(name);
+        var capability = Required("SYNO.FileStation.CreateFolder");
+        var folderPath = string.IsNullOrWhiteSpace(parentPath) ? "/" : parentPath;
         await CallAsync(
             "SYNO.FileStation.CreateFolder",
             "create",
             new Dictionary<string, string>
             {
-                ["folder_path"] = string.IsNullOrWhiteSpace(parentPath) ? "/" : parentPath,
-                ["name"] = name.Trim(),
+                ["folder_path"] = DsmApiClient.EncodeParameter(capability, folderPath),
+                ["name"] = DsmApiClient.EncodeParameter(capability, name.Trim()),
                 ["force_parent"] = "false",
             },
             cancellationToken).ConfigureAwait(false);
@@ -197,13 +199,14 @@ public sealed partial class DsmRepository
         CancellationToken cancellationToken = default)
     {
         ValidateName(newName);
+        var capability = Required("SYNO.FileStation.Rename");
         await CallAsync(
             "SYNO.FileStation.Rename",
             "rename",
             new Dictionary<string, string>
             {
-                ["path"] = path,
-                ["name"] = newName.Trim(),
+                ["path"] = DsmApiClient.EncodeParameter(capability, path),
+                ["name"] = DsmApiClient.EncodeParameter(capability, newName.Trim()),
             },
             cancellationToken).ConfigureAwait(false);
         var parent = path.Contains('/') ? path[..path.LastIndexOf('/')] : string.Empty;

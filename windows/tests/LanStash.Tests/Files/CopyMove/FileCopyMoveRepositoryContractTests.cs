@@ -602,7 +602,7 @@ public sealed class FileCopyMoveRepositoryContractTests
     {
         ["offset"] = 0,
         ["total"] = items.Length,
-        ["files"] = new JsonArray(items.Select(item => item.DeepClone()).ToArray()),
+        ["shares"] = new JsonArray(items.Select(item => item.DeepClone()).ToArray()),
     };
 
     private static JsonObject Mount(string name, string path, object? mountType)
@@ -638,7 +638,7 @@ public sealed class FileCopyMoveRepositoryContractTests
         public int PermissionCount { get; private set; }
         public int MountProbeCount { get; private set; }
         public JsonObject RootMountResponse { get; set; } =
-            MountPage(Mount("share", "/share", "normal"));
+            MountPage(Mount("share", "/share", ""));
         public Exception? StartException { get; set; }
         public Exception? StatusException { get; set; }
         public FileCopyMoveStartTransportResult StartResult { get; set; } =
@@ -677,9 +677,9 @@ public sealed class FileCopyMoveRepositoryContractTests
             IReadOnlyDictionary<string, string>? parameters = null,
             CancellationToken cancellationToken = default)
         {
-            if (parameters?.TryGetValue("folder_path", out var folderPath) == true &&
-                folderPath.Length == 0)
+            if (method == "list_share")
             {
+                Assert.False(parameters?.ContainsKey("folder_path") == true);
                 MountProbeCount++;
                 return (JsonObject)RootMountResponse.DeepClone();
             }

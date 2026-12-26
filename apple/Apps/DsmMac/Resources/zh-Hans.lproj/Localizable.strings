@@ -32,6 +32,11 @@
 "download-task.finish-incomplete.permission-denied" = "此账号无法结束这些任务，请在 Download Station 中确认权限。";
 "download-task.finish-incomplete.unsupported" = "此 NAS 当前不支持通过此操作结束任务。";
 "download-task.finish-incomplete.failed" = "未能确认任务已结束，请刷新任务列表并检查保存位置。";
+"download-task.finish-seeding.action" = "结束做种";
+"download-task.finish-seeding.confirm-action" = "结束做种";
+"download-task.finish-seeding.confirm-message" = "将停止做种并将所选任务标记为已完成，已下载的文件会保留。";
+"download-task.finish-seeding.confirm-title" = "结束所选任务的做种？";
+"download-task.finish-seeding.unverified" = "请求已发送，但任务状态尚未更新。请先刷新任务列表后再试。";
 "download-task.delete.failed" = "未能删除所选下载任务。请刷新任务列表，确认任务仍在后再重试。";
 "download-task.delete.partial" = "部分下载任务已删除，其余任务的结果尚未确认。请刷新任务列表后再决定是否重试。";
 "download-task.delete.permission-denied" = "当前账号不能删除这些下载任务。请使用管理员账号，或联系管理员授予权限。";

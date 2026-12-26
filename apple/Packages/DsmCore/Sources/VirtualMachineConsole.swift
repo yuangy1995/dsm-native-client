@@ -80,6 +80,7 @@ public struct VirtualMachineConsolePolicy: Equatable, Sendable, CustomStringConv
         guard parts.path.hasPrefix(root) else { return nil }
         let relative = String(parts.path.dropFirst(root.count))
         if relative == "app/sounds/bell.oga" { return "audio/ogg" }
+        if relative == "app/sounds/bell.mp3" { return "audio/mpeg" }
         if relative.hasPrefix("app/locale/"), relative.hasSuffix(".json") {
             let locale = String(relative.dropFirst(11).dropLast(5))
             return Self.segment(locale) && locale.count <= 16 ? "application/json" : nil

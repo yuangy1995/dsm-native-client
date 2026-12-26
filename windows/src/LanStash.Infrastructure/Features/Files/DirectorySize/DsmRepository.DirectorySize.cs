@@ -89,7 +89,7 @@ public sealed partial class DsmRepository
                         "status",
                         new Dictionary<string, string>(StringComparer.Ordinal)
                         {
-                            ["taskid"] = taskId,
+                            ["taskid"] = DsmApiClient.EncodeParameter(capability, taskId),
                         },
                         cancellationToken).ConfigureAwait(false);
 
@@ -153,7 +153,8 @@ public sealed partial class DsmRepository
         capability.Name == DirectorySizeApi &&
         capability.MinVersion <= DirectorySizeVersion &&
         capability.MaxVersion >= DirectorySizeVersion &&
-        string.Equals(capability.RequestFormat, "FORM", StringComparison.OrdinalIgnoreCase);
+        (string.Equals(capability.RequestFormat, "FORM", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(capability.RequestFormat, "JSON", StringComparison.OrdinalIgnoreCase));
 
     private ApiCapability FixedDirectorySizeCapability() =>
         _capabilities[DirectorySizeApi] with
@@ -176,7 +177,7 @@ public sealed partial class DsmRepository
                 "stop",
                 new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    ["taskid"] = taskId,
+                    ["taskid"] = DsmApiClient.EncodeParameter(capability, taskId),
                 },
                 timeout.Token).ConfigureAwait(false);
         }

@@ -1057,7 +1057,6 @@ struct MobileChatMediaViewer: View {
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .ignoresSafeArea()
         }
 
         if showsChrome {
@@ -1115,7 +1114,6 @@ struct MobileChatMediaViewer: View {
                 }
             }
         }
-        .ignoresSafeArea()
 
         if showsChrome {
             VStack(spacing: 0) {
@@ -1442,7 +1440,7 @@ private struct MobileChatLocalVideoPage: View {
         ZStack {
             if let player {
                 VideoPlayer(player: player)
-                    .simultaneousGesture(TapGesture().onEnded { onToggleChrome() })
+                    .padding(.top, 64)
             } else {
                 ProgressView().tint(.white)
             }
@@ -1470,6 +1468,7 @@ private struct MobileChatLocalVideoPage: View {
         }
         let avPlayer = AVPlayer(url: url)
         player = avPlayer
+        MobileMediaPlaybackModel.activatePlaybackAudioSession()
         avPlayer.play()
     }
 }

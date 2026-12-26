@@ -92,6 +92,33 @@ public sealed class ChatAttachmentContentTransportContractTests
     }
 
     [Fact]
+    public async Task ContentReadAcceptsJsonRequestFormatAndQuotesPostId()
+    {
+        var payload = new byte[] { 0x10, 0x20 };
+        Uri? requestUri = null;
+        using var handler = new StubHttpMessageHandler((request, _) =>
+        {
+            requestUri = request.RequestUri;
+            return Task.FromResult(BinaryResponse(payload));
+        });
+        using var http = new HttpClient(handler);
+        using var destination = new MemoryStream();
+
+        var result = await new DsmApiClient(http).ReadChatAttachmentContentAsync(
+            Profile,
+            Session,
+            FileCapability with { RequestFormat = "JSON" },
+            new ChatAttachmentContentReadRequest("post-content-json", destination, payload.Length));
+
+        Assert.Equal(ChatAttachmentContentReadStatus.Completed, result.Status);
+        Assert.Equal(payload, destination.ToArray());
+        Assert.NotNull(requestUri);
+        Assert.Equal(
+            "?api=SYNO.Chat.Post.File&version=2&method=get&post_id=%22post-content-json%22",
+            requestUri!.Query);
+    }
+
+    [Fact]
     public async Task ContentReadRejectsDeclaredLengthMismatchAndResetsDestination()
     {
         using var handler = new StubHttpMessageHandler((_, _) =>

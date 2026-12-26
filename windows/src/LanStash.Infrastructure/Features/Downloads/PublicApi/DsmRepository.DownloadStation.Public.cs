@@ -18,6 +18,7 @@ public sealed partial class DsmRepository
     private const string PublicDownloadStatisticApi = "SYNO.DownloadStation.Statistic";
     private const string PublicDownloadRssSiteApi = "SYNO.DownloadStation.RSS.Site";
     private const string PublicDownloadRssFeedApi = "SYNO.DownloadStation.RSS.Feed";
+    private const string InternalDownloadTaskCompleteApi = "SYNO.DownloadStation2.Task.Complete";
     private const int PublicDownloadApiVersion = 1;
     private const int MaximumTaskPageSize = 100;
     private static readonly IReadOnlySet<DownloadStationReadFeature> PublicDownloadTaskFeatures =
@@ -284,6 +285,14 @@ public sealed partial class DsmRepository
         capability.MaxVersion >= PublicDownloadApiVersion &&
         string.Equals(capability.RequestFormat, "FORM", StringComparison.OrdinalIgnoreCase);
 
+    private bool HasDownloadStation2CompleteContract =>
+        _capabilities.TryGetValue(InternalDownloadTaskCompleteApi, out var capability) &&
+        capability.MinVersion <= 1 &&
+        capability.MaxVersion >= 1 &&
+        DsmApiClient.UsesJsonRequestFormat(capability);
+
+    public bool CanFinishSeeding => HasDownloadStation2CompleteContract;
+
     private Task<JsonObject> CallPublicDownloadAsync(
         string apiName,
         string method,
@@ -464,6 +473,7 @@ public sealed partial class DsmRepository
             DownloadTaskControlAction.Pause => state is DownloadTaskState.Waiting or
                 DownloadTaskState.Downloading or DownloadTaskState.Checking or DownloadTaskState.Seeding,
             DownloadTaskControlAction.Resume => state == DownloadTaskState.Paused,
+            DownloadTaskControlAction.FinishSeeding => state == DownloadTaskState.Seeding,
             _ => false,
         };
 

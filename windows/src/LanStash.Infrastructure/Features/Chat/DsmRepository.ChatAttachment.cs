@@ -19,7 +19,8 @@ public sealed partial class DsmRepository
         HasReadableChatContract &&
         HasExactChatVersion("SYNO.Chat.Post.File", ChatAttachmentFileReadVersion) &&
         _capabilities.TryGetValue("SYNO.Chat.Post.File", out var capability) &&
-        string.Equals(capability.RequestFormat, "FORM", StringComparison.OrdinalIgnoreCase);
+        (string.Equals(capability.RequestFormat, "FORM", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(capability.RequestFormat, "JSON", StringComparison.OrdinalIgnoreCase));
 
     public async Task<ChatAttachmentThumbnail> ReadAttachmentThumbnailAsync(
         string messageId,
@@ -36,15 +37,16 @@ public sealed partial class DsmRepository
         }
 
         EnsureAttachmentBinaryReadContract();
+        var capability = AttachmentFileCapability();
         var response = await _api.ReadBinaryAsync(
             _profile,
             _session,
-            AttachmentFileCapability(),
+            capability,
             "thumbnail",
             new Dictionary<string, string>
             {
-                ["post_id"] = normalizedMessageId,
-                ["type"] = "sm",
+                ["post_id"] = DsmApiClient.EncodeParameter(capability, normalizedMessageId),
+                ["type"] = DsmApiClient.EncodeParameter(capability, "sm"),
             },
             "image/",
             ChatAttachmentThumbnail.MaximumBytes,

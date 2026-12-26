@@ -19,6 +19,8 @@ struct MobilePhotoViewerView: View {
     @State private var isPlayingMotion = false
     @State private var isLoadingMotion = false
     @State private var activeVideoSource: MediaStreamSource?
+    @State private var videoQualities: [SynologyPhotoVideoQualityOption] = []
+    @State private var selectedVideoQualityID: String?
     @State private var isLoadingMedia = false
     @State private var detailedPhoto: SynologyPhoto?
     @State private var rotationRevision = 0
@@ -56,72 +58,92 @@ struct MobilePhotoViewerView: View {
     }
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
+        GeometryReader { proxy in
+            let isLandscape = proxy.size.width > proxy.size.height
+            let isCurrentVideo = currentPhoto.map { MobilePhotoBadge.isVideoMediaType($0.mediaType) } ?? false
+            let showsBottomActionBar = showsChrome && !(isCurrentVideo && isLandscape)
 
-            if photos.isEmpty {
-                LSEmptyState(
-                    systemImage: "photo",
-                    title: L10n.string("ios.photos.empty.title")
-                )
-            } else {
-                TabView(selection: $currentID) {
-                    ForEach(photos) { photo in
-                        let resolvedPhoto = (detailedPhoto?.id == photo.id ? detailedPhoto : nil) ?? photo
-                        MobilePhotoViewerPage(
-                            store: store,
-                            photo: resolvedPhoto,
-                            isCurrent: photo.id == currentID,
-                            reloadToken: photo.id == currentID ? rotationRevision : 0,
-                            videoSource: photo.id == currentID ? activeVideoSource : nil,
-                            isPlayingMotion: photo.id == currentID && isPlayingMotion,
-                            isSlideshowActive: isSlideshowActive,
-                            onToggleChrome: {
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    showsChrome.toggle()
+            ZStack {
+                Color.black.ignoresSafeArea()
+
+                if photos.isEmpty {
+                    LSEmptyState(
+                        systemImage: "photo",
+                        title: L10n.string("ios.photos.empty.title")
+                    )
+                } else {
+                    TabView(selection: $currentID) {
+                        ForEach(photos) { photo in
+                            let resolvedPhoto = (detailedPhoto?.id == photo.id ? detailedPhoto : nil) ?? photo
+                            MobilePhotoViewerPage(
+                                store: store,
+                                photo: resolvedPhoto,
+                                isCurrent: photo.id == currentID,
+                                reloadToken: photo.id == currentID ? rotationRevision : 0,
+                                videoSource: photo.id == currentID ? activeVideoSource : nil,
+                                qualityOptions: photo.id == currentID ? videoQualities : [],
+                                selectedQualityID: photo.id == currentID ? selectedVideoQualityID : nil,
+                                bottomChromeInset: showsBottomActionBar ? 78 : 0,
+                                isPlayingMotion: photo.id == currentID && isPlayingMotion,
+                                isSlideshowActive: isSlideshowActive,
+                                onToggleChrome: {
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        showsChrome.toggle()
+                                    }
+                                },
+                                onControlsVisibilityChanged: { visible in
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        showsChrome = visible
+                                    }
+                                },
+                                onSelectQuality: { option in
+                                    selectedVideoQualityID = option.id
+                                    activeVideoSource = option.source
+                                },
+                                onVideoFinished: {
+                                    if isPlayingMotion {
+                                        stopMotionPlayback()
+                                    } else if isSlideshowActive {
+                                        advanceSlideshow()
+                                    }
+                                },
+                                onVideoFailed: {
+                                    if isPlayingMotion {
+                                        stopMotionPlayback()
+                                        store.context.toasts.show(L10n.string("ios.photos.viewer.live-failed"), kind: .error)
+                                    }
+                                    if isSlideshowActive {
+                                        stopSlideshow()
+                                    }
                                 }
-                            },
-                            onVideoFinished: {
-                                if isPlayingMotion {
-                                    stopMotionPlayback()
-                                } else if isSlideshowActive {
-                                    advanceSlideshow()
-                                }
-                            },
-                            onVideoFailed: {
-                                if isPlayingMotion {
-                                    stopMotionPlayback()
-                                }
-                                if isSlideshowActive {
-                                    stopSlideshow()
-                                }
-                            }
-                        )
-                        .tag(photo.id)
+                            )
+                            .tag(photo.id)
+                        }
+                    }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
+                }
+
+                VStack(spacing: 0) {
+                    if showsChrome {
+                        topBar
+                            .transition(.opacity)
+                    }
+                    Spacer()
+                    if let photo = currentPhoto, photo.canPlayMotion, (showsChrome || isPlayingMotion) {
+                        livePhotoPill(for: photo)
+                            .padding(.bottom, showsBottomActionBar ? 12 : 28)
+                            .transition(.opacity)
+                    }
+                    if showsBottomActionBar {
+                        bottomBar
+                            .transition(.opacity)
                     }
                 }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                .ignoresSafeArea()
+                .animation(.easeInOut(duration: 0.2), value: showsChrome)
+                .animation(.easeInOut(duration: 0.2), value: showsBottomActionBar)
+                .animation(.easeInOut(duration: 0.2), value: isPlayingMotion)
             }
-
-            VStack(spacing: 0) {
-                if showsChrome {
-                    topBar
-                        .transition(.opacity)
-                }
-                Spacer()
-                if let photo = currentPhoto, photo.canPlayMotion, (showsChrome || isPlayingMotion) {
-                    livePhotoPill(for: photo)
-                        .padding(.bottom, showsChrome ? 12 : 28)
-                        .transition(.opacity)
-                }
-                if showsChrome {
-                    bottomBar
-                        .transition(.opacity)
-                }
-            }
-            .animation(.easeInOut(duration: 0.2), value: showsChrome)
-            .animation(.easeInOut(duration: 0.2), value: isPlayingMotion)
+            .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .statusBarHidden(!showsChrome)
         .onChange(of: currentID, initial: true) { _, _ in
@@ -142,6 +164,7 @@ struct MobilePhotoViewerView: View {
             autoHideChromeTask?.cancel()
             autoHideChromeTask = nil
             cleanupShareFile()
+            MobileOrientationController.shared.resetToDefault()
         }
         .fullScreenCover(isPresented: $showDetailsEditor) {
             if let photo = currentPhoto {
@@ -178,6 +201,7 @@ struct MobilePhotoViewerView: View {
         HStack(spacing: 12) {
             Button {
                 stopSlideshow()
+                MobileOrientationController.shared.resetToDefault()
                 onDismiss()
             } label: {
                 Image(systemName: "xmark")
@@ -407,7 +431,10 @@ struct MobilePhotoViewerView: View {
     private func handlePhotoChanged() {
         stopMotionPlayback()
         activeVideoSource = nil
+        videoQualities = []
+        selectedVideoQualityID = nil
         detailedPhoto = nil
+        showsChrome = true
         guard let photo = photos.first(where: { $0.id == currentID }) else { return }
         let targetID = photo.id
         Task {
@@ -415,11 +442,22 @@ struct MobilePhotoViewerView: View {
                 detailedPhoto = loaded
             }
         }
-        if photo.mediaType == "video" {
+        if MobilePhotoBadge.isVideoMediaType(photo.mediaType) {
             isLoadingMedia = true
             Task {
                 defer { if currentID == targetID { isLoadingMedia = false } }
-                if let source = try? await store.videoSource(for: photo), currentID == targetID {
+                if let options = try? await store.videoQualities(for: photo),
+                   !options.isEmpty,
+                   currentID == targetID {
+                    videoQualities = options
+                    if let initial = options.first {
+                        selectedVideoQualityID = initial.id
+                        activeVideoSource = initial.source
+                    }
+                } else if let source = try? await store.videoSource(for: photo), currentID == targetID {
+                    let fallbackOption = SynologyPhotoVideoQualityOption(qualityKey: "original", source: source)
+                    videoQualities = [fallbackOption]
+                    selectedVideoQualityID = fallbackOption.id
                     activeVideoSource = source
                 }
             }
@@ -450,7 +488,7 @@ struct MobilePhotoViewerView: View {
     private func stopMotionPlayback() {
         isPlayingMotion = false
         isLoadingMotion = false
-        if currentPhoto?.mediaType != "video" {
+        if let mediaType = currentPhoto?.mediaType, !MobilePhotoBadge.isVideoMediaType(mediaType) {
             activeVideoSource = nil
         }
     }
@@ -458,24 +496,6 @@ struct MobilePhotoViewerView: View {
     private func scheduleAutoHideChromeIfNeeded() {
         autoHideChromeTask?.cancel()
         autoHideChromeTask = nil
-        guard currentPhoto?.mediaType == "video",
-              showsChrome,
-              !showDetailsEditor,
-              !showDeleteConfirm,
-              shareFileURL == nil else {
-            return
-        }
-        autoHideChromeTask = Task {
-            do {
-                try await Task.sleep(for: .milliseconds(3_500))
-            } catch {
-                return
-            }
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: 0.25)) {
-                showsChrome = false
-            }
-        }
     }
 
     private func startSlideshow() {
@@ -552,9 +572,14 @@ private struct MobilePhotoViewerPage: View {
     let isCurrent: Bool
     let reloadToken: Int
     let videoSource: MediaStreamSource?
+    let qualityOptions: [SynologyPhotoVideoQualityOption]
+    let selectedQualityID: String?
+    let bottomChromeInset: CGFloat
     let isPlayingMotion: Bool
     let isSlideshowActive: Bool
     let onToggleChrome: () -> Void
+    let onControlsVisibilityChanged: (Bool) -> Void
+    let onSelectQuality: (SynologyPhotoVideoQualityOption) -> Void
     let onVideoFinished: () -> Void
     let onVideoFailed: () -> Void
 
@@ -566,16 +591,22 @@ private struct MobilePhotoViewerPage: View {
     @State private var lastOffset: CGSize = .zero
 
     var body: some View {
+        let isVideo = MobilePhotoBadge.isVideoMediaType(photo.mediaType)
         ZStack {
-            if let videoSource, isCurrent, (photo.mediaType == "video" || isPlayingMotion) {
+            if isVideo, let videoSource, isCurrent {
                 MobileMediaPlayer(
                     source: videoSource,
                     title: photo.filename,
-                    isPlaying: isPlayingMotion || isSlideshowActive ? true : nil,
+                    isPlaying: isCurrent,
+                    showsControls: true,
+                    qualityOptions: qualityOptions,
+                    selectedQualityID: selectedQualityID,
+                    bottomChromeInset: bottomChromeInset,
+                    onSelectQuality: onSelectQuality,
+                    onControlsVisibilityChanged: onControlsVisibilityChanged,
                     onFinished: onVideoFinished,
                     onFailure: onVideoFailed
                 )
-                .simultaneousGesture(TapGesture().onEnded { onToggleChrome() })
             } else if let image {
                 Image(uiImage: image)
                     .resizable()
@@ -595,6 +626,18 @@ private struct MobilePhotoViewerPage: View {
                         }
                     }
                     .onTapGesture(count: 1, perform: onToggleChrome)
+                // 实况照片在静态图上方无缝叠加无控制条视频层，加载期间保持静态画面不黑屏。
+                if !isVideo, isPlayingMotion, let videoSource, isCurrent {
+                    MobileMediaPlayer(
+                        source: videoSource,
+                        title: photo.filename,
+                        isPlaying: true,
+                        showsControls: false,
+                        onFinished: onVideoFinished,
+                        onFailure: onVideoFailed
+                    )
+                    .allowsHitTesting(false)
+                }
             } else if isLoadingImage {
                 ProgressView()
                     .tint(.white)
@@ -749,6 +792,15 @@ private struct MobilePhotoDetailEditorView: View {
                     systemImage: "aspectratio",
                     label: L10n.string("ios.photos.detail.resolution"),
                     value: L10n.string("ios.photos.detail.dimensions", width, height),
+                    showsChevron: false
+                )
+            }
+            let durationText = MobilePhotoBadge.formatDuration(current.duration)
+            if !durationText.isEmpty {
+                LSValueRow(
+                    systemImage: "timer",
+                    label: L10n.string("photos.detail.duration"),
+                    value: durationText,
                     showsChevron: false
                 )
             }

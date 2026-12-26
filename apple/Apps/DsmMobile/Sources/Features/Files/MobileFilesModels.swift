@@ -270,14 +270,16 @@ struct MobileFilesDestinationRequest: Identifiable {
     let items: [FileItem]
 }
 
-/// 压缩包预览与解压、权限、分享、文本／PDF／媒体预览的导航目标。
+/// 压缩包预览与解压、权限、分享、文本／PDF／媒体预览、文件服务设置与 NAS 后台任务的导航目标。
 enum MobileFileSecondaryRoute: Hashable, Identifiable {
     case shareLinks(FileItem)
     case archiveBrowser(FileItem)
     case permissions(FileItem)
     case textEditor(FileItem)
     case pdfPreview(FileItem)
-    case officeCopy(FileItem)
+    case officePreview(FileItem)
+    case fileStationSettings
+    case backgroundTasks
 
     var id: String {
         switch self {
@@ -286,7 +288,9 @@ enum MobileFileSecondaryRoute: Hashable, Identifiable {
         case .permissions(let item): "perm:\(item.id)"
         case .textEditor(let item): "text:\(item.id)"
         case .pdfPreview(let item): "pdf:\(item.id)"
-        case .officeCopy(let item): "office:\(item.id)"
+        case .officePreview(let item): "office-preview:\(item.id)"
+        case .fileStationSettings: "file-station-settings"
+        case .backgroundTasks: "background-tasks"
         }
     }
 }

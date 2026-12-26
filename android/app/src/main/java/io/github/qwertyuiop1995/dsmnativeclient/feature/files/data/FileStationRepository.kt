@@ -553,11 +553,11 @@ class FileStationRepository(
             val data = workspace.api.call(
                 workspace.resolvedProfile, workspace.session, cap, "create", preferredVersion = 3, oneShot = true,
                 parameters = buildMap {
-                    put("path", cap.encodeParameter(path))
+                    put("path", json.encodeToString(listOf(path)))
                     password?.takeIf(String::isNotBlank)?.let { put("password", cap.encodeParameter(it)) }
                     dateExpired?.takeIf(String::isNotBlank)?.let { put("date_expired", cap.encodeParameter(it)) }
                     if (expireTimes > 0) put("expire_times", expireTimes.toString())
-                    if (enableUpload) put("enable_upload", "true")
+                    if (enableUpload) put("file_request", "true")
                 },
             )
             val created = data.arrayValue("links").firstOrNull()?.let { (it as? JsonObject)?.toShareLink() }
@@ -577,7 +577,7 @@ class FileStationRepository(
             submitted = true
             workspace.api.call(
                 workspace.resolvedProfile, workspace.session, cap, "delete", preferredVersion = 3, oneShot = true,
-                parameters = mapOf("id" to cap.encodeParameter(id)),
+                parameters = mapOf("id" to json.encodeToString(listOf(id))),
             )
             MutationResult.ConfirmedSuccess(Unit)
         } catch (error: DsmFailure) {
@@ -599,7 +599,7 @@ class FileStationRepository(
             val entryPath = obj.string("path") ?: obj.string("name") ?: return@mapNotNull null
             if (!isSafeArchiveEntryPath(entryPath)) return@mapNotNull null
             ArchiveEntry(
-                itemId = obj.int("item_id") ?: return@mapNotNull null,
+                itemId = obj.int("itemid") ?: obj.int("item_id") ?: return@mapNotNull null,
                 name = obj.string("name") ?: entryPath.substringAfterLast('/'),
                 path = entryPath,
                 isDir = obj["is_dir"]?.jsonPrimitive?.booleanOrNull == true,
@@ -657,7 +657,7 @@ class FileStationRepository(
                     put("overwrite", overwrite.toString())
                     put("keep_dir", "true")
                     put("create_subfolder", "false")
-                    itemIds?.let { put("item_id", json.encodeToString(it)) }
+                    itemIds?.let { put("item_id", cap.encodeParameter(it.distinct().sorted().joinToString(","))) }
                     password?.takeIf(String::isNotBlank)?.let { put("password", cap.encodeParameter(it)) }
                 },
             ).string("taskid") ?: return MutationResult.SubmittedButUnverified(
@@ -717,18 +717,18 @@ class FileStationRepository(
         val remotes = data.arrayValue("remoteList").mapNotNull { entry ->
             val obj = entry as? JsonObject ?: return@mapNotNull null
             FileMountEntry(
-                mountPoint = obj.string("mountPoint") ?: obj.string("mount_point") ?: return@mapNotNull null,
-                remotePath = obj.string("remotePath") ?: obj.string("remote_path").orEmpty(),
-                protocol = obj.string("protocol") ?: "cifs",
+                mountPoint = obj.string("mount_point") ?: obj.string("mountPoint") ?: return@mapNotNull null,
+                remotePath = obj.string("source") ?: obj.string("remotePath") ?: obj.string("remote_path").orEmpty(),
+                protocol = obj.string("type") ?: obj.string("protocol") ?: "cifs",
                 isIso = false,
             )
         }
         val isos = data.arrayValue("isoList").mapNotNull { entry ->
             val obj = entry as? JsonObject ?: return@mapNotNull null
             FileMountEntry(
-                mountPoint = obj.string("mountPoint") ?: obj.string("mount_point") ?: return@mapNotNull null,
-                remotePath = obj.string("isoPath") ?: obj.string("iso_path").orEmpty(),
-                protocol = "iso",
+                mountPoint = obj.string("mount_point") ?: obj.string("mountPoint") ?: return@mapNotNull null,
+                remotePath = obj.string("source") ?: obj.string("isoPath") ?: obj.string("iso_path").orEmpty(),
+                protocol = obj.string("type") ?: "iso",
                 isIso = true,
             )
         }
@@ -738,11 +738,11 @@ class FileStationRepository(
     suspend fun unmount(mountPoint: String): MutationResult<Unit> {
         var submitted = false
         return try {
-            val cap = requireCap("SYNO.FileStation.Mount", requiredVersion = 1)
+            val cap = requireCap("SYNO.FileStation.Mount.List", requiredVersion = 1)
             submitted = true
             workspace.api.call(
                 workspace.resolvedProfile, workspace.session, cap, "unmount", preferredVersion = 1, oneShot = true,
-                parameters = mapOf("mount_point" to cap.encodeParameter(mountPoint)),
+                parameters = mapOf("mount_point" to json.encodeToString(listOf(mountPoint))),
             )
             MutationResult.ConfirmedSuccess(Unit)
         } catch (error: DsmFailure) {
@@ -752,7 +752,15 @@ class FileStationRepository(
 
     suspend fun listVfsProfiles(): List<FileVfsProfile> {
         val cap = requireCap("SYNO.FileStation.VFS.Profile", requiredVersion = 1)
-        val data = workspace.api.call(workspace.resolvedProfile, workspace.session, cap, "list", preferredVersion = 1)
+        // DSM 7.2.1 未传 protocol 时会挂起超时，显式传 protocol="all" 获取全部连接配置。
+        val data = workspace.api.call(
+            workspace.resolvedProfile,
+            workspace.session,
+            cap,
+            "list",
+            preferredVersion = 1,
+            parameters = mapOf("protocol" to cap.encodeParameter("all")),
+        )
         return data.arrayValue("profiles").mapNotNull { entry ->
             val obj = entry as? JsonObject ?: return@mapNotNull null
             FileVfsProfile(
@@ -822,18 +830,48 @@ class FileStationRepository(
         }
     }
 
-    suspend fun stopOrCleanBackgroundTask(taskId: String, clean: Boolean): MutationResult<Unit> {
+    /**
+     * 后台任务控制严格对齐 docs/api/reference/files.md：
+     * - 清理已完成任务调用 SYNO.FileStation.BackgroundTask v3 clear_finished（taskid 为字符串数组）；
+     * - 停止运行中任务必须调用该任务所属原始 API（CopyMove/Delete/Compress/Extract）的 stop 方法。
+     */
+    suspend fun stopOrCleanBackgroundTask(
+        taskId: String,
+        clean: Boolean,
+        taskApi: String? = null,
+    ): MutationResult<Unit> {
         var submitted = false
         return try {
-            val cap = requireCap("SYNO.FileStation.BackgroundTask", requiredVersion = 3)
-            submitted = true
-            workspace.api.call(
-                workspace.resolvedProfile, workspace.session, cap,
-                method = if (clean) "clean" else "stop",
-                preferredVersion = 3,
-                oneShot = true,
-                parameters = mapOf("taskid" to cap.encodeParameter(taskId)),
-            )
+            if (clean) {
+                val cap = requireCap("SYNO.FileStation.BackgroundTask", requiredVersion = 3)
+                submitted = true
+                workspace.api.call(
+                    workspace.resolvedProfile, workspace.session, cap,
+                    method = "clear_finished",
+                    preferredVersion = 3,
+                    oneShot = true,
+                    parameters = mapOf("taskid" to json.encodeToString(listOf(taskId))),
+                )
+            } else {
+                val (targetApi, targetVersion) = when (taskApi) {
+                    "SYNO.FileStation.CopyMove" -> "SYNO.FileStation.CopyMove" to 3
+                    "SYNO.FileStation.Delete" -> "SYNO.FileStation.Delete" to 2
+                    "SYNO.FileStation.Compress" -> "SYNO.FileStation.Compress" to 3
+                    "SYNO.FileStation.Extract" -> "SYNO.FileStation.Extract" to 2
+                    else -> return MutationResult.Unsupported(
+                        DsmFailure(103, "Background task cannot be stopped", "Refresh tasks and try again.", kind = DsmErrorKind.FEATURE_UNSUPPORTED),
+                    )
+                }
+                val cap = requireCap(targetApi, requiredVersion = targetVersion)
+                submitted = true
+                workspace.api.call(
+                    workspace.resolvedProfile, workspace.session, cap,
+                    method = "stop",
+                    preferredVersion = targetVersion,
+                    oneShot = true,
+                    parameters = mapOf("taskid" to cap.encodeParameter(taskId)),
+                )
+            }
             MutationResult.ConfirmedSuccess(Unit)
         } catch (error: DsmFailure) {
             error.toMutationResult(submitted)
@@ -843,41 +881,84 @@ class FileStationRepository(
     suspend fun getSettings(): FileStationSettings {
         val cap = requireCap("SYNO.FileStation.Settings", requiredVersion = 1)
         val data = workspace.api.call(workspace.resolvedProfile, workspace.session, cap, "get", preferredVersion = 1)
-        val bandwidthRaw = data.string("bandwidth_enable")
-        val sharingRaw = data.string("sharing_allow")
-        val requestRaw = data.string("file_request_allow")
+        val bandwidthRaw = data.string("bandwidth_enable")?.trim().orEmpty()
+        val bandwidthMode = when {
+            bandwidthRaw in setOf("bandwidth_disable", "bandwidth_enable", "bandwidth_schedule") -> bandwidthRaw
+            bandwidthRaw.equals("true", ignoreCase = true) || data["bandwidth_enable"]?.jsonPrimitive?.booleanOrNull == true -> "bandwidth_enable"
+            else -> "bandwidth_disable"
+        }
+        val sharingMode = normalizeSettingsAccessScope(
+            data.string("sharing_allow"),
+            data["sharing_allow"]?.jsonPrimitive?.booleanOrNull,
+        )
+        val requestMode = normalizeSettingsAccessScope(
+            data.string("file_request_allow"),
+            data["file_request_allow"]?.jsonPrimitive?.booleanOrNull,
+        )
         return FileStationSettings(
-            bandwidthEnable = when {
-                bandwidthRaw != null -> bandwidthRaw != "bandwidth_disable" && bandwidthRaw != "false"
-                else -> data["bandwidth_enable"]?.jsonPrimitive?.booleanOrNull == true
-            },
-            sharingAllow = when {
-                sharingRaw != null -> sharingRaw.isNotBlank() && !sharingRaw.equals("none", ignoreCase = true) && !sharingRaw.equals("false", ignoreCase = true)
-                else -> data["sharing_allow"]?.jsonPrimitive?.booleanOrNull == true
-            },
-            fileRequestAllow = when {
-                requestRaw != null -> requestRaw.isNotBlank() && !requestRaw.equals("none", ignoreCase = true) && !requestRaw.equals("false", ignoreCase = true)
-                else -> data["file_request_allow"]?.jsonPrimitive?.booleanOrNull == true
-            },
+            bandwidthEnable = bandwidthMode != "bandwidth_disable",
+            sharingAllow = sharingMode != "admin",
+            fileRequestAllow = requestMode != "admin",
             transferLogEnable = data["transfer_log_enable"]?.jsonPrimitive?.booleanOrNull == true,
             useUnixDefaultPerm = data["use_unix_default_perm"]?.jsonPrimitive?.booleanOrNull == true,
+            bandwidthMode = bandwidthMode,
+            sharingAllowMode = sharingMode,
+            fileRequestAllowMode = requestMode,
         )
     }
 
-    suspend fun updateSettings(settings: FileStationSettings): MutationResult<Unit> {
+    /**
+     * 按 SYNO.FileStation.Settings v1 契约差量提交合法枚举值：
+     * - sharing_allow / file_request_allow 仅允许 "admin" | "everyone" | "per_user"；
+     * - bandwidth_enable 仅允许 "bandwidth_disable" | "bandwidth_enable" | "bandwidth_schedule"。
+     */
+    suspend fun updateSettings(
+        settings: FileStationSettings,
+        baseline: FileStationSettings? = null,
+    ): MutationResult<Unit> {
         var submitted = false
         return try {
             val cap = requireCap("SYNO.FileStation.Settings", requiredVersion = 1)
+            val resolvedBandwidth = when {
+                settings.bandwidthMode in VALID_BANDWIDTH_MODES &&
+                    (settings.bandwidthMode != "bandwidth_disable") == settings.bandwidthEnable -> settings.bandwidthMode
+                settings.bandwidthEnable -> "bandwidth_enable"
+                else -> "bandwidth_disable"
+            }
+            val resolvedSharing = when {
+                settings.sharingAllowMode in VALID_ACCESS_SCOPES &&
+                    (settings.sharingAllowMode != "admin") == settings.sharingAllow -> settings.sharingAllowMode
+                settings.sharingAllow -> "everyone"
+                else -> "admin"
+            }
+            val resolvedRequest = when {
+                settings.fileRequestAllowMode in VALID_ACCESS_SCOPES &&
+                    (settings.fileRequestAllowMode != "admin") == settings.fileRequestAllow -> settings.fileRequestAllowMode
+                settings.fileRequestAllow -> "everyone"
+                else -> "admin"
+            }
+            val parameters = buildMap {
+                if (baseline == null || baseline.bandwidthEnable != settings.bandwidthEnable || baseline.bandwidthMode != resolvedBandwidth) {
+                    put("bandwidth_enable", cap.encodeParameter(resolvedBandwidth))
+                }
+                if (baseline == null || baseline.sharingAllow != settings.sharingAllow || baseline.sharingAllowMode != resolvedSharing) {
+                    put("sharing_allow", cap.encodeParameter(resolvedSharing))
+                }
+                if (baseline == null || baseline.fileRequestAllow != settings.fileRequestAllow || baseline.fileRequestAllowMode != resolvedRequest) {
+                    put("file_request_allow", cap.encodeParameter(resolvedRequest))
+                }
+                if (baseline == null || baseline.transferLogEnable != settings.transferLogEnable) {
+                    put("transfer_log_enable", settings.transferLogEnable.toString())
+                }
+                if (baseline == null || baseline.useUnixDefaultPerm != settings.useUnixDefaultPerm) {
+                    put("use_unix_default_perm", settings.useUnixDefaultPerm.toString())
+                }
+            }
+            if (parameters.isEmpty()) return MutationResult.ConfirmedSuccess(Unit)
             submitted = true
             workspace.api.call(
                 workspace.resolvedProfile, workspace.session, cap, "set", preferredVersion = 1, oneShot = true,
-                parameters = mapOf(
-                    "bandwidth_enable" to cap.encodeParameter(if (settings.bandwidthEnable) "bandwidth_enable" else "bandwidth_disable"),
-                    "sharing_allow" to cap.encodeParameter(if (settings.sharingAllow) "all" else "none"),
-                    "file_request_allow" to cap.encodeParameter(if (settings.fileRequestAllow) "all" else "none"),
-                    "transfer_log_enable" to settings.transferLogEnable.toString(),
-                    "use_unix_default_perm" to settings.useUnixDefaultPerm.toString(),
-                ),
+                parameters = parameters,
             )
             MutationResult.ConfirmedSuccess(Unit)
         } catch (error: DsmFailure) {
@@ -981,6 +1062,18 @@ class FileStationRepository(
     }
 
     internal companion object {
+        private val VALID_ACCESS_SCOPES = setOf("admin", "everyone", "per_user")
+        private val VALID_BANDWIDTH_MODES = setOf("bandwidth_disable", "bandwidth_enable", "bandwidth_schedule")
+
+        private fun normalizeSettingsAccessScope(raw: String?, boolFallback: Boolean?): String =
+            when (raw?.trim()?.lowercase()) {
+                "admin", "none", "false" -> "admin"
+                "per_user" -> "per_user"
+                "everyone", "all", "true" -> "everyone"
+                null, "" -> if (boolFallback == true) "everyone" else "admin"
+                else -> "admin"
+            }
+
         fun JsonObject.toFileItem(defaultDir: Boolean = false): FileItem? {
             val name = string("name") ?: return null
             val path = string("path") ?: return null

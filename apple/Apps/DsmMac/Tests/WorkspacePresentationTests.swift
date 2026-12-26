@@ -372,7 +372,7 @@ final class WorkspacePresentationTests: XCTestCase {
                 window.makeKeyAndOrderFront(nil)
                 NSApp.activate(ignoringOtherApps: true)
                 try await settle(host)
-                for key in ["files.pending.title", "files.office.sessions"] {
+                for key in ["files.pending.title", "files.settings.title"] {
                     let button = try XCTUnwrap(uiElements(host).first { $0.accessibilityRole() == .button && ($0.accessibilityLabel() ?? $0.accessibilityTitle()) == L10n.string(key) })
                     let rect = button.accessibilityFrame()
                     XCTAssertGreaterThanOrEqual(rect.height, 36)
@@ -385,64 +385,7 @@ final class WorkspacePresentationTests: XCTestCase {
         }
     }
 
-    func testOffice自动保存准备正常暂停冲突与未知结果双语主题() async throws {
-        let previous = AppLanguageStore.shared.selection
-        defer { AppLanguageStore.shared.selection = previous }
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("office-ui-" + UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        for language in [AppLanguageSelection.simplifiedChinese, .english] {
-            AppLanguageStore.shared.selection = language
-            for scheme in [ColorScheme.light, .dark] {
-                let repository = OfficeEditingTestRepository()
-                let item = await repository.currentItem()
-                let coordinator = OfficeEditingCoordinator()
-                let url = root.appendingPathComponent(UUID().uuidString + ".docx")
-                await repository.holdDownload()
-                let preparing = Task { try await coordinator.begin(item: item, localURL: url, repository: repository, monitor: false) }
-                for _ in 0..<100 {
-                    if await repository.isDownloadHeld { break }
-                    try await Task.sleep(for: .milliseconds(5))
-                }
-                let host = NSHostingView(rootView: OfficeEditingSessionsView(profileID: item.profileID, coordinator: coordinator)
-                    .environment(MacAppearanceStore()).environment(\.locale, L10n.locale)
-                    .dynamicTypeSize(.accessibility3).preferredColorScheme(scheme))
-                let window = attach(host, size: NSSize(width: 780, height: 490))
-                window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-                func capture(_ state: String) async throws {
-                    try await settle(host)
-                    try snapshot(host, name: "file-office-sessions-\(state)-\(language.rawValue)-\(scheme)")
-                }
-                try await capture("preparing")
-                await repository.releaseDownload()
-                let session = try await preparing.value
-                defer { session.stop() }
-                try await capture("watching")
-                try Data("edited".utf8).write(to: url)
-                await repository.setWritable(false)
-                await session.poll(); await session.poll(now: Date().addingTimeInterval(3))
-                XCTAssertEqual(session.phase, .paused)
-                try await capture("paused")
-                await repository.setWritable(true)
-                await repository.setBehavior(.timeoutBeforeWrite)
-                await session.retry(); await session.poll(now: Date().addingTimeInterval(3))
-                XCTAssertEqual(session.phase, .needsReview)
-                try await capture("review")
-                await repository.replaceRemote(Data("edited".utf8))
-                await session.review()
-                XCTAssertEqual(session.phase, .saved)
-                try await capture("saved")
-                await repository.replaceRemote(Data("remote-changed".utf8))
-                try Data("local-changed".utf8).write(to: url)
-                await session.poll(); await session.poll(now: Date().addingTimeInterval(3))
-                XCTAssertEqual(session.phase, .conflict)
-                try await capture("conflict")
-                window.contentView = nil; window.close()
-            }
-        }
-    }
-
-    func testOffice文档原生预览三格式双语主题与自动保存空状态() async throws {
+    func testOffice文档原生预览三格式双语主题() async throws {
         let previous = AppLanguageStore.shared.selection
         defer { AppLanguageStore.shared.selection = previous }
         for language in [AppLanguageSelection.simplifiedChinese, .english] {
@@ -460,14 +403,6 @@ final class WorkspacePresentationTests: XCTestCase {
                     try snapshot(host, name: "file-office-\(ext)-\(language.rawValue)-\(scheme)")
                     window.contentView = nil; window.close()
                 }
-                let host = NSHostingView(rootView: OfficeEditingSessionsView(profileID: UUID())
-                    .environment(MacAppearanceStore()).environment(\.locale, L10n.locale)
-                    .dynamicTypeSize(.accessibility3).preferredColorScheme(scheme))
-                let window = attach(host, size: NSSize(width: 780, height: 490))
-                window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-                try await settle(host)
-                try snapshot(host, name: "file-office-sessions-empty-\(language.rawValue)-\(scheme)")
-                window.contentView = nil; window.close()
             }
         }
     }
@@ -795,6 +730,47 @@ final class WorkspacePresentationTests: XCTestCase {
         }
     }
 
+    func test文件设置弹窗在全局外观根修饰下深浅色可读() async throws {
+        NSApp.setActivationPolicy(.regular)
+        defer { NSApp.setActivationPolicy(.accessory) }
+        let previousLanguage = AppLanguageStore.shared.selection
+        let previousMode = MacAppearanceStore.shared.mode
+        defer {
+            AppLanguageStore.shared.selection = previousLanguage
+            MacAppearanceStore.shared.mode = previousMode
+        }
+        AppLanguageStore.shared.selection = .simplifiedChinese
+        for (scheme, mode) in [(ColorScheme.dark, MacAppearanceMode.ink), (.light, .fog)] {
+            MacAppearanceStore.shared.mode = mode
+            let fixture = try WorkspaceViewFixture(count: 1)
+            await fixture.repository.configureAdvanced(state: "ready")
+            let host = NSHostingView(rootView: FileStationSettingsView(model: fixture.model)
+                .macSheetSurface()
+                .macAppearanceRoot()
+                .environment(\.locale, L10n.locale)
+                .preferredColorScheme(scheme))
+            let window = attach(host, size: .init(width: 800, height: 700))
+            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            window.backgroundColor = NSColor(MacAppearancePalette(scheme: scheme, increasedContrast: false).content)
+            try await settle(host); window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            let frame = try XCTUnwrap(window.contentView?.superview)
+            let tabs = try XCTUnwrap(nativeViews(frame, of: NSSegmentedControl.self).first { $0.segmentCount == 4 })
+            func descendants(_ item: NSAccessibilityProtocol, depth: Int = 0) -> [NSAccessibilityProtocol] {
+                guard depth < 8 else { return [] }
+                let children = (item.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }
+                return children + children.flatMap { descendants($0, depth: depth + 1) }
+            }
+            let segments = descendants(tabs).filter { $0.accessibilityRole() == .radioButton }
+            let rect = try XCTUnwrap(segments.last).accessibilityFrame()
+            try click(window, at: window.convertPoint(fromScreen: NSPoint(x: rect.midX, y: rect.midY)))
+            try await settle(host)
+            try snapshot(host, name: "file-settings-root-tab3-\(scheme)")
+            window.contentView = nil; window.close()
+            fixture.model.cancelAllWork(); fixture.cleanPreferences()
+        }
+    }
+
     func test文件归档浏览四态双语浅深色不提交() async throws {
         let previous = AppLanguageStore.shared.selection
         defer { AppLanguageStore.shared.selection = previous }
@@ -1003,8 +979,8 @@ final class WorkspacePresentationTests: XCTestCase {
         for language in [AppLanguageSelection.simplifiedChinese, .english] {
             AppLanguageStore.shared.selection = language
             for scheme in [ColorScheme.light, .dark] {
-                let office = OfficeEditingTestRepository()
-                let fixture = try WorkspaceViewFixture(count: 0, profileID: office.profileID)
+                let previewRepository = PreviewTestFileRepository()
+                let fixture = try WorkspaceViewFixture(count: 0, profileID: previewRepository.profileID)
                 await fixture.repository.configureAdvanced(state: "ready")
                 await fixture.repository.setPendingChanges([])
                 let sources = try FileUploadPlan.collect([completedURL])
@@ -1022,7 +998,7 @@ final class WorkspacePresentationTests: XCTestCase {
                 defer { window.contentView = nil; window.close(); fixture.model.cancelAllWork(); fixture.cleanPreferences() }
                 window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
                 try await settle(host)
-                for key in ["files.pending.title", "files.office.sessions"] { XCTAssertNil(toolbarButton(key)) }
+                XCTAssertNil(toolbarButton("files.pending.title"))
                 XCTAssertFalse(uiElements(host).contains {
                     $0.accessibilityRole() == .button && ["查看传输", "View Transfers"].contains($0.accessibilityLabel() ?? $0.accessibilityTitle() ?? "")
                 }, "已有上传记录时也不再显示工具栏的查看传输入口")
@@ -1041,16 +1017,8 @@ final class WorkspacePresentationTests: XCTestCase {
                 _ = try await fixture.model.reviewPendingFileStationChange(id: "synthetic-vfs")
                 try await settle(host)
                 XCTAssertNil(toolbarButton("files.pending.title"))
-                let item = await office.currentItem()
-                let session = try await OfficeEditingCoordinator.shared.begin(item: item,
-                    localURL: root.appendingPathComponent(UUID().uuidString + ".docx"), repository: office, monitor: false)
-                defer { session.stop() }
-                try await settle(host)
-                XCTAssertGreaterThan(try XCTUnwrap(toolbarButton("files.office.sessions")).accessibilityFrame().width, 0)
-                try snapshot(host, name: "file-toolbar-document-record-\(language.rawValue)-\(scheme)")
-                // 前一轮的其他 NAS 会话仍保留在协调器中；当前 NAS 为空时不能借用它显示入口。
                 let writes = await fixture.repository.writeCalls; XCTAssertEqual(writes, 1)
-                let uploads = await office.uploads; XCTAssertTrue(uploads.isEmpty)
+                let uploads = await previewRepository.uploads; XCTAssertTrue(uploads.isEmpty)
             }
         }
     }
@@ -4752,6 +4720,276 @@ final class WorkspacePresentationTests: XCTestCase {
                     XCTAssertEqual(afterIncoming.count, markers.count)
 
                 }
+            }
+        }
+    }
+
+    func test容器与虚拟机活动记录筛选栏及列对齐在深浅色可读() async throws {
+        NSApp.setActivationPolicy(.regular)
+        defer { NSApp.setActivationPolicy(.accessory) }
+        let previousLanguage = AppLanguageStore.shared.selection
+        let previousMode = MacAppearanceStore.shared.mode
+        let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        let previousAX = NSApp.accessibilityAttributeValue(attribute)
+        NSApp.accessibilitySetValue(true, forAttribute: attribute)
+        defer {
+            AppLanguageStore.shared.selection = previousLanguage
+            MacAppearanceStore.shared.mode = previousMode
+            NSApp.accessibilitySetValue(previousAX, forAttribute: attribute)
+        }
+        AppLanguageStore.shared.selection = .simplifiedChinese
+        let baseDate = Date(timeIntervalSince1970: 1_792_683_225)
+        let events = [
+            ServiceEvent(id: "e1", timestamp: baseDate, level: "info", user: "SYSTEM_ADMIN", message: "Start container web-proxy."),
+            ServiceEvent(id: "e2", timestamp: baseDate.addingTimeInterval(-360), level: "warn", user: "operator", message: "High memory pressure detected on container worker-1."),
+            ServiceEvent(id: "e3", timestamp: baseDate.addingTimeInterval(-7_200), level: "err", user: "operator", message: "Failed to pull image [registry.example.invalid/demo/app:latest]: TLS handshake timeout while fetching manifest.")
+        ]
+        let containerSnapshot = ContainerManagerSnapshot(
+            containers: [
+                ContainerInstance(id: "c1", name: "web-proxy", image: "nginx:latest", status: "running"),
+                ContainerInstance(id: "c2", name: "worker-1", image: "alpine:latest", status: "running")
+            ],
+            images: [],
+            networks: [ContainerNetwork(id: "n1", name: "bridge", driver: "bridge")],
+            projects: [],
+            events: events
+        )
+        let vmSnapshot = VirtualMachineManagerSnapshot(
+            source: .official,
+            machines: [VirtualMachine(id: "vm-1", name: "ubuntu-lab", status: "running")],
+            hosts: [],
+            storages: [],
+            networks: [],
+            images: [],
+            protectionPlans: [],
+            events: events
+        )
+        let repository = ServiceManagementRepositoryStub(
+            containerSnapshot: containerSnapshot,
+            virtualMachineSnapshot: vmSnapshot
+        )
+        let model = ServiceManagementModel(repository: repository)
+        await model.activate(.containers)
+        await model.activate(.virtualMachines)
+
+        for (mode, scheme, label) in [(MacAppearanceMode.ink, ColorScheme.dark, "dark"), (.fog, .light, "light")] {
+            MacAppearanceStore.shared.mode = mode
+            let containerHost = NSHostingView(
+                rootView: ServiceManagementView(module: .containers, model: model, containerPane: .events)
+                    .environment(AppLanguageStore.shared)
+                    .environment(\.locale, AppLanguageStore.shared.locale)
+                    .background(MacAppearancePalette(scheme: scheme, increasedContrast: false).content)
+                    .macAppearanceRoot()
+            )
+            let containerWindow = attach(containerHost, size: .init(width: 1020, height: 680))
+            containerWindow.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+            for _ in 0..<4 { try await settle(containerHost) }
+            let texts = remoteFlowElements(containerHost).compactMap {
+                ($0.value("accessibilityValue") as? String) ?? $0.accessibilityTitle() ?? $0.accessibilityLabel()
+            }
+            XCTAssertTrue(texts.contains(L10n.string("container.logs.error")), "err 级别应本地化显示为错误")
+            XCTAssertFalse(texts.contains("err"), "不应直接展示未本地化的 err 令牌")
+            try snapshot(containerHost, name: "container-events-\(label)")
+            containerWindow.contentView = nil; containerWindow.close()
+
+            let vmHost = NSHostingView(
+                rootView: ServiceManagementView(module: .virtualMachines, model: model, virtualMachinePane: .events)
+                    .environment(AppLanguageStore.shared)
+                    .environment(\.locale, AppLanguageStore.shared.locale)
+                    .background(MacAppearancePalette(scheme: scheme, increasedContrast: false).content)
+                    .macAppearanceRoot()
+            )
+            let vmWindow = attach(vmHost, size: .init(width: 1020, height: 680))
+            vmWindow.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+            for _ in 0..<4 { try await settle(vmHost) }
+            try snapshot(vmHost, name: "vm-events-\(label)")
+            vmWindow.contentView = nil; vmWindow.close()
+        }
+    }
+
+    func test聊天媒体气泡样式在深浅色模式清晰呈现且隐藏原始语音文件名() async throws {
+        NSApp.setActivationPolicy(.regular)
+        defer { NSApp.setActivationPolicy(.accessory) }
+        let previousLanguage = AppLanguageStore.shared.selection
+        let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        let previousAX = NSApp.accessibilityAttributeValue(attribute)
+        NSApp.accessibilitySetValue(true, forAttribute: attribute)
+        defer {
+            AppLanguageStore.shared.selection = previousLanguage
+            NSApp.accessibilitySetValue(previousAX, forAttribute: attribute)
+        }
+        AppLanguageStore.shared.selection = .simplifiedChinese
+
+        func syntheticPNG(width: Int, height: Int, top: NSColor, bottom: NSColor) -> Data {
+            let image = NSImage(size: NSSize(width: width, height: height))
+            image.lockFocus()
+            NSGradient(starting: top, ending: bottom)?
+                .draw(in: NSRect(x: 0, y: 0, width: width, height: height), angle: -65)
+            NSColor.white.withAlphaComponent(0.28).setFill()
+            NSBezierPath(ovalIn: NSRect(x: width / 5, y: height / 4, width: width / 2, height: height / 2)).fill()
+            image.unlockFocus()
+            guard let tiff = image.tiffRepresentation,
+                  let rep = NSBitmapImageRep(data: tiff),
+                  let data = rep.representation(using: .png, properties: [:]) else {
+                return Data()
+            }
+            return data
+        }
+
+        let landscapePNG = syntheticPNG(
+            width: 640,
+            height: 400,
+            top: NSColor(srgbRed: 0.16, green: 0.48, blue: 0.78, alpha: 1),
+            bottom: NSColor(srgbRed: 0.08, green: 0.22, blue: 0.36, alpha: 1)
+        )
+        let portraitPNG = syntheticPNG(
+            width: 360,
+            height: 540,
+            top: NSColor(srgbRed: 0.85, green: 0.45, blue: 0.24, alpha: 1),
+            bottom: NSColor(srgbRed: 0.22, green: 0.16, blue: 0.34, alpha: 1)
+        )
+        let baseDate = Date(timeIntervalSince1970: 1_800_050_000)
+        let conversation = ChatConversation(
+            id: "media-demo",
+            kind: .direct,
+            title: "Alex",
+            memberIDs: ["user-1", "user-2"],
+            unreadCount: 0
+        )
+        let messages: [ChatMessage] = [
+            ChatMessage(
+                id: "m-photo-peer",
+                conversationID: "media-demo",
+                senderID: "user-2",
+                senderDisplayName: "Alex",
+                isFromCurrentUser: false,
+                sentAt: baseDate,
+                text: "这是今天拍的样张",
+                attachments: [ChatAttachment(id: "att-portrait", kind: .image, fileName: "IMG_9001.JPG", sizeBytes: 420_000, thumbnailAvailable: true)]
+            ),
+            ChatMessage(
+                id: "m-photo-self",
+                conversationID: "media-demo",
+                senderID: "user-1",
+                isFromCurrentUser: true,
+                sentAt: baseDate.addingTimeInterval(60),
+                attachments: [ChatAttachment(id: "att-landscape", kind: .image, fileName: "IMG_3765.jpeg", sizeBytes: 512_000, thumbnailAvailable: true)],
+                pinnedAt: baseDate.addingTimeInterval(90)
+            ),
+            ChatMessage(
+                id: "m-text-edited",
+                conversationID: "media-demo",
+                senderID: "user-1",
+                isFromCurrentUser: true,
+                sentAt: baseDate.addingTimeInterval(420),
+                text: "已修改后的短消息",
+                replyCount: 2,
+                editedAt: baseDate.addingTimeInterval(450)
+            ),
+            ChatMessage(
+                id: "m-poll",
+                conversationID: "media-demo",
+                senderID: "user-1",
+                isFromCurrentUser: true,
+                sentAt: baseDate.addingTimeInterval(800),
+                poll: ChatPoll(
+                    id: "poll-1",
+                    question: "周末活动投票",
+                    allowsMultipleSelection: false,
+                    isAnonymous: false,
+                    closesAt: nil,
+                    isClosed: false,
+                    options: [
+                        ChatPollOption(id: "opt-1", text: "方案 A", voteCount: 3, isSelectedByCurrentUser: true),
+                        ChatPollOption(id: "opt-2", text: "方案 B", voteCount: 1, isSelectedByCurrentUser: false)
+                    ]
+                )
+            ),
+            ChatMessage(
+                id: "m-voice-peer",
+                conversationID: "media-demo",
+                senderID: "user-2",
+                senderDisplayName: "Alex",
+                isFromCurrentUser: false,
+                sentAt: baseDate.addingTimeInterval(1_200),
+                attachments: [ChatAttachment(id: "voice-peer-1", kind: .voice, fileName: "voice-AABBCCDD.aac", sizeBytes: 18_400, durationMilliseconds: 18_000)]
+            ),
+            ChatMessage(
+                id: "m-voice-self",
+                conversationID: "media-demo",
+                senderID: "user-1",
+                isFromCurrentUser: true,
+                sentAt: baseDate.addingTimeInterval(1_260),
+                attachments: [ChatAttachment(id: "voice-self-1", kind: .voice, fileName: "voice-1F0327BD-F799-4D56-88BD-67B59B02422C.aac", sizeBytes: 12_800)],
+                pinnedAt: baseDate.addingTimeInterval(1_280)
+            ),
+            ChatMessage(
+                id: "m-video-self",
+                conversationID: "media-demo",
+                senderID: "user-1",
+                isFromCurrentUser: true,
+                sentAt: baseDate.addingTimeInterval(1_600),
+                attachments: [ChatAttachment(id: "video-1", kind: .video, fileName: "clip-demo.mp4", sizeBytes: 4_800_000)]
+            )
+        ]
+
+        for scheme in [ColorScheme.dark, .light] {
+            let repository = ChatRepositoryStub(
+                conversations: [conversation],
+                users: [
+                    ChatUser(id: "user-1", displayName: "我", isCurrentUser: true),
+                    ChatUser(id: "user-2", displayName: "Alex")
+                ],
+                messagesByConversation: ["media-demo": messages],
+                thumbnailsByMessageID: [
+                    "m-photo-peer": portraitPNG,
+                    "m-photo-self": landscapePNG
+                ],
+                availableFeatures: [
+                    .directConversation, .textMessage, .imageAttachment, .videoAttachment,
+                    .fileAttachment, .attachmentDownload, .voiceMessage, .poll, .pollVoting,
+                    .threadedReplies, .pinnedMessages, .messageForward, .deleteOwnMessage
+                ]
+            )
+            let model = ChatWorkspaceModel(repository: repository)
+            await model.loadIfNeeded()
+            await model.loadAttachmentThumbnail(messageID: "m-photo-peer", attachment: messages[0].attachments[0])
+            await model.loadAttachmentThumbnail(messageID: "m-photo-self", attachment: messages[1].attachments[0])
+            let host = NSHostingView(rootView: ChatWorkspaceView(model: model, readNotificationPermission: { true })
+                .environment(MacAppearanceStore()).environment(AppLanguageStore.shared)
+                .environment(\.locale, AppLanguageStore.shared.locale)
+                .background(MacAppearancePalette(scheme: scheme, increasedContrast: false).content)
+                .preferredColorScheme(scheme))
+            let window = attach(host, size: .init(width: 980, height: 820))
+            defer { model.cancelAllWork(); window.contentView = nil; window.close() }
+            window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+            for _ in 0..<5 { try await settle(host) }
+
+            let elements = remoteFlowElements(host)
+            XCTAssertTrue(elements.contains { $0.value("accessibilityIdentifier") as? String == "chat.media.playback" })
+            // 原始 UUID 语音文件名不再暴露到界面正文
+            let visibleTexts = elements.compactMap { $0.value("accessibilityValue") as? String }
+                + elements.compactMap { $0.accessibilityTitle() }
+            XCTAssertFalse(visibleTexts.contains { $0.contains("voice-1F0327BD") }, "语音条不应向用户展示原始 UUID 文件名")
+
+            if let scroll = nativeViews(host, of: NSScrollView.self).first(where: {
+                ($0.documentView?.bounds.height ?? 0) > $0.contentView.bounds.height + 40
+            }) {
+                let docHeight = scroll.documentView?.bounds.height ?? 0
+                let visHeight = scroll.contentView.bounds.height
+                let bottomY = scroll.documentView?.isFlipped == true ? max(0, docHeight - visHeight) : 0
+                let topY = scroll.documentView?.isFlipped == true ? 0 : max(0, docHeight - visHeight)
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: bottomY))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                for _ in 0..<4 { try await settle(host) }
+                try snapshot(host, name: "chat-media-bottom-\(scheme)")
+
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: topY))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                for _ in 0..<3 { try await settle(host) }
+                try snapshot(host, name: "chat-media-top-\(scheme)")
+            } else {
+                try snapshot(host, name: "chat-media-bottom-\(scheme)")
             }
         }
     }

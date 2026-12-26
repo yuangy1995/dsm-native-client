@@ -104,9 +104,9 @@ Windows 系统 ClientWebSocket 的自定义 invoker 接收 WSS 请求。适配�
 
 ### 请求、版本与编码
 
-相对路径取 `SYNO.API.Info`，本次均为 `entry.cgi`。HTTP 外层是 POST 表单；能力声明 JSON
+相对路径取 `SYNO.API.Info`，实测均为 `entry.cgi`。HTTP 外层是 POST 表单；能力声明 JSON
 时每个业务值编码为 JSON 值，再置入对应表单字段。认证沿用既有请求头/表单，不进入媒体 URL。
-`conn_id` 是官方页面的事件回声关联字段；本次合成编辑、回复、投票、已读调用均未传入，仍成功。
+`conn_id` 是官方页面的事件回声关联字段；2026-10-03 合成编辑、回复、投票、已读调用均未传入，仍成功。
 
 | API / 版本 | method | 参数与含义 | 证据 |
 |---|---|---|---|
@@ -130,13 +130,13 @@ Windows 系统 ClientWebSocket 的自定义 invoker 接收 WSS 请求。适配�
   更早页以已读页最早原始记录 ID 定位，响应可能包含该定位记录，合并前排除它。辅助空记录
   仍参与游标推进。没有真实 `total/has_more`；不足 N 条作为末页，满 N 条允许再读取一页。
 - 线程初始页传 `thread_id=根 ID,prev_count=N,next_count=0`，**不以根 ID 作为 post_id**。
-  本次该错误组合只返回根消息。根消息独立定位读取，线程列表返回回复；后续以最早回复 ID 定位。
+  该错误组合在实测中只返回根消息。根消息独立定位读取，线程列表返回回复；后续以最早回复 ID 定位。
 - 搜索继续使用其独立的 `offset/limit`，响应为 `search_results` 数组与 `total` 整数，不能与
   `Post.list` 游标混用。搜索结果固定消息/会话身份；加密会话不显示解密占位内容。
 
 ### 响应与领域映射
 
-`post_id/channel_id/creator_id/create_at/update_at/thread_id/comment_count` 在本次观察为数字；
+`post_id/channel_id/creator_id/create_at/update_at/thread_id/comment_count` 在 2026-10-03 观察中均为数字；
 统一以稳定字符串 ID、Date、可选计数映射。`thread_id=0` 表示普通主消息，等于 `post_id` 表示
 已有回复的根消息，其余非零值指向根。`update_at > create_at` 映射编辑时间，不能据此推断作者身份。
 当前账号只能依据用户目录的账号字段或明确本人标记，不能用昵称获得修改权限。
@@ -160,7 +160,7 @@ Windows 系统 ClientWebSocket 的自定义 invoker 接收 WSS 请求。适配�
    同目标处理中不能提交第二个动作。编辑回读同 ID、作者及新文字，投票回读当前用户完整选择与计数，
    回复沿用既有发送结果并另外要求所属线程一致。显式拒绝和提交后未知分别处理。
 4. 已结束/过期投票不可提交；单选最多一项，多选提交全部选择，选项身份/文字或问题已变则要求重新读取。
-5. 本次错误观察：旧 `options` JSON 文本产生 117；仅改 options 对象但仍传 choices 字符串数组产生 101。
+5. 2026-10-03 错误观察：旧 `options` JSON 文本产生 117；仅改 options 对象但仍传 choices 字符串数组产生 101。
    这些是该错误请求的结果，不推广为所有 DSM 版本的全局错误解释。
 6. 主消息与投票创建的旧功能修正请求形态；这不等于为其他平台已经实现相同修复。
 
@@ -238,14 +238,14 @@ Windows 系统 ClientWebSocket 的自定义 invoker 接收 WSS 请求。适配�
 1. 用户 2026-09-16 明确批准 Windows 共享接口的兼容增量；未进行真实 NAS 写验证。
 2. 按用户已明确的五端策略，实际API能力存在且权限允许时即可操作；不核对DSM/build/Chat精确版本白名单，也不要求管理员可读的系统版本摘要。版本记录只用于证据覆盖，不是只读开关。
 3. 提交前重新核对实际API能力、会话可见性与未加密状态；关闭允许加密会话但不读取消息。提醒设置还验证消息归属该会话。默认按钮
-   为关闭；取消提醒/定时消息带确认时完整基线，内容或时间变化即拒绝本次取消。
+   为关闭；取消提醒/定时消息带确认时完整基线，内容或时间变化即拒绝当次取消。
 4. 固定请求 ID 与完整草稿绑定，进程内串行；同目标提交未知时只回读。Repository 重建后
    通过 profile/账号/目标指纹关联待核对状态，不保存旧 Repository 或 SID；静态记录仅驻内存，
    不持久化正文、凭据或原始响应。
 5. 提醒核对目标与时间；定时核对 ID（存在时）、会话、正文和时间；投票核对本人消息、会话、
    候选 ID（存在时）、180 秒提交窗口、问题、全部选项和选项设置。无法唯一匹配不标成功。
    投票还排除提交前已读取到的消息 ID，旧的同内容投票不能确认新写；传输仍在进行时不抢先
-   将另一客户端的回读结果提升为本次终态。
+   将另一客户端的回读结果提升为当前操作的终态。
 6. 网络/HTTP 失败、提交后取消或回读异常只进入待核对；明确 DSM 拒绝才是终态失败。
    重新编辑草稿不能复用旧请求 ID。成功后界面需要重新选择或编辑，连续点击不产生第二次创建。
 7. 暂时离开对话框保留待核对草稿；重启进程不承诺恢复此内存状态，结果不明时先在官方 Chat
@@ -289,3 +289,57 @@ Windows 系统 ClientWebSocket 的自定义 invoker 接收 WSS 请求。适配�
 上述新增证据为 `static/sourceReviewed` 与本地合成测试 `ChatActionFlowTests`、
 `ChatAdvancedViewModelTests/ChatBatchViewModelTests`，没有真实 NAS 写验证；FORM 与 JSON 均有真实 HttpClient
 编码合成链覆盖。版本观察来源仍是原环境记录，不添加或覆盖历史环境基线。
+
+<a id="chat-extended"></a>
+## Chat 表情、贴纸、偏好、机器人与 Webhook 扩展内部 API
+
+### 标识与范围
+
+| 字段 | 值 |
+| --- | --- |
+| 端点或端点组标识 | `chat-extended` |
+| 项目组件标识 | `synology-chat-server` |
+| 所属范围 | Synology Chat Server |
+| 能力名称 | Chat 表情回应、代码片段、贴纸、频道/用户偏好、在线状态、归档、机器人与 Webhook 集成扩展接口 |
+| 分类 | `internal` |
+| 操作性质 | `mixed` |
+| 风险等级 | `medium` |
+| 证据等级 | `static` + 部分 `read-verified`（22 个 API；19 个已提取方法候选、14 个含参数候选、14 个含响应字段/骨架，其中 7 个完成脱敏只读响应骨架核验，3 个未提取方法） |
+| 覆盖环境 | 待归属观察（DSM `7.2.1-69057 Update 13`，见 [2026-12-25 全量只读能力与前端静态发现](../environments/INDEX.md#2026-12-25-full-api-static-discovery)） |
+
+### 请求契约与静态提取明细
+
+- **路径与编码**：运行时统一经 `SYNO.API.Info` 发现真实路径（本快照涉及 `/webapi/entry.cgi`）与 `requestFormat`（`JSON` 格式须对表单值逐字段做 JSON 编码）。
+- **HTTP 方法与鉴权**：默认 `POST`（只读查询部分支持 `GET`），使用现有 DSM 会话 Cookie 与 `X-SYNO-TOKEN` 请求头；不记录或拼接会话凭据到 URL。
+- **静态边界**：下表参数键与响应字段键提取自官方前端脚本静态调用上下文，不代表字段完整列表、必填性或运行时成功响应；标记为“未知（不猜测）”的项不得凭空构造请求。
+
+| API 名称 | 注册版本 / 路径与格式 | 静态提取方法（及调用版本） | 请求参数候选键 | 响应字段候选键 | 静态来源 |
+| --- | --- | --- | --- | --- | --- |
+| `SYNO.Chat.App` | `v1–v2` / `entry.cgi` (JSON) | `delete` (v1,v2)、`get` (v1,v2)、`icon` (v1,v2)、`list` (v1,v2)、`list_name` (v1,v2)、`set` (v1,v2)、`unpair` (v1,v2) | `package` | `read-verified`（`list` v1）：`{"apps":["object"]}`；静态补充：`apps` | `Chat/synochat-common.js` |
+| `SYNO.Chat.Archive` | `v1` / `entry.cgi` (JSON) | `delete` (v1)、`icon` (v1)、`list` (v1)、`list_name` (v1)、`unpair` (v1) | `package`、`channel_name`、`archive_id` | `archives` | `Chat/synochat-common.js` |
+| `SYNO.Chat.Bot` | `v1` / `entry.cgi` (JSON) | `create` (v1)、`delete` (v1)、`disable` (v1)、`enable` (v1)、`get` (v1)、`list` (v1)、`regen_token` (v1)、`set` (v1) | `additional`、`uploadAttr`、`user_id`、`real_delete` | `token` | `Chat/synochat-common.js` |
+| `SYNO.Chat.Channel.Chatbot` | `v1` / `entry.cgi` (JSON) | `block` (v1)、`change_password` (v1)、`get` (v1)、`initiate` (v1)、`list` (v1)、`list_blocked` (v1)、`notify_encrypt` (v1)、`resend_email` (v1)、`set` (v1)、`update_key` (v1) | `user_id` | `blocked`、`blocked_user_ids`、`chatbot_props`、`nickname`、`user_id` | `Chat/synochat-common.js` |
+| `SYNO.Chat.Channel.GuestUser` | `v1` / `entry.cgi` (JSON) | `block` (v1)、`initiate` (v1)、`kick` (v1)、`list` (v1)、`list_blocked` (v1)、`notify_encrypt` (v1)、`register` (v1)、`resend_email` (v1)、`set` (v1) | `channel_id`、`guest_id` | `guests` | `Chat/synochat-common.js` |
+| `SYNO.Chat.Channel.Hashtag` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`list` (v1) | `channel_id` | `hashtags` | `Chat/synochat-common.js` |
+| `SYNO.Chat.Channel.Hidden` | `v1` / `entry.cgi` (JSON) | `initiate` (v1)、`set` (v1) | `app`、`key` | `channel_id`、`is_joined`、`is_star`、`name` | `Chat/synochat-common.js` |
+| `SYNO.Chat.Channel.Preference` | `v1–v3` / `entry.cgi` (JSON) | `get` (v1,v3)、`initiate` (v1,v3)、`kick` (v1,v3)、`list` (v1,v3)、`register` (v1,v3)、`resend_email` (v1,v3)、`set` (v1,v3) | `channel_id` | 静态调用未提取显式字段（待实机观察） | `Chat/synochat-common.js` |
+| `SYNO.Chat.Chatbot` | `v1` / `entry.cgi` (JSON) | `chatbot` (v1)、`create` (v1)、`delete` (v1)、`get` (v1)、`icon` (v1)、`incoming` (v1)、`list` (v1)、`list_name` (v1)、`set` (v1) | `package`、`hide_from_user`、`purpose`、`user_id`、`welcome_note` | `read-verified`（`list` v1）：`{"chatbots":["object"]}`；静态补充：`user_id`、`incoming_url`、`is_disabled`、`is_enabled`、`purpose`、`token` | `Chat/synochat-common.js` |
+| `SYNO.Chat.Misc` | `v1` / `entry.cgi` (JSON) | `acl` (v1)、`create` (v1)、`disjoin` (v1)、`get` (v1)、`invite` (v1)、`join` (v1)、`login` (v1)、`logout` (v1)、`ntp` (v1)、`set` (v1) | 静态调用未提取显式键名（待实机观察） | `acls` | `Chat/synochat-common.js` |
+| `SYNO.Chat.Post.Attachment` | `v1` / `entry.cgi` (JSON) | `delete` (v1)、`trigger` (v1) | `payload`、`post_id` | 静态调用未提取显式字段（待实机观察） | `Chat/synochat-common.js` |
+| `SYNO.Chat.Post.Hashtag` | `v1` / `entry.cgi` (JSON) | `delete` (v1)、`get` (v1)、`list` (v1)、`set` (v1) | 静态调用未提取显式键名（待实机观察） | 静态调用未提取显式字段（待实机观察） | `Chat/synochat-common.js` |
+| `SYNO.Chat.Post.Reaction` | `v1` / `entry.cgi` (JSON) | `delete` (v1)、`get` (v1)、`list` (v1)、`set` (v1)、`video_link` (v1) | 静态调用未提取显式键名（待实机观察） | 静态调用未提取显式字段（待实机观察） | `Chat/synochat-common.js` |
+| `SYNO.Chat.Post.Snippet` | `v1–v2` / `entry.cgi` (JSON) | `delete` (v1,v2)、`get` (v1,v2)、`list` (v1,v2)、`set` (v1,v2) | `post_id` | 静态调用未提取显式字段（待实机观察） | `Chat/synochat-common.js` |
+| `SYNO.Chat.Sticker` | `v1–v2` / `entry.cgi` (JSON) | `get` (v1,v2)、`list` (v1)、`set` (v1,v2) | 静态调用未提取显式键名（待实机观察） | `read-verified`（`list` v1）：`{"categories":["object"]}`；静态补充：`categories`、`category_id`、`is_emoji`、`is_emojione`、`name`、`stickers` | `Chat/synochat-common.js` |
+| `SYNO.Chat.User.Preference` | `v1–v4` / `entry.cgi` (JSON) | `change_password` (v1,v2,v4)、`create` (v1,v2,v4)、`get` (v1,v2,v4)、`list` (v1,v2,v4)、`notify_encrypt` (v1,v2,v4)、`privilege_user_count` (v1,v2,v4)、`set` (v1,v2,v4)、`stick` (v1,v2,v4)、`unstick` (v1,v2,v4)、`update_key` (v1,v2,v4) | 静态调用未提取显式键名（待实机观察） | `read-verified`（`get` v1）：`{"preferences":{"calendar_enable":"boolean","notification_browser_active":"boolean","notification_mute":"boolean","notification_showmessage":"boolean","prefer_user_name_for...` | `Chat/synochat-common.js` |
+| `SYNO.Chat.User.Status` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Chat.Webhook.Broadcast` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Chat.Webhook.BuiltIn` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Chat.Webhook.Incoming` | `v1` / `entry.cgi` (JSON) | `create` (v1)、`get` (v1)、`list` (v1)、`regen_token` (v1)、`set` (v1) | `channel_id`、`user_id` | `read-verified`（`list` v1）：`{"webhook_incomings":"array"}`；静态补充：`channel_id`、`creator_id`、`user_id`、`incoming_url`、`is_disabled`、`is_enabled` | `Chat/synochat-common.js` |
+| `SYNO.Chat.Webhook.Outgoing` | `v1` / `entry.cgi` (JSON) | `chatbot` (v1)、`create` (v1)、`execute` (v1)、`get` (v1)、`incoming` (v1)、`list` (v1)、`set` (v1) | `channel_id`、`trigger_word`、`user_id` | `read-verified`（`list` v1）：`{"webhook_outgoings":"array"}`；静态补充：`channel_id`、`creator_id`、`user_id`、`is_disabled`、`is_enabled` | `Chat/synochat-common.js` |
+| `SYNO.Chat.Webhook.Slash` | `v1` / `entry.cgi` (JSON) | `chatbot` (v1)、`create` (v1)、`execute` (v1)、`get` (v1)、`icon` (v1)、`incoming` (v1)、`list` (v1)、`set` (v1) | `channel_id`、`message`、`user_id`、`cmd`、`description`、`usage` | `read-verified`（`list` v1）：`{"webhook_slashs":["object"]}`；静态补充：`slash_props`、`user_id`、`message`、`is_disabled`、`nickname`、`token` | `Chat/synochat-common.js` |
+
+### 权限、副作用与降级
+
+- **权限与能力探测**：调用前必须先通过 `SYNO.API.Info` 确认目标 API 名称与版本在当前 NAS 注册范围内，并结合当前账号角色与套件授权判定可用性；不得按 DSM 或套件精确版本号白名单禁用。
+- **副作用与安全约束**：以读取、查询、通知、偏好或媒体播放为主，部分接口含偏好/规则写入；只读接口失败须局部降级，不阻断无关主流程，写操作须经明确核验后启用。
+- **失败语义与降级**：目标 API 缺失、版本不支持、套件未运行或返回 `101`/`102`/`103`/`105`/`106` 等通用错误时，按[通用标准](../../reference/common.md)局部降级对应功能分区，不阻断无关页面；结果未知的写操作仅查询状态，不盲目重放。

@@ -2555,6 +2555,21 @@
   <data name="DownloadStationResume.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Resume this download task</value>
   </data>
+  <data name="DownloadStationFinishSeeding.Content" xml:space="preserve">
+    <value>Finish seeding</value>
+  </data>
+  <data name="DownloadStationFinishSeeding.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Finish seeding this download task</value>
+  </data>
+  <data name="DownloadStationFinishSeedingConfirmTitle" xml:space="preserve">
+    <value>Finish seeding this task?</value>
+  </data>
+  <data name="DownloadStationFinishSeedingConfirmMessage" xml:space="preserve">
+    <value>The task will stop sharing with other peers and be marked as finished. Downloaded files will be kept.</value>
+  </data>
+  <data name="DownloadStationFinishSeedingConfirmSubmit" xml:space="preserve">
+    <value>Finish seeding</value>
+  </data>
   <data name="DownloadStationControlProgress.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Updating this download task</value>
   </data>
@@ -2564,6 +2579,9 @@
   <data name="DownloadStationControlResumingTitle" xml:space="preserve">
     <value>Resuming task…</value>
   </data>
+  <data name="DownloadStationControlFinishingSeedingTitle" xml:space="preserve">
+    <value>Finishing seeding…</value>
+  </data>
   <data name="DownloadStationControlInProgressMessage" xml:space="preserve">
     <value>Waiting for the NAS to confirm the change.</value>
   </data>
@@ -2572,6 +2590,9 @@
   </data>
   <data name="DownloadStationControlResumedTitle" xml:space="preserve">
     <value>Task resumed</value>
+  </data>
+  <data name="DownloadStationControlFinishedSeedingTitle" xml:space="preserve">
+    <value>Seeding finished</value>
   </data>
   <data name="DownloadStationControlSuccessMessage" xml:space="preserve">
     <value>The NAS confirmed the task status.</value>
@@ -6312,6 +6333,7 @@
   <data name="DownloadBatchRemove" xml:space="preserve"><value>Remove selected tasks</value></data>
   <data name="DownloadBatchFinish" xml:space="preserve"><value>End downloads and keep unfinished files</value></data>
   <data name="DownloadBatchFinishConfirmed" xml:space="preserve"><value>Task removed. View the location of incomplete files in Files.</value></data>
+  <data name="DownloadBatchFinishSeeding" xml:space="preserve"><value>Finish seeding selected tasks</value></data>
   <data name="DownloadBatchFilter" xml:space="preserve"><value>Filter tasks</value></data>
   <data name="DownloadBatchRefresh" xml:space="preserve"><value>Reload task list</value></data>
   <data name="DownloadBatchSelectAll" xml:space="preserve"><value>Select all shown</value></data>
@@ -6326,6 +6348,7 @@
   <data name="DownloadBatchControlWarning" xml:space="preserve"><value>The selected tasks will pause or resume downloading.</value></data>
   <data name="DownloadBatchRemoveWarning" xml:space="preserve"><value>Only the selected tasks will be removed. No additional file deletion is performed. Unfinished tasks may not be recoverable.</value></data>
   <data name="DownloadBatchFinishWarning" xml:space="preserve"><value>End the selected tasks and request moving incomplete files to the save location. Files may be incomplete, and these tasks cannot resume.</value></data>
+  <data name="DownloadBatchFinishSeedingWarning" xml:space="preserve"><value>Selected seeding tasks will stop sharing and be marked as finished. Downloaded files will be kept.</value></data>
   <data name="DownloadBatchPending.Title" xml:space="preserve"><value>Task actions are unfinished</value></data>
   <data name="DownloadBatchPending.Message" xml:space="preserve"><value>Some tasks are still being processed. Refresh their status shortly.</value></data>
   <data name="DownloadCreateUseDefault" xml:space="preserve"><value>Use NAS default</value></data>
@@ -9799,76 +9822,14 @@ Their access to shared photos and permission to back up photos may change. Folde
   <data name="PhotosTaskShowAll" xml:space="preserve"><value>Show all tasks</value></data>
   <data name="PhotosTaskRow" xml:space="preserve"><value>{0} · {1} · {2} / {3}</value></data>
   <data name="PhotosTaskDetails" xml:space="preserve"><value>View task</value></data>
-  <data name="OfficeOpenCopy" xml:space="preserve"><value>Open copy</value></data>
-  <data name="OfficeOpenWith" xml:space="preserve"><value>Open with…</value></data>
-  <data name="OfficeAutoEdit" xml:space="preserve"><value>Edit with autosave</value></data>
-  <data name="OfficeEditWith" xml:space="preserve"><value>Edit with…</value></data>
-  <data name="OfficeSessionsTitle" xml:space="preserve"><value>Local documents</value></data>
-  <data name="OfficeSessionsList" xml:space="preserve"><value>Document list</value></data>
-  <data name="OfficeSessionsEmpty" xml:space="preserve"><value>No documents are being edited with autosave. Select an Office document to start editing.</value></data>
-  <data name="OfficeAutoUnavailable" xml:space="preserve"><value>Autosave is unavailable. You can open a copy to edit.</value></data>
   <data name="OfficePreviewAccessible" xml:space="preserve"><value>Document preview</value></data>
   <data name="OfficeFocusPreview" xml:space="preserve"><value>Focus document preview</value></data>
   <data name="OfficePreviewMissingTitle" xml:space="preserve"><value>Preview is unavailable on this PC</value></data>
-  <data name="OfficePreviewMissingMessage" xml:space="preserve"><value>Open a copy to view or edit it in an app on this PC.</value></data>
+  <data name="OfficePreviewMissingMessage" xml:space="preserve"><value>Use Save copy to download and view this document locally.</value></data>
   <data name="OfficePreviewFailedTitle" xml:space="preserve"><value>Couldn’t open the preview</value></data>
-  <data name="OfficePreviewFailedMessage" xml:space="preserve"><value>Try the preview again, or open a copy to view the document.</value></data>
-  <data name="OfficeShowCopy" xml:space="preserve"><value>Show in folder</value></data>
-  <data name="OfficeSaveAs" xml:space="preserve"><value>Save a copy</value></data>
-  <data name="OfficeContinue" xml:space="preserve"><value>Resume autosave</value></data>
-  <data name="OfficeRefresh" xml:space="preserve"><value>Refresh status</value></data>
-  <data name="OfficeEnd" xml:space="preserve"><value>End autosave</value></data>
-  <data name="OfficeEndDetail" xml:space="preserve"><value>Further edits will no longer be saved automatically to the NAS. Any save already sent will keep its status, and your local copy will be kept.</value></data>
-  <data name="OfficePreparing" xml:space="preserve"><value>Preparing a local copy</value></data>
-  <data name="OfficePreparingDetail" xml:space="preserve"><value>The document will open when ready. Cancelling keeps any copy already saved.</value></data>
-  <data name="OfficeWatching" xml:space="preserve"><value>Autosave is on</value></data>
-  <data name="OfficeWaitingForSave" xml:space="preserve"><value>Waiting for the document to save</value></data>
-  <data name="OfficeSaving" xml:space="preserve"><value>Saving to NAS</value></data>
-  <data name="OfficeSaved" xml:space="preserve"><value>Saved to NAS</value></data>
-  <data name="OfficePaused" xml:space="preserve"><value>Autosave paused</value></data>
-  <data name="OfficeConflict" xml:space="preserve"><value>The file on the NAS has changed</value></data>
-  <data name="OfficeUnknown" xml:space="preserve"><value>Save status is unavailable</value></data>
-  <data name="OfficeStopped" xml:space="preserve"><value>Autosave ended</value></data>
-  <data name="OfficeLastSaved" xml:space="preserve"><value>Last saved: {0}</value></data>
-  <data name="OfficeConflictDetail" xml:space="preserve"><value>Autosave is paused to preserve both versions. Save a separate copy to compare the changes.</value></data>
-  <data name="OfficeUnknownDetail" xml:space="preserve"><value>Your local copy is kept. Refresh the status after reconnecting.</value></data>
-  <data name="OfficePausedDetail" xml:space="preserve"><value>Your local copy is kept. You can resume autosave after reconnecting.</value></data>
-  <data name="OfficeStoppedDetail" xml:space="preserve"><value>Your local copy is kept. Further changes will not be saved automatically to the NAS.</value></data>
-  <data name="OfficeStorageUnavailable" xml:space="preserve"><value>Document recovery information could not be saved, so autosave is paused. Keep your local copy, check free disk space, then reopen the app.</value></data>
-  <data name="OfficeDisconnected" xml:space="preserve"><value>Disconnected from the original NAS. Your local copy is kept; reconnect to continue editing.</value></data>
-  <data name="OfficeLocalUnavailable" xml:space="preserve"><value>The local copy could not be read. Close the app holding the file, or restore the copy, then resume.</value></data>
-  <data name="OfficePermissionDetail" xml:space="preserve"><value>This account cannot save to this file. Ask an administrator to update access, or save a separate local copy.</value></data>
-  <data name="OfficeActionFailedTitle" xml:space="preserve"><value>Document action wasn’t completed</value></data>
-  <data name="OfficeActionFailed" xml:space="preserve"><value>The action wasn’t completed. Your local copy will be kept. Check the connection and save location, then try again.</value></data>
-  <data name="OfficeOpenFailed" xml:space="preserve"><value>The copy is kept, but the app could not be opened. Choose another app, or open the copy from its saved location.</value></data>
-  <data name="OfficeAutoConfirmTitle" xml:space="preserve"><value>Turn on autosave</value></data>
-  <data name="OfficeAutoConfirmDetail" xml:space="preserve"><value>Saving “{0}” in an app on this PC will automatically replace this file on the NAS:&#10;{1}&#10;&#10;Autosave pauses if the file changes on the NAS. A local copy will be kept in your chosen location.</value></data>
-  <data name="OfficeAutoStart" xml:space="preserve"><value>Choose a location and start</value></data>
-  <data name="OfficeOutsideCloud" xml:space="preserve"><value>Choose a location outside the cloud drive to avoid saving the same changes twice.</value></data>
-  <data name="OfficeCloudConflict" xml:space="preserve"><value>The cloud drive already saves this file automatically. Edit it in File Explorer, or turn off autosave for that cloud drive first.</value></data>
-  <data name="OfficeCloudEnableConflict" xml:space="preserve"><value>A document in this folder is being edited locally. End its autosave session before enabling cloud drive autosave.</value></data>
-  <data name="OfficeExtensionMismatch" xml:space="preserve"><value>Keep the document’s original file extension when choosing where to save it.</value></data>
-  <data name="OfficeQuitTitle" xml:space="preserve"><value>Quit and keep document copies?</value></data>
-  <data name="OfficeQuitDetail" xml:space="preserve"><value>Quitting pauses autosave and keeps all local copies. Reconnect to the NAS next time and continue from Local documents.</value></data>
-  <data name="OfficeQuitBusyTitle" xml:space="preserve"><value>Documents are still being saved</value></data>
-  <data name="OfficeQuitBusyDetail" xml:space="preserve"><value>Wait for the current save to finish before quitting. Your local copies will be kept.</value></data>
-  <data name="OfficeQuitKeepCopies" xml:space="preserve"><value>Quit and keep copies</value></data>
-  <data name="OfficeKeepRunning" xml:space="preserve"><value>Keep running</value></data>
-  <data name="OfficeOpenCopyLabel.Text" xml:space="preserve"><value>Open copy</value></data>
-  <data name="OfficeOpenCopyControl.AutomationProperties.Name" xml:space="preserve"><value>Open copy</value></data>
-  <data name="OfficeOpenWithMenu.Text" xml:space="preserve"><value>Open with…</value></data>
-  <data name="OfficeAutoEditLabel.Text" xml:space="preserve"><value>Edit with autosave</value></data>
-  <data name="OfficeAutoEditControl.AutomationProperties.Name" xml:space="preserve"><value>Edit with autosave</value></data>
-  <data name="OfficeEditWithMenu.Text" xml:space="preserve"><value>Edit with…</value></data>
-  <data name="OfficeAutoUnavailableNotice.Text" xml:space="preserve"><value>Autosave is unavailable. You can open a copy to edit.</value></data>
+  <data name="OfficePreviewFailedMessage" xml:space="preserve"><value>Try the preview again, or use Save copy to view the document locally.</value></data>
   <data name="OfficeFocusPreviewButton.Content" xml:space="preserve"><value>Focus document preview</value></data>
   <data name="OfficeFocusPreviewButton.AutomationProperties.Name" xml:space="preserve"><value>Focus document preview</value></data>
-  <data name="OfficeSessions.Label" xml:space="preserve"><value>Local documents</value></data>
-  <data name="OfficeSessions.AutomationProperties.Name" xml:space="preserve"><value>Local documents</value></data>
-  <data name="OfficeSessionsCompact.AutomationProperties.Name" xml:space="preserve"><value>Local documents</value></data>
-  <data name="OfficeSessionsCompact.ToolTipService.ToolTip" xml:space="preserve"><value>Local documents</value></data>
-  <data name="OfficeSavedSummary" xml:space="preserve"><value>Saved to NAS · {0}</value></data>
-  <data name="OfficeSessionStatusControl.AutomationProperties.Name" xml:space="preserve"><value>View document save status</value></data>
   <data name="ChatSearchMessages" xml:space="preserve"><value>Search messages</value></data>
   <data name="ChatSearchMessagesButton.Content" xml:space="preserve"><value>Search messages</value></data>
   <data name="ChatSearchMessagesButton.AutomationProperties.Name" xml:space="preserve"><value>Search chat messages</value></data>
@@ -10002,6 +9963,7 @@ Their access to shared photos and permission to back up photos may change. Folde
   <data name="DownloadActionResume" xml:space="preserve"><value>Resume tasks</value></data>
   <data name="DownloadActionRemove" xml:space="preserve"><value>Remove tasks</value></data>
   <data name="DownloadActionFinishIncomplete" xml:space="preserve"><value>Finish and move incomplete files</value></data>
+  <data name="DownloadActionFinishSeeding" xml:space="preserve"><value>Finish seeding</value></data>
   <data name="DownloadActionEditDestination" xml:space="preserve"><value>Change save location</value></data>
   <data name="DownloadActionRefreshRss" xml:space="preserve"><value>Update subscription</value></data>
   <data name="DownloadActionSettings" xml:space="preserve"><value>Save settings</value></data>

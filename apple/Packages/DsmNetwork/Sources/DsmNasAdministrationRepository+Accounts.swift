@@ -165,12 +165,19 @@ extension DsmNasAdministrationRepository {
             let description = try text("description")
             let email: String?
             let expired: Bool?
+            var hasScheduledExpirationDate = false
             if kind == .user {
                 email = try text("email")
-                // 官方用户列表使用 normal / now 表示启用 / 停用；旧布尔响应仍兼容。
+                // 官方用户列表使用 normal / now 或到期日期字符串；旧布尔响应仍兼容。
                 switch try field("expired") {
                 case .string("normal"): expired = false
                 case .string("now"): expired = true
+                case .string(let rawDate):
+                    guard let expirationDate = Self.parseAccountExpirationDate(rawDate) else {
+                        throw verificationError(L10n.string("nas.accounts.response-incomplete"))
+                    }
+                    expired = expirationDate <= Date()
+                    hasScheduledExpirationDate = true
                 default: expired = try flag("expired")
                 }
             } else { email = nil; expired = nil }
@@ -190,8 +197,9 @@ extension DsmNasAdministrationRepository {
             let reserved = kind == .user ? ["admin", "guest"] : ["administrators", "users", "http"]
             let normalizedName = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let isCurrent = kind == .user && currentUsername?.caseInsensitiveCompare(normalizedName) == .orderedSame
-            // 旧领域的停用字段是非可空布尔；缺失时禁止进入会提交该默认值的编辑器。
-            let editableFieldsKnown = description != nil && (kind == .group || (email != nil && expired != nil))
+            // 旧领域的停用字段是非可空布尔；缺失或使用具体到期日期时禁止进入会覆盖为二态值的编辑器。
+            let editableFieldsKnown = description != nil
+                && (kind == .group || (email != nil && expired != nil && !hasScheduledExpirationDate))
             return NasAccount(id: "\(kind == .user ? "user" : "group"):\(name)", name: name, kind: kind,
                 numericID: numericID, description: description, email: email, groups: groups, isExpired: expired ?? false,
                 // 官方列表可不返回 can_edit；字段完整即可打开编辑，明确拒绝仍生效。
@@ -329,5 +337,24 @@ extension DsmNasAdministrationRepository {
             kind: .group,
             protectedNames: ["administrators", "users", "http"]
         )
+    }
+
+    /// 解析 `SYNO.Core.User.list` 的自定义到期日期字符串（`YYYY-MM-DD` / `YYYY/MM/DD` 或 ISO 8601）。
+    private static func parseAccountExpirationDate(_ raw: String) -> Date? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let iso = ISO8601DateFormatter().date(from: trimmed) {
+            return iso
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        for format in ["yyyy-MM-dd", "yyyy/MM/dd", "yyyy-MM-dd HH:mm:ss", "yyyy/MM/dd HH:mm:ss"] {
+            formatter.dateFormat = format
+            if let parsed = formatter.date(from: trimmed) {
+                return parsed
+            }
+        }
+        return nil
     }
 }

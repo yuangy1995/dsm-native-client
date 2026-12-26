@@ -205,6 +205,23 @@ public sealed class SynologyPhotosRepositoryTests
         Assert.Equal("\"unit\"", request.Parameters["type"]); Assert.Equal("\"high\"", request.Parameters["quality"]);
     }
 
+    [Fact]
+    public async Task VideoMetadataDurationConvertsMillisecondsToSecondsAndRejectsNegativeValues()
+    {
+        using var fixture = new SynologyPhotosHttpFixture();
+        var videoItem = fixture.PhotoJson();
+        videoItem["type"] = "video";
+        videoItem["additional"]!["video_meta"] = new JsonObject { ["duration"] = 27400 };
+        fixture.Respond = (_, _) => Task.FromResult(Json(List(videoItem)));
+        var repository = fixture.Repository(); await repository.AccessAsync();
+
+        var page = await repository.PhotosAsync(new SynologyPhotoQuery.Timeline(0, 1800000000), 0, 100);
+        Assert.Equal(27.4, Assert.Single(page.Items).Duration);
+
+        videoItem["additional"]!["video_meta"] = new JsonObject { ["duration"] = -1 };
+        await Assert.ThrowsAsync<SynologyPhotoException>(() => repository.PhotosAsync(new SynologyPhotoQuery.Timeline(0, 1800000000), 0, 100));
+    }
+
     private static HttpResponseMessage Binary(byte[] bytes, string type)
     {
         var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };

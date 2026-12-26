@@ -32,7 +32,6 @@ internal static partial class SmokeSnapshot
         Task? pending = null;
         SmokeUploadRepository? upload = null;
         SmokeCloudHeldRead? cloudRead = null;
-        SmokeOfficeRepository? officeFirst = null, officeSecond = null;
         var completedEarly = false;
         try
         {
@@ -59,20 +58,6 @@ internal static partial class SmokeSnapshot
                 await pending;
                 if (!transport.Disposed || app.IsConnectedWorkspace(repository))
                     throw new InvalidOperationException("迟到云盘读取复活了已断开的工作区。");
-            }
-            else if (state == "office-owners")
-            {
-                officeFirst = new("attach-held", "") { ProfileId = Guid.NewGuid() };
-                officeSecond = new("attach-held", "") { ProfileId = Guid.NewGuid() };
-                var firstRead = app.AttachSmokeOfficeAsync(officeFirst);
-                var secondRead = app.AttachSmokeOfficeAsync(officeSecond);
-                pending = Task.WhenAll(firstRead, secondRead);
-                if (officeFirst.RecoveryToken.IsCancellationRequested || officeSecond.RecoveryToken.IsCancellationRequested)
-                    throw new InvalidOperationException("读取另一 NAS 的文档恢复中断了原 NAS。");
-                app.DisconnectSmokeOffice(officeFirst.ProfileId); await firstRead;
-                if (!officeFirst.RecoveryToken.IsCancellationRequested || officeSecond.RecoveryToken.IsCancellationRequested)
-                    throw new InvalidOperationException("断开一个 NAS 取消了另一 NAS 的文档读取。");
-                officeSecond.RecoveryRelease.TrySetResult(); await secondRead;
             }
             else if (state.StartsWith("restore", StringComparison.Ordinal))
             {
@@ -196,7 +181,6 @@ internal static partial class SmokeSnapshot
             transport.DiscoveryRelease.TrySetResult(); transport.LogoutRelease.TrySetResult();
             store.RemovalRelease.TrySetResult();
             cloudRead?.Release.TrySetResult(new([], 0, 0));
-            officeFirst?.RecoveryRelease.TrySetResult(); officeSecond?.RecoveryRelease.TrySetResult();
             upload?.Release.TrySetResult(); upload?.CleanupRelease.TrySetResult();
             if (pending is not null) await pending;
             frame.Content = null;
@@ -321,7 +305,7 @@ internal static partial class SmokeSnapshot
             var button = Descendants(dialog).OfType<Button>().Single(item => item.Name == (exitArmed ? "PrimaryButton" : "CloseButton"));
             ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
             if (exitArmed) return;
-            for (var i = 0; i < 100 && (bool)typeof(MainWindow).GetField("_officeExitDialogOpen", flags)!.GetValue(window)!; i++) await Task.Delay(30);
+            for (var i = 0; i < 100 && (bool)typeof(MainWindow).GetField("_exitDialogOpen", flags)!.GetValue(window)!; i++) await Task.Delay(30);
             if (!File.Exists(path) || composer.DraftText != "Synthetic unsent text" || connected.Transport.Disposed)
                 throw new InvalidOperationException("取消退出丢失了草稿或录音。");
         }
@@ -352,15 +336,13 @@ internal sealed class SmokeSavedRecordingsStore(ChatSavedRecordings store, strin
 
 public sealed partial class AppViewModel
 {
-    internal Task AttachSmokeOfficeAsync(IOfficeEditingRepository repository) => AttachOfficeRepositoryAsync(repository);
-    internal void DisconnectSmokeOffice(Guid profileId) => DisconnectOffice(profileId);
     internal AppViewModel(string directory, SmokeDesktopSessionStore store, SmokeDesktopTransport transport) : this()
     {
         _cloudDrives = new(new(Path.Combine(directory, "cloud-mappings.json")));
         _sessionStore = store; _passwordStore = new SmokeDesktopPasswordStore(); _certificatePins = new SmokeDesktopCertificateStore();
         _profilesPath = Path.Combine(directory, "profiles.json");
         _connectionFactory = (_, _) => new(new HttpClient(transport));
-        _crossNasStore = _photosUploadsStore = _photosManagementStore = _officeEditingStore = _downloadActionsStore = _nasManagementStore = new SmokeDesktopTaskStore();
+        _crossNasStore = _photosUploadsStore = _photosManagementStore = _downloadActionsStore = _nasManagementStore = new SmokeDesktopTaskStore();
     }
 
     internal void StartSmokeCloud(Guid id)

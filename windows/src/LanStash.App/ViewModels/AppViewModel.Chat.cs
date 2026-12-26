@@ -83,7 +83,6 @@ public sealed partial class AppViewModel
         (workspace.Repository as INasSettingsRepository)?.StopPackageInstallationTracking();
         workspace.Chat?.Dispose();
         DsmRepository.UnregisterRepository(profileId, workspace.Repository as DsmRepository);
-        DisconnectOffice(profileId);
         foreach (var mapping in _cloudDrives.Mappings.Where(item => item.ProfileId == profileId)) CancelDesktopDriveTask(mapping);
         _cloudDrives.DisconnectProfile(profileId);
         _workspaceDisposals.RemoveAll(task => task.IsCompletedSuccessfully);

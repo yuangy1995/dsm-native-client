@@ -73,7 +73,16 @@ public sealed partial class DsmRepository
         await PackageFeasibilityAsync([expected.PackageId], token).ConfigureAwait(false);
         var settings = await PackageCallAsync("SYNO.Core.Package.Setting", 1, "get",
             new() { ["option"] = PackageBoolean(metadata, "install_on_cold_storage") == true ? "include_cold_storage" : "" }, token).ConfigureAwait(false);
-        var defaults = await PackageCallAsync("SYNO.Core.Package.Setting.Volume", 1, "get", new(), token).ConfigureAwait(false);
+        JsonObject defaults;
+        try
+        {
+            defaults = await PackageCallAsync("SYNO.Core.Package.Setting.Volume", 1, "get", new(), token).ConfigureAwait(false);
+        }
+        catch (DsmException error) when (error.Code == 4501)
+        {
+            // 未配置默认安装卷时 DSM 返回 4501，按无默认卷继续配置。
+            defaults = new JsonObject();
+        }
         var volumes = PackageVolumes(settings["volume_list"]);
         var system = PackageText(metadata, "install_type") is "system" or "system_hidden";
         if (system) volumes = [];

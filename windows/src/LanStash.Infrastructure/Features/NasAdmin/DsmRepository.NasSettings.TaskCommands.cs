@@ -9,7 +9,9 @@ public sealed partial class DsmRepository
     {
         get
         {
-            var supported = _nasServiceSessionVerified && _nasServiceAdministrator && SecurityCapability("SYNO.Core.TaskScheduler", 3) is not null;
+            var supported = _nasServiceSessionVerified && _nasServiceAdministrator &&
+                SecurityCapability("SYNO.Core.TaskScheduler", 2) is not null &&
+                SecurityCapability("SYNO.Core.TaskScheduler", 3) is not null;
             return new(supported, supported, supported);
         }
     }
@@ -35,8 +37,9 @@ public sealed partial class DsmRepository
         var inspectScript = baseline.Type == "script" && request.Command is NasTaskCommand.Enable or NasTaskCommand.Run;
         if (!NasTaskCommandRules.HasRequiredPreview(baseline, request.Command, request.DetailBaseline))
             return ServicePreflightFailure(operation, MutationErrorCategory.Validation);
-        var capability = SecurityCapability("SYNO.Core.TaskScheduler", 3);
-        if (capability is null || inspectScript && SecurityCapability("SYNO.Core.TaskScheduler", 4) is null) return UnsupportedResult(operation);
+        var capability = SecurityCapability("SYNO.Core.TaskScheduler", 2);
+        if (capability is null || SecurityCapability("SYNO.Core.TaskScheduler", 3) is null ||
+            inspectScript && SecurityCapability("SYNO.Core.TaskScheduler", 4) is null) return UnsupportedResult(operation);
         var taskSignature = TaskEntrySignature(baseline);
         var detailSignature = inspectScript ? TaskDetailSignature(request.DetailBaseline!) : null;
         var signature = ServiceHash(JsonSerializer.Serialize(new { request.Command, Task = taskSignature, Detail = detailSignature }));
@@ -70,9 +73,18 @@ public sealed partial class DsmRepository
             catch (Exception) { return ServicePreflightFailure(operation, MutationErrorCategory.Network); }
             var state = new NasTaskCommandOperation(scope, signature, baseline.Id, baseline.Name, NormalizeTaskOwner(baseline.RealOwner), request.Command);
             shared.Operations.Add(request.RequestId, state); shared.TaskPending.Add((scope, state.Id), state);
-            var parameters = new Dictionary<string, object> { ["id"] = baseline.Id };
-            if (NormalizeTaskOwner(baseline.RealOwner) is { } realOwner) parameters["real_owner"] = realOwner;
-            if (request.Command is NasTaskCommand.Enable or NasTaskCommand.Disable) parameters["enable"] = request.Command == NasTaskCommand.Enable;
+            var entry = new Dictionary<string, object> { ["id"] = baseline.Id };
+            if (NormalizeTaskOwner(baseline.RealOwner) is { } realOwner) entry["real_owner"] = realOwner;
+            Dictionary<string, object> parameters;
+            if (request.Command is NasTaskCommand.Enable or NasTaskCommand.Disable)
+            {
+                entry["enable"] = request.Command == NasTaskCommand.Enable;
+                parameters = new() { ["status"] = new[] { entry } };
+            }
+            else
+            {
+                parameters = new() { ["tasks"] = new[] { entry } };
+            }
             try
             {
                 await SecurityCallAsync(capability, request.Command switch { NasTaskCommand.Run => "run", NasTaskCommand.Delete => "delete", _ => "set_enable" }, parameters, token).ConfigureAwait(false);

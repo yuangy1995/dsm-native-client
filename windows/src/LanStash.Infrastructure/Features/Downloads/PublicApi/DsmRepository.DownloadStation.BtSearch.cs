@@ -22,11 +22,20 @@ public sealed partial class DsmRepository
             "getModule",
             parameters: null,
             cancellationToken).ConfigureAwait(false);
-        var categories = await CallPublicDownloadAsync(
-            PublicDownloadBtSearchApi,
-            "getCategory",
-            parameters: null,
-            cancellationToken).ConfigureAwait(false);
+        JsonObject? categories;
+        try
+        {
+            categories = await CallPublicDownloadAsync(
+                PublicDownloadBtSearchApi,
+                "getCategory",
+                parameters: null,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (DsmException error) when (!error.AuthenticationFailure && DsmApiClient.IsExplicitApiRejection(error))
+        {
+            // 部分 DSM 7.2.1 环境下 getCategory 返回 403，降级为空分类列表后仍可使用默认“全部”分类搜索。
+            categories = null;
+        }
         return ParseBtSearchCatalog(modules, categories);
     }
 
@@ -111,10 +120,9 @@ public sealed partial class DsmRepository
 
     private static DownloadBtSearchCatalog ParseBtSearchCatalog(
         JsonObject modulesData,
-        JsonObject categoriesData)
+        JsonObject? categoriesData)
     {
-        if (modulesData["modules"] is not JsonArray moduleItems ||
-            categoriesData["categories"] is not JsonArray categoryItems)
+        if (modulesData["modules"] is not JsonArray moduleItems)
         {
             throw InvalidDownloadStationResponse();
         }
@@ -133,18 +141,31 @@ public sealed partial class DsmRepository
             return new DownloadBtSearchModule(id, title, enabled);
         }).ToArray();
 
-        var categoryIds = new HashSet<string>(StringComparer.Ordinal);
-        var categories = categoryItems.Select(item =>
+        DownloadBtSearchCategory[] categories;
+        if (categoriesData is not null)
         {
-            if (item is not JsonObject category ||
-                NativeNonEmptyString(category, "id") is not { } id ||
-                NativeNonEmptyString(category, "title") is not { } title ||
-                !categoryIds.Add(id))
+            if (categoriesData["categories"] is not JsonArray categoryItems)
             {
                 throw InvalidDownloadStationResponse();
             }
-            return new DownloadBtSearchCategory(id, title);
-        }).ToArray();
+
+            var categoryIds = new HashSet<string>(StringComparer.Ordinal);
+            categories = categoryItems.Select(item =>
+            {
+                if (item is not JsonObject category ||
+                    NativeNonEmptyString(category, "id") is not { } id ||
+                    NativeNonEmptyString(category, "title") is not { } title ||
+                    !categoryIds.Add(id))
+                {
+                    throw InvalidDownloadStationResponse();
+                }
+                return new DownloadBtSearchCategory(id, title);
+            }).ToArray();
+        }
+        else
+        {
+            categories = [];
+        }
 
         return new DownloadBtSearchCatalog(modules, categories);
     }

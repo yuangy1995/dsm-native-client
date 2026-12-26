@@ -1610,7 +1610,7 @@ fun NasAdminScreen(
             onConfirm = {
                 runTaskCandidate = null
                 scope.launch {
-                    val res = repository.runScheduledTask(task.id)
+                    val res = repository.runScheduledTask(task.id, task.realOwner)
                     when (res) {
                         is MutationResult.ConfirmedSuccess -> {
                             bannerIsError = false

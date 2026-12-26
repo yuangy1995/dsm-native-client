@@ -1,11 +1,11 @@
 <!-- doc-role: platform-readme -->
-<!-- last-reviewed: 2026-12-01 -->
+<!-- last-reviewed: 2026-12-26 -->
 
 # Windows 原生客户端
 
 C#/WinUI 3 客户端，目标为 Windows 10 19041 及以上、x64/ARM64，使用 .NET 10。具体版本以[工程](src/LanStash.App/LanStash.App.csproj)和[Windows 工作流](../.github/workflows/windows-build.yml)为准。
 
-[功能矩阵](../docs/progress/PLATFORM_MATRIX.md)维护可用范围，[当前限制](../docs/progress/KNOWN_LIMITATIONS.md)列出未解决问题与设备验收，[平台集成](../docs/development/PLATFORM_INTEGRATION.md)说明 Office、Cloud Files 和恢复边界。不要把有页面或测试通过视为真实 NAS 全部可用。
+[功能矩阵](../docs/progress/PLATFORM_MATRIX.md)维护可用范围，[当前限制](../docs/progress/KNOWN_LIMITATIONS.md)列出未解决问题与设备验收，[平台集成](../docs/development/PLATFORM_INTEGRATION.md)说明只读预览、Cloud Files 和恢复边界。不要把有页面或测试通过视为真实 NAS 全部可用。
 
 ## 运行与打包
 

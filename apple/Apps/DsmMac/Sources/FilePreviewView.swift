@@ -592,9 +592,6 @@ struct FileDetailView: View {
                 
                 Spacer()
 
-                if OfficeDocumentFormat.supports(item) && !item.isRecyclePath {
-                    OfficeDocumentEditingButton(model: model, item: item)
-                }
                 if item.isRecyclePath {
                     Button {
                         onRestore(item)
@@ -810,16 +807,7 @@ struct FileDetailView: View {
         case .pdf(let url):
             PDFDocumentView(url: url)
         case .office(let url):
-            VStack(spacing: 0) {
-                if let session = OfficeEditingCoordinator.shared.session(for: item) {
-                    HStack {
-                        Text(session.phase.title)
-                        if let message = session.message { Text(message).foregroundStyle(.secondary) }
-                        Spacer()
-                    }.font(.callout).padding(12)
-                }
-                OfficeDocumentPreview(url: url).fillsAvailableContentArea()
-            }
+            OfficeDocumentPreview(url: url).fillsAvailableContentArea()
         case .video(let source):
             VideoPlayerView(source: source) {
                 onDownload(item, .archive)
@@ -892,7 +880,7 @@ struct FileDetailView: View {
                     } label: {
                         Image(systemName: "info.circle")
                             .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(showFullMetadataPopover ? Color.accentColor : Color.secondary)
+                            .foregroundStyle(showFullMetadataPopover ? MacAppearancePalette.adaptiveAccentText : Color.secondary)
                             .padding(4)
                             .contentShape(Rectangle())
                     }
@@ -1044,7 +1032,7 @@ struct FileDetailView: View {
             Image(systemName: "folder.fill")
                 .font(.system(size: 72))
                 .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.blue)
+                .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
             Text(L10n.string("ui.0ac754408132ab71"))
                 .foregroundStyle(.secondary)
             Button(L10n.string("ui.fcf8b4bff0df782d")) {
@@ -1589,7 +1577,7 @@ struct AudioPlayerView: View {
             // 静态封面不随播放状态跳动，避免干扰并兼容降低动态效果。
             Image(systemName: "music.note")
                 .font(.system(size: 60, weight: .light))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                 .frame(width: 156, height: 156)
                 .background(MacGlassSurface(role: .toolbar).clipShape(RoundedRectangle(cornerRadius: 28)))
                 .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(MacAppearancePalette(scheme: scheme, increasedContrast: contrast == .increased).edge))
@@ -1683,7 +1671,7 @@ struct AudioPlayerView: View {
                 } label: {
                     Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
                         .font(.system(size: 48))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                 }
                 .buttonStyle(.plain)
                 .disabled(isPreparing || failureMessage != nil)

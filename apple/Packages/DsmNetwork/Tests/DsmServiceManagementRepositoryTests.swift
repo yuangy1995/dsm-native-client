@@ -316,6 +316,22 @@ final class DsmServiceManagementRepositoryTests: XCTestCase {
         })
     }
 
+    func testBT搜索分类接口返回403时降级为空分类仍返回搜索提供方() async throws {
+        let transport = MockHTTPTransport(responses: [
+            response(#"{"success":true,"data":{"modules":[{"id":"provider-a","title":"Provider A","enabled":true}]}}"#),
+            response(#"{"success":false,"error":{"code":403}}"#)
+        ])
+        let repository = try makeRepository(
+            apiNames: [DsmAPIName.downloadStationBTSearch],
+            transport: transport
+        )
+
+        let catalog = try await repository.loadDownloadBTSearchCatalog()
+
+        XCTAssertEqual(catalog.modules.map(\.id), ["provider-a"])
+        XCTAssertTrue(catalog.categories.isEmpty)
+    }
+
     func testBT搜索目录拒绝重复和畸形标识() async throws {
         let payloads = [
             [

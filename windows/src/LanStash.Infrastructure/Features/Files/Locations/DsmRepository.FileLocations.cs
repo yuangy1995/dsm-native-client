@@ -108,7 +108,8 @@ public sealed partial class DsmRepository
         string.Equals(capability.Name, name, StringComparison.Ordinal) &&
         capability.MinVersion <= LocationApiVersion &&
         capability.MaxVersion >= LocationApiVersion &&
-        string.Equals(capability.RequestFormat, "FORM", StringComparison.OrdinalIgnoreCase);
+        (string.Equals(capability.RequestFormat, "FORM", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(capability.RequestFormat, "JSON", StringComparison.OrdinalIgnoreCase));
 
     private Task<JsonObject> CallLocationReadAsync(
         string apiName,
@@ -122,13 +123,23 @@ public sealed partial class DsmRepository
         {
             throw new NotSupportedException("The required file-location API is unavailable.");
         }
+        var encodedParameters = parameters;
+        if (parameters is not null && DsmApiClient.UsesJsonRequestFormat(capability))
+        {
+            encodedParameters = parameters.ToDictionary(
+                pair => pair.Key,
+                pair => pair.Key is "folder_path" or "sort_by" or "sort_direction" or "type"
+                    ? DsmApiClient.EncodeParameter(capability, pair.Value)
+                    : pair.Value,
+                StringComparer.Ordinal);
+        }
         return _api.CallReadJsonObjectAsync(
             _profile,
             _session,
             capability,
             LocationApiVersion,
             method,
-            parameters,
+            encodedParameters,
             cancellationToken);
     }
 

@@ -100,15 +100,18 @@ enum MobilePhotoBadge: Equatable, Sendable {
         return false
     }
 
+    static func isVideoMediaType(_ mediaType: String) -> Bool {
+        mediaType == "video" || mediaType == "video360" || mediaType == "video_360"
+    }
+
     static func classify(_ photo: SynologyPhoto) -> MobilePhotoBadge {
-        switch photo.mediaType {
-        case "live", "motion_photo":
+        if photo.mediaType == "live" || photo.mediaType == "motion_photo" {
             return .livePhoto
-        case "video":
-            return .video(durationText: formatDuration(photo.duration))
-        default:
-            return .none
         }
+        if isVideoMediaType(photo.mediaType) {
+            return .video(durationText: formatDuration(photo.duration))
+        }
+        return .none
     }
 
     static func formatDuration(_ seconds: Double?) -> String {

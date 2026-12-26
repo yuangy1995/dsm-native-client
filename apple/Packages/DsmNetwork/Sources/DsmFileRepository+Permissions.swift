@@ -175,9 +175,13 @@ extension DsmFileRepository {
 
     /// 读取可展示共享根等受保护位置，编辑范围与实际提交使用同一限制。
     private static func permissionTargetAllowsEditing(_ target: FileItem) -> Bool {
-        target.path.split(separator: "/").count >= 2
+        // 真实 DSM 普通本地目录和文件的 mount_point_type 可能返回空串（解码后为 nil）或 "normal"。
+        let isLocalTarget = target.mountPointType == nil
+            || target.mountPointType?.isEmpty == true
+            || target.mountPointType == "normal"
+        return target.path.split(separator: "/").count >= 2
             && (target.kind == .file || target.isDirectory)
-            && target.mountPointType == "normal" && !target.isRecyclePath
+            && isLocalTarget && !target.isRecyclePath
     }
 
     private static func validPOSIXMode(_ mode: String) -> Bool {

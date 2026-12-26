@@ -11,6 +11,13 @@ public enum FilePreviewKind
     Office,
 }
 
+public static class OfficeDocumentFormat
+{
+    public static bool Supports(FileItem item) => !item.IsDirectory && SupportsExtension(Path.GetExtension(item.Name));
+    public static bool SupportsExtension(string extension) => extension.ToLowerInvariant() is
+        ".doc" or ".docx" or ".xls" or ".xlsx" or ".ppt" or ".pptx";
+}
+
 public enum FileTextEditState
 {
     Viewing,

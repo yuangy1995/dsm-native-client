@@ -408,8 +408,7 @@ public sealed partial class ShellPage : Page
                 mutationRepository,
                 FileMutationReviewBlocker.Current,
                 recycleRepository: recycleRepository,
-                recycleReviewBlocker: FileRecycleReviewBlocker.Current,
-                officeCoordinator: _app.OfficeEdits);
+                recycleReviewBlocker: FileRecycleReviewBlocker.Current);
             _files.BrowserModel.PropertyChanged -= FileStorage_Changed;
             _files.BrowserModel.PropertyChanged += FileStorage_Changed;
             _files.BrowserModel.SetRootDisplayName(profile.DisplayName);
@@ -1111,9 +1110,13 @@ public sealed partial class ShellPage : Page
                 new MutationResult(
                     1,
                     MutationResultStatus.Unsupported,
-                    request.Action == DownloadTaskControlAction.Pause
-                        ? "downloadPause"
-                        : "downloadResume",
+                    request.Action switch
+                    {
+                        DownloadTaskControlAction.Pause => "downloadPause",
+                        DownloadTaskControlAction.Resume => "downloadResume",
+                        DownloadTaskControlAction.FinishSeeding => "downloadFinishSeeding",
+                        _ => "downloadControl",
+                    },
                     submitted: false,
                     requiresRefresh: false,
                     counts: new MutationResultCounts(0, 1, 0),

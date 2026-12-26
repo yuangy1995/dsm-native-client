@@ -75,6 +75,8 @@ data class PhotoConcept(
     val name: String,
     val itemCount: Int,
     val space: PhotoSpace,
+    val coverUnitId: Int? = null,
+    val coverCacheKey: String? = null,
 )
 
 data class PhotoRequestItem(
@@ -96,5 +98,6 @@ enum class PhotosTab {
     FOLDERS,
     ALBUMS,
     PEOPLE,
+    CONCEPTS,
     SHARING,
 }

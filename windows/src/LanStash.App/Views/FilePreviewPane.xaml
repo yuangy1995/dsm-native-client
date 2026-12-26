@@ -85,26 +85,6 @@
             IsOpen="True"
             Severity="Informational" />
 
-        <StackPanel x:Name="OfficeActions" Grid.Row="1" Spacing="6" Visibility="Collapsed">
-            <Grid ColumnSpacing="8">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <SplitButton x:Uid="OfficeOpenCopyControl" x:Name="OfficeOpenCopyButton" Click="OfficeOpenCopy_Click" MinHeight="56" HorizontalAlignment="Stretch">
-                    <SplitButton.Content><TextBlock x:Uid="OfficeOpenCopyLabel" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="110"/></SplitButton.Content>
-                    <SplitButton.Flyout><MenuFlyout><MenuFlyoutItem x:Uid="OfficeOpenWithMenu" Click="OfficeOpenWith_Click"/></MenuFlyout></SplitButton.Flyout>
-                </SplitButton>
-                <SplitButton x:Uid="OfficeAutoEditControl" x:Name="OfficeAutoEditButton" Grid.Column="1" Click="OfficeAutoEdit_Click" MinHeight="56" HorizontalAlignment="Stretch">
-                    <SplitButton.Content><TextBlock x:Uid="OfficeAutoEditLabel" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="110"/></SplitButton.Content>
-                    <SplitButton.Flyout><MenuFlyout><MenuFlyoutItem x:Uid="OfficeEditWithMenu" Click="OfficeEditWith_Click"/></MenuFlyout></SplitButton.Flyout>
-                </SplitButton>
-                <Button x:Uid="OfficeSessionsCompact" x:Name="OfficeSessionsPreviewButton" Grid.Column="2" Click="OfficeSessions_Click" MinWidth="44" MinHeight="56"><FontIcon Glyph="&#xE8A5;"/></Button>
-            </Grid>
-            <TextBlock x:Uid="OfficeAutoUnavailableNotice" x:Name="OfficeAutoUnavailableText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-            <HyperlinkButton x:Uid="OfficeSessionStatusControl" x:Name="OfficeSessionStatusButton" Click="OfficeSessions_Click"
-                MinHeight="44" HorizontalAlignment="Left" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite">
-                <TextBlock x:Name="OfficeSessionStatusText" TextWrapping="Wrap"/>
-            </HyperlinkButton>
-        </StackPanel>
-
         <Grid Grid.Row="2" Margin="0,12,0,0">
             <StackPanel
                 x:Name="PreparingState"
@@ -199,7 +179,14 @@
                             <FontIcon Glyph="&#xE8A5;" FontSize="40"/>
                             <TextBlock x:Name="OfficePreviewFallbackTitle" Style="{StaticResource SubtitleTextBlockStyle}" TextWrapping="Wrap" TextAlignment="Center"/>
                             <TextBlock x:Name="OfficePreviewFallbackMessage" TextWrapping="Wrap" TextAlignment="Center"/>
-                            <Button x:Uid="FilePreviewRetry" Click="Retry_Click" MinHeight="44" HorizontalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
+                                <Button x:Uid="FilePreviewRetry" Click="Retry_Click" MinHeight="44" />
+                                <Button
+                                    x:Uid="FilePreviewSaveCopy"
+                                    x:Name="OfficeSaveCopyButton"
+                                    Click="SaveCopy_Click"
+                                    MinHeight="44" />
+                            </StackPanel>
                         </StackPanel>
                     </Grid>
                 </Grid>

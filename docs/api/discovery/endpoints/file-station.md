@@ -16,7 +16,7 @@
 
 - `SYNO.FileStation.Search/start v2`：保留公开高级条件，增加 `search_content: true`、`search_type: "advance"`。pattern 是用户的内容关键词；不下载文件替代索引。
 - 返回 `taskid: string`、`has_not_index_share: bool`。true 表示部分位置未建索引，不等于读取失败，也不代表所有位置未索引。
-- `list/stop/clean v2` 沿用公开契约，完整分页；取消/异常只停止和清理本次任务，不能操作其他任务。
+- `list/stop/clean v2` 沿用公开契约，完整分页；取消/异常只停止和清理当前任务，不能操作其他任务。
 - 使用绑定的 DSM 会话及已发现相对路径、编码方式；所有搜索词、目录、任务编号仅留当前会话，不日志化。
 
 ### 能力、失败与客户端
@@ -25,7 +25,7 @@
 
 Apple 在 FileSearchRequest 中增加默认 false 的 searchesContents；searchWithReport 返回结果与索引覆盖状态，旧 search 签名复用同一实现。macOS 内容结果不再按文件名二次剔除，名称正则与正文搜索分别使用。合成测试位于 FileStationParityTests 与 FileStationSearchWorkflowTests；真实正文命中、普通账号/管理员和多位置覆盖仍为 PENDING_USER_VALIDATION。
 
-五端：macOS 实现；iPhone/iPad 只编译共享增量，移动入口另行评估；Android/Windows 只记录契约影响。本次没有改变其他四端功能。
+五端：macOS 实现；iPhone/iPad 只编译共享增量，移动入口另行评估；Android/Windows 只记录契约影响，未改变其他四端功能。
 
 <a id="file-station-sharing-extended"></a>
 ## File Station 具名分享与文件请求扩展
@@ -159,7 +159,7 @@ mount_point、actor、date、auto_mount。actor/真实路径不进入记录或�
 
 认证/权限失败立即停止；网络或解析失败不得当成目标消失。未知写结果不重放，不能
 盲目回滚卸载“新目标”；用户需核查新旧连接。仅凭 getinfo 返回非 normal 类型不能
-确认目标是本次预期远程连接。读取只失败降级，不影响普通文件/收藏。
+确认目标是当前预期远程连接。读取只失败降级，不影响普通文件/收藏。
 
 ### 版本验证
 
@@ -192,7 +192,7 @@ mount_point、actor、date、auto_mount。actor/真实路径不进入记录或�
 - 原生 bool：transfer_log_enable、use_unix_default_perm、enable_list_usergrp。
 - string 枚举：rf_allow/vd_allow=admin/everyone，sharing_allow/file_request_allow=admin/everyone/per_user。
 - bandwidth_enable=bandwidth_disable/bandwidth_enable/bandwidth_schedule，schedule_plan 为时间表字符串；当前真实空值，非空结构依静态组件另行核对。
-- sharing_default_limit、sharing_disable_html、sharing_gofile_protocol、enable_sharing_custom_setting 为字符串值。
+- `sharing_default_limit` 为 JSON 整数（DSM 7.2.1-69057 Update 13 / File Station 1.4.1-1559 实测为原生整型数字）或数字字符串；`enable_sharing_custom_setting` 在 `get` 实测返回字符串（如 `"true"`），解码须兼容字符串与布尔；`sharing_disable_html`、`sharing_gofile_protocol` 为字符串值。
 - sharing_privilege、sharing_group_privilege、file_request_privilege、file_request_group_privilege 为含 items 数组的对象；link_limit 数组。
 set 仅提交变化字段，具名授权差量为 enabled_sharing_privilege/disabled_sharing_privilege 及对应 group/file_request 字段。缺失或未知枚举不能默认改成管理员或所有人。
 
@@ -235,11 +235,11 @@ upload 为 multipart，type 与 upload_image 文件字段，成功 data.path 作
 
 ### 本机账号名单类型更正
 
-[只读核查](../environments/INDEX.md#2026-10-02-file-station-settings-read-fix)重新确认 DSM 7.2.1-69057 Update 12 / File Station 1.4.1-1559。官方名单的 VFS.User.get v1 返回成功，但用户 `uid` 和群组 `gid` 都是十进制数字字符串；`offset/total` 为整数，`enabled/is_modifiable` 为原生布尔。此前仅按整数解码编号的客户端会把成功响应误报为无法读取设置，合成回归已复现同一错误。
+[只读核查](../environments/INDEX.md#2026-10-02-file-station-settings-read-fix)重新确认 DSM 7.2.1-69057 Update 12 / File Station 1.4.1-1559。官方名单的 VFS.User.get v1 返回成功，但用户 `uid` 和群组 `gid` 都是十进制数字字符串；`offset/total` 为整数，`enabled/is_modifiable` 为原生布尔。旧实现仅按整数解码编号会把成功响应误报为无法读取设置，合成回归已复现同一错误。
 
 读取适配只为该端点的 uid/gid 接受整数或数字字符串，转换后仍需有效的非负编号，不接受空值、非数字、布尔、溢出或重复身份；权限布尔不作宽松转换。确认快照、来源、可修改标识、提交去重及单账号保存/回读规则保持不变。新增合成响应为 `contracts/fixtures-redacted/file-station/settings/synthetic-mount-account-string-ids`，旧整数样本保留；Schema 的更正仅限 `mountAccounts`，不扩大尚未验证的其他设置响应。
 
-五端影响：macOS 修复名单读取及来源/用户组控件；Apple 共享网络层兼容增量可供 iPhone/iPad 复用，没有新增移动入口；Android/Windows 后续接入此端点时应采用相同编号语义，不修改两端代码。读取格式达到本次待归属观察的 `read-verified`，真实保存、其他权限和其他版本仍须用户验收；分享账号等其他端点不借此提升证据等级。
+五端影响：macOS 修复名单读取及来源/用户组控件；Apple 共享网络层兼容增量可供 iPhone/iPad 复用，没有新增移动入口；Android/Windows 后续接入此端点时应采用相同编号语义，不修改两端代码。读取格式在 2026-10-02 待归属观察中达到 `read-verified`，真实保存、其他权限和其他版本仍须用户验收；分享账号等其他端点不借此提升证据等级。
 
 ### 未配置限速状态更正
 
@@ -247,7 +247,7 @@ upload 为 multipart，type 与 upload_image 文件字段，成功 data.path 作
 
 响应 Schema 及 `synthetic-bandwidth-unconfigured-user/group` 合成样本已同步；`FileStationParityTests` 覆盖两类读取、已配置策略、首次明确设定后回读、未知策略拒绝及禁止回写未配置标记。该标记只补全共享 Apple 内存模型，没有会话/持久化格式、公开 DSM 请求或存储迁移；回滚可撤销解析与界面变更，NAS 原数据不受影响。
 
-五端影响：macOS 接入名单与编辑状态；iPhone/iPad 共享模型和网络层兼容读取，不新增设置入口；Windows/Android 后续接入应保留“继承或未配置”和“不限速”的区别，不借本次修复改变两端源码。真实保存、实际速度、群组继承计算及域/LDAP 均为 `PENDING_USER_VALIDATION`，不提升写验证等级。
+五端影响：macOS 接入名单与编辑状态；iPhone/iPad 共享模型和网络层兼容读取，不新增设置入口；Windows/Android 后续接入应保留“继承或未配置”和“不限速”的区别，不借该修复改变两端源码。真实保存、实际速度、群组继承计算及域/LDAP 均为 `PENDING_USER_VALIDATION`，不提升写验证等级。
 
 <a id="dsm-share-access"></a>
 <a id="file-station-share-access"></a>
@@ -346,3 +346,51 @@ upload 为 multipart，type 与 upload_image 文件字段，成功 data.path 作
 - 不同 DSM/File Station 版本是否始终返回相同 `adv_right` 字段尚未验证。
 - 内部管理员矩阵的版本、参数、响应、继承、显式拒绝和权限要求均未验证。
 - 五端 UI 与跨平台契约尚未全部迁移。
+
+<a id="file-station-extended"></a>
+## File Station 快照、WORM、上传与属性扩展内部 API
+
+### 标识与范围
+
+| 字段 | 值 |
+| --- | --- |
+| 端点或端点组标识 | `file-station-extended` |
+| 项目组件标识 | `file-station` |
+| 所属范围 | File Station |
+| 能力名称 | File Station 快照浏览、WORM 防篡改锁、表单/照片上传、文件存在性检查、时间戳与外部网盘扩展接口 |
+| 分类 | `internal` |
+| 操作性质 | `mixed` |
+| 风险等级 | `high` |
+| 证据等级 | `static` + 部分 `read-verified`（16 个 API；11 个已提取方法候选、11 个含参数候选、7 个含响应字段/骨架，其中 2 个完成脱敏只读响应骨架核验，5 个未提取方法） |
+| 覆盖环境 | 待归属观察（DSM `7.2.1-69057 Update 13`，见 [2026-12-25 全量只读能力与前端静态发现](../environments/INDEX.md#2026-12-25-full-api-static-discovery)） |
+
+### 请求契约与静态提取明细
+
+- **路径与编码**：运行时统一经 `SYNO.API.Info` 发现真实路径（本快照涉及 `/webapi/entry.cgi`）与 `requestFormat`（`JSON` 格式须对表单值逐字段做 JSON 编码）。
+- **HTTP 方法与鉴权**：默认 `POST`（只读查询部分支持 `GET`），使用现有 DSM 会话 Cookie 与 `X-SYNO-TOKEN` 请求头；不记录或拼接会话凭据到 URL。
+- **静态边界**：下表参数键与响应字段键提取自官方前端脚本静态调用上下文，不代表字段完整列表、必填性或运行时成功响应；标记为“未知（不猜测）”的项不得凭空构造请求。
+
+| API 名称 | 注册版本 / 路径与格式 | 静态提取方法（及调用版本） | 请求参数候选键 | 响应字段候选键 | 静态来源 |
+| --- | --- | --- | --- | --- | --- |
+| `SYNO.FileStation.CheckExist` | `v1–v2` / `entry.cgi` (JSON) | `check` (v2) | `action`、`conflictDestFiles`、`conflictSrcFiles`、`search_taskid`、`showRenameOption` | `files`、`total` | `FileBrowser/FileBrowser.js` |
+| `SYNO.FileStation.External.GoogleDrive` | `v1–v2` / `entry.cgi` (JSON) | `open` (v2) | `dlink` | 静态调用未提取显式字段（待实机观察） | `FileBrowser/ExternViewer.js` |
+| `SYNO.FileStation.FormUpload` | `v2` / `entry.cgi` (JSON) | `cancel` (v2)、`status` (v2) | `sharing_id`、`taskid`、`UploadCGI`、`monitorGrid`、`owner`、`refreshTreeNode`、`webfm` | `read-verified`（`status` v2）：`{}` (空对象) | `FileBrowser/FileBrowser.js`、`FileBrowser/FileRequest.js`、`FileTaskMonitor/UploadUtil.js` |
+| `SYNO.FileStation.Notify` | `v1` / `entry.cgi` (JSON) | `all` (v1)、`one` (v1) | `taskid` | 静态调用未提取显式字段（待实机观察） | `FileBrowser/FileBrowser.js` |
+| `SYNO.FileStation.PhotoUpload` | `v2–v3` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.FileStation.Property.CompressSize` | `v1` / `entry.cgi` (JSON) | `get` (v1) | `file` | `diskSize` | `FileBrowser/FileProperty.js` |
+| `SYNO.FileStation.Property.Mtime` | `v1` / `entry.cgi` (JSON) | `get` (v1) | `file` | `mtime` | `FileBrowser/FileProperty.js` |
+| `SYNO.FileStation.Search.History` | `v1` / `entry.cgi` (JSON) | `delete` (v1)、`get` (v1) | `search_type`、`limit`、`offset` | `read-verified`（`get` v1）：`{"history":["object"],"total":"number"}`；静态补充：`history` | `FileBrowser/FileBrowser.js` |
+| `SYNO.FileStation.Sharing.Download` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.FileStation.Snapshot` | `v1–v2` / `entry.cgi` (JSON) | `desc` (v2)、`history` (v2)、`list` (v2) | `path`、`single`、`real_path` | `desc`、`items` | `FileBrowser/FileBrowser.js`、`FileBrowser/FileProperty.js` |
+| `SYNO.FileStation.Timeout` | `v1` / `entry.cgi` (JSON) | `avoid` (v1) | `interval` | 静态调用未提取显式字段（待实机观察） | `FileTaskMonitor/UploadUtil.js` |
+| `SYNO.FileStation.UIString` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.FileStation.VFS.File` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.FileStation.VFS.GDrive` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.FileStation.Worm` | `v1–v2` / `entry.cgi` (JSON) | `get` (v1)、`get_share_info` (v1) | `path` | 静态调用未提取显式字段（待实机观察） | `FileBrowser/FileProperty.js` |
+| `SYNO.FileStation.Worm.Lock` | `v1–v2` / `entry.cgi` (JSON) | `start` (v1) | `key`、`section` | `focusIndex`、`mountRemoteFailed`、`pFiles`、`srcIdArr` | `FileBrowser/FileBrowser.js` |
+
+### 权限、副作用与降级
+
+- **权限与能力探测**：调用前必须先通过 `SYNO.API.Info` 确认目标 API 名称与版本在当前 NAS 注册范围内，并结合当前账号角色与套件授权判定可用性；不得按 DSM 或套件精确版本号白名单禁用。
+- **副作用与安全约束**：包含配置修改、任务控制、文件/数据写入或同步策略变更候选；禁止仅凭静态提取结果直接放开写操作，调用前须先完成能力发现、账号权限检查、用户确认与结果复查。
+- **失败语义与降级**：目标 API 缺失、版本不支持、套件未运行或返回 `101`/`102`/`103`/`105`/`106` 等通用错误时，按[通用标准](../../reference/common.md)局部降级对应功能分区，不阻断无关页面；结果未知的写操作仅查询状态，不盲目重放。

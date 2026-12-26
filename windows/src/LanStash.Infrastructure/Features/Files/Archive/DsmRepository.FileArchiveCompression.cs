@@ -385,7 +385,7 @@ public sealed partial class DsmRepository
                 "list",
                 new Dictionary<string, string>
                 {
-                    ["folder_path"] = folderPath,
+                    ["folder_path"] = DsmApiClient.EncodeParameter(capability, folderPath),
                     ["offset"] = offset.ToString(CultureInfo.InvariantCulture),
                     ["limit"] = requestedLimit.ToString(CultureInfo.InvariantCulture),
                     ["additional"] = "[\"size\",\"time\",\"perm\"]",
@@ -515,7 +515,7 @@ public sealed partial class DsmRepository
                 .Concat(state.ExtractionReviews.Values
                     .SelectMany(item => item.ReservedPaths))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            if (review.Request.ProfileId != ProfileId || OfficeEditingConflicts(review.ReservedPaths) ||
+            if (review.Request.ProfileId != ProfileId ||
                 HasArchivePathConflict(state.ActivePaths, review.ReservedPaths) ||
                 HasArchivePathConflict(unresolvedPaths, review.ReservedPaths))
                 return new(false, null);
@@ -555,7 +555,8 @@ public sealed partial class DsmRepository
     private bool HasArchiveCapability(string name, int version) =>
         _capabilities.TryGetValue(name, out var capability) && capability.Name == name &&
         version >= capability.MinVersion && version <= capability.MaxVersion &&
-        capability.RequestFormat.Equals("FORM", StringComparison.OrdinalIgnoreCase) &&
+        (capability.RequestFormat.Equals("FORM", StringComparison.OrdinalIgnoreCase) ||
+            capability.RequestFormat.Equals("JSON", StringComparison.OrdinalIgnoreCase)) &&
         !string.IsNullOrWhiteSpace(capability.Path);
 
     private static FileArchiveCompressionOutcome ArchivePermissionOutcome(

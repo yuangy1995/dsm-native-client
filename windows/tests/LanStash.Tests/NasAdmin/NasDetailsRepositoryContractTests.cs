@@ -592,6 +592,49 @@ public sealed class NasDetailsRepositoryContractTests
         Assert.Equal(2, api.Calls.Count); Assert.DoesNotContain(api.Calls, call => call.Parameters.GetValueOrDefault("folder_path") == "/outside");
     }
 
+    [Fact]
+    public async Task LiveDsmJsonSchemasParseProcessCommandSlicesNumericUptimeAndAvailableFalse()
+    {
+        var api = new FakeApiClient();
+        api.Responses["SYNO.Core.System"] = Json("""{"model":"DS-live","firmware_ver":"DSM 7.2.1-69057 Update 13","up_time":3661}""");
+        api.Responses["SYNO.Storage.CGI.Storage"] = Json("""{"storagePools":[],"volumes":[],"disks":[]}""");
+        api.Responses["SYNO.Core.Upgrade.Server"] = Json("""{"update":{"available":false,"version":"DSM 7.2.2"}}""");
+        api.Responses["SYNO.FileStation.List"] = Json("""{"offset":0,"total":0,"shares":[]}""");
+        api.Responses["SYNO.Core.System.Process"] = Json("""{"process":[{"pid":42,"command":"/usr/syno/bin/synodsm --secret-arg","status":"R","group_id":"slice-a"}]}""");
+        api.Responses["SYNO.Core.System.ProcessGroup"] = Json("""{"slices":[{"id":"slice-a","name":"System Slice","status":"running","process_count":1}]}""");
+        api.Responses["SYNO.Core.Package"] = Json("""{"packages":[]}""");
+        api.Responses["SYNO.Core.TaskScheduler"] = Json("""{"tasks":[]}""");
+        api.Responses["SYNO.LogCenter.History"] = Json("""{"logs":[]}""");
+        api.Responses["SYNO.Core.CurrentConnection"] = Json("""{"items":[]}""");
+        var capabilities = new Dictionary<string, ApiCapability>(StringComparer.Ordinal)
+        {
+            ["SYNO.Core.System"] = new("SYNO.Core.System", "entry.cgi", 1, 3, "JSON"),
+            ["SYNO.Storage.CGI.Storage"] = new("SYNO.Storage.CGI.Storage", "entry.cgi", 1, 1, "JSON"),
+            ["SYNO.Core.Upgrade.Server"] = new("SYNO.Core.Upgrade.Server", "entry.cgi", 1, 4, "JSON"),
+            ["SYNO.FileStation.List"] = new("SYNO.FileStation.List", "entry.cgi", 1, 2, "JSON"),
+            ["SYNO.Core.System.Process"] = new("SYNO.Core.System.Process", "entry.cgi", 1, 1, "JSON"),
+            ["SYNO.Core.System.ProcessGroup"] = new("SYNO.Core.System.ProcessGroup", "entry.cgi", 1, 1, "JSON"),
+            ["SYNO.Core.Package"] = new("SYNO.Core.Package", "entry.cgi", 1, 2, "JSON"),
+            ["SYNO.Core.TaskScheduler"] = new("SYNO.Core.TaskScheduler", "entry.cgi", 1, 4, "JSON"),
+            ["SYNO.LogCenter.History"] = new("SYNO.LogCenter.History", "entry.cgi", 1, 1, "JSON"),
+            ["SYNO.Core.CurrentConnection"] = new("SYNO.Core.CurrentConnection", "entry.cgi", 1, 1, "JSON"),
+        };
+        var repository = new DsmRepository(Profile, Session, api, capabilities);
+
+        var snapshot = await repository.LoadDetailsAsync();
+
+        Assert.Equal(3661, Assert.Single(snapshot.SystemOverview.Items).UptimeSeconds);
+        Assert.False(Assert.Single(snapshot.SystemUpdate.Items).IsUpdateAvailable);
+        var activity = Assert.Single(snapshot.SystemActivity.Items);
+        var process = Assert.Single(activity.Processes);
+        Assert.Equal("synodsm", process.Name);
+        Assert.DoesNotContain("--secret-arg", process.Name);
+        Assert.Equal("System Slice", Assert.Single(activity.Groups).Name);
+        var shareCall = api.Calls.First(call => call.ApiName == "SYNO.FileStation.List" && call.Method == "list_share");
+        Assert.Equal("\"name\"", shareCall.Parameters["sort_by"]);
+        Assert.Equal("\"asc\"", shareCall.Parameters["sort_direction"]);
+    }
+
     private static DsmRepository Repository(
         FakeApiClient api,
         bool includeSystemActivity = true,

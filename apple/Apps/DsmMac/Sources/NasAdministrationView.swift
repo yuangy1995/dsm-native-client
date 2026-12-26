@@ -1762,7 +1762,7 @@ private struct DDNSSettingsView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(record.hostname)
                                 .font(.headline)
-                            Text([record.providerName, record.address, record.status]
+                            Text([record.providerName, record.address, Self.formattedDDNSStatus(record.status)]
                                 .compactMap { $0 }
                                 .joined(separator: " · "))
                                 .foregroundStyle(.secondary)
@@ -1837,6 +1837,33 @@ private struct DDNSSettingsView: View {
             Button(L10n.string("ui.f867f34178594f89")) {}
         } message: {
             Text(errorMessage ?? L10n.string("ui.efc81ced18eb3bb0"))
+        }
+    }
+
+    private static func formattedDDNSStatus(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        let token = trimmed.lowercased()
+        switch token {
+        case "service_ddns_normal", "normal":
+            return L10n.string("nas.ddns.status.normal")
+        case "service_ddns_loading", "loading", "updating":
+            return L10n.string("nas.ddns.status.updating")
+        case "service_ddns_disabled", "disabled":
+            return L10n.string("nas.ddns.status.disabled")
+        default:
+            if token.hasPrefix("service_ddns_") {
+                if token.contains("auth") { return L10n.string("nas.ddns.status.auth-error") }
+                if token.contains("connect") || token.contains("network") || token.contains("timeout") || token.contains("resolve") {
+                    return L10n.string("nas.ddns.status.network-error")
+                }
+                if token.contains("host") || token.contains("fqdn") { return L10n.string("nas.ddns.status.hostname-error") }
+                if token.contains("error") || token.contains("fail") { return L10n.string("nas.ddns.status.error") }
+                return L10n.string("nas.ddns.status.unknown")
+            }
+            if token == "error" { return L10n.string("nas.ddns.status.error") }
+            return trimmed
         }
     }
 
@@ -3133,7 +3160,7 @@ private struct NasAdministrationSplitView<Page: Hashable, Content: View>: View {
                                     HStack(spacing: 10) {
                                         Image(systemName: item.1)
                                             .font(.system(size: 14))
-                                            .foregroundStyle(selection == page ? Color.accentColor : Color.primary)
+                                            .foregroundStyle(selection == page ? MacAppearancePalette.adaptiveAccentText : Color.primary)
                                             .frame(width: 20)
                                         Text(item.0)
                                             .font(.body)
@@ -3446,7 +3473,7 @@ private struct StorageOverviewDashboard: View {
                         value: byteCount(totalBytes),
                         detail: L10n.string("ui.ead16b41c57b5f4e", String(describing: snapshot?.volumes.count ?? 0)),
                         icon: "externaldrive.fill",
-                        tint: .blue
+                        tint: MacAppearancePalette.adaptiveAccentText
                     )
                     StorageMetricCard(
                         title: L10n.string("ui.9845c165151daee3"),
@@ -3668,7 +3695,7 @@ private struct StorageAnalysisView: View {
                 value: snapshot.scannedFileCount.formatted(),
                 detail: L10n.string("ui.5171196ff6661c1c"),
                 icon: "doc.on.doc",
-                tint: .blue
+                tint: MacAppearancePalette.adaptiveAccentText
             )
             StorageMetricCard(
                 title: L10n.string("ui.c8c21b6589b1eabe"),
@@ -4485,7 +4512,7 @@ struct StorageDetailSheet: View {
         HStack(spacing: 14) {
             Image(systemName: icon)
                 .font(.title2)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
                 .frame(width: 42, height: 42)
                 .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                 .accessibilityHidden(true)
@@ -4701,7 +4728,7 @@ struct PerformanceDashboard: View {
                 dashboardHeader
 
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 140, maximum: 220), spacing: 12)], spacing: 12) {
-                    MetricCard(title: L10n.string("ui.43b8de30fe4bab74"), value: percent(latest?.cpuUsage), icon: "cpu", progress: latest?.cpuUsage, tint: .blue)
+                    MetricCard(title: L10n.string("ui.43b8de30fe4bab74"), value: percent(latest?.cpuUsage), icon: "cpu", progress: latest?.cpuUsage, tint: MacAppearancePalette.adaptiveAccentText)
                     MetricCard(title: L10n.string("ui.7d8f8c37ec7885bc"), value: percent(latest?.memoryUsage), icon: "memorychip", progress: latest?.memoryUsage, tint: .purple)
                     MetricCard(title: L10n.string("ui.686e07a16801ddf2"), value: speed(latest?.networkReceivedBytesPerSecond), icon: "arrow.down", tint: .green)
                     MetricCard(title: L10n.string("ui.a40f7cba9a03065c"), value: speed(latest?.networkSentBytesPerSecond), icon: "arrow.up", tint: .teal)
@@ -4829,7 +4856,7 @@ struct PerformanceDashboard: View {
                 Text(model).font(.caption.weight(.semibold))
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(Color.accentColor.opacity(0.12), in: Capsule())
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
             }
             if let version = overview?.version {
                 Text(version).font(.caption).foregroundStyle(.secondary)
@@ -5020,7 +5047,7 @@ struct PackageIconView: View {
                 .frame(width: size, height: size)
             Image(systemName: serviceIcon(package))
                 .font(size > 36 ? .title3 : .body)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
         }
         .accessibilityHidden(true)
     }
@@ -5166,17 +5193,17 @@ private struct ScheduledTaskList: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(task.name).font(.body.weight(.medium))
-                    Text([task.owner, task.type].compactMap { $0 }.joined(separator: " · "))
+                    Text([task.owner, Self.formattedTaskType(task.type)].compactMap { $0 }.joined(separator: " · "))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    if let action = task.action, !action.isEmpty {
+                    if let action = Self.formattedTaskAction(task.action), !action.isEmpty {
                         Text(action).font(.caption2).foregroundStyle(.tertiary).lineLimit(2)
                     }
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) {
                     StatusPill(text: task.isEnabled ? L10n.string("ui.dfb802238b38fbd4") : L10n.string("ui.a8c3698b5b8c485d"), isWarning: false)
-                    if let next = task.nextTriggerDescription {
+                    if let next = Self.formattedNextTrigger(task.nextTriggerDescription) {
                         Text(next).font(.caption2).foregroundStyle(.secondary)
                     }
                 }
@@ -5218,11 +5245,11 @@ private struct ScheduledTaskList: View {
                             StatusPill(text: task.isEnabled ? L10n.string("ui.dfb802238b38fbd4") : L10n.string("ui.a8c3698b5b8c485d"), isWarning: false)
                         }
 
-                        Text([task.owner, task.type].compactMap { $0 }.joined(separator: " · "))
+                        Text([task.owner, Self.formattedTaskType(task.type)].compactMap { $0 }.joined(separator: " · "))
                             .font(.caption)
                             .foregroundStyle(.secondary)
 
-                        if let action = task.action, !action.isEmpty {
+                        if let action = Self.formattedTaskAction(task.action), !action.isEmpty {
                             Text(action)
                                 .font(.caption2)
                                 .foregroundStyle(.tertiary)
@@ -5232,7 +5259,7 @@ private struct ScheduledTaskList: View {
                         Divider().padding(.vertical, 2)
 
                         HStack {
-                            if let next = task.nextTriggerDescription {
+                            if let next = Self.formattedNextTrigger(task.nextTriggerDescription) {
                                 Text(next)
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
@@ -5268,6 +5295,74 @@ private struct ScheduledTaskList: View {
                 }
             }
             .padding(20)
+        }
+    }
+
+    private static func formattedTaskType(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        switch trimmed.lowercased() {
+        case "script":
+            return L10n.string("ios.nas.tasks.type.script")
+        case "event_script":
+            return L10n.string("nas.tasks.type.triggered")
+        case "custom":
+            return L10n.string("nas.tasks.type.custom")
+        case "recycle":
+            return L10n.string("ios.nas.tasks.type.recycle")
+        case "beep":
+            return L10n.string("ios.nas.tasks.type.beep")
+        case "service":
+            return L10n.string("ios.nas.tasks.type.service")
+        case "shutdown", "reboot", "power":
+            return L10n.string("ios.nas.tasks.type.power")
+        default:
+            return L10n.string("ios.nas.tasks.type.other")
+        }
+    }
+
+    private static func formattedTaskAction(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        let lower = trimmed.lowercased()
+        switch lower {
+        case "#schedule:power_on#":
+            return L10n.string("nas.tasks.action.power-on")
+        case "#schedule:power_off#":
+            return L10n.string("nas.tasks.action.power-off")
+        case "#schedule:reboot#":
+            return L10n.string("nas.tasks.action.reboot")
+        case "#schedule:empty_recycle_bin#", "#schedule:recycle#":
+            return L10n.string("nas.tasks.action.recycle")
+        case "#schedule:beep_off#", "#schedule:beep#":
+            return L10n.string("nas.tasks.action.beep-off")
+        case "#schedule:service_start#":
+            return L10n.string("nas.tasks.action.service-start")
+        case "#schedule:service_stop#":
+            return L10n.string("nas.tasks.action.service-stop")
+        default:
+            if trimmed.hasPrefix("#") && trimmed.hasSuffix("#") {
+                return nil
+            }
+            return trimmed
+        }
+    }
+
+    private static func formattedNextTrigger(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        switch trimmed.lowercased() {
+        case "bootup":
+            return L10n.string("nas.tasks.trigger.bootup")
+        case "shutdown":
+            return L10n.string("nas.tasks.trigger.shutdown")
+        case "never", "none":
+            return L10n.string("nas.tasks.trigger.never")
+        default:
+            return trimmed
         }
     }
 
@@ -5353,7 +5448,7 @@ struct ScheduledTaskResultsSheet: View {
             HStack(alignment: .center) {
                 Image(systemName: "clock.arrow.circlepath")
                     .font(.title2)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.string("ui.8900caeb81733b85", String(describing: task.name)))
@@ -6130,7 +6225,7 @@ private struct AccountDirectoryView: View {
             HStack(spacing: 12) {
                 Image(systemName: account.kind == .user ? "person.circle.fill" : "person.2.circle.fill")
                     .font(.title2)
-                    .foregroundStyle(account.isExpired ? Color.secondary : Color.accentColor)
+                    .foregroundStyle(account.isExpired ? Color.secondary : MacAppearancePalette.adaptiveAccentText)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(account.name).font(.body.weight(.medium)).textSelection(.enabled)
@@ -6186,7 +6281,7 @@ private struct AccountDirectoryView: View {
                         HStack {
                             Image(systemName: account.kind == .user ? "person.circle.fill" : "person.2.circle.fill")
                                 .font(.title2)
-                                .foregroundStyle(account.isExpired ? Color.secondary : Color.accentColor)
+                                .foregroundStyle(account.isExpired ? Color.secondary : MacAppearancePalette.adaptiveAccentText)
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(account.name)
@@ -6704,7 +6799,7 @@ private struct ActiveConnectionsCard: View {
                     .font(.caption.weight(.medium))
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(MacAppearancePalette.adaptiveAccentText)
             }
 
             if let page = connections, !page.connections.isEmpty {
@@ -6724,7 +6819,7 @@ private struct ActiveConnectionsCard: View {
                             HStack(spacing: 8) {
                                 Image(systemName: item.isCurrentConnection ? "laptopcomputer.and.arrow.down" : "person.fill")
                                     .font(.caption2)
-                                    .foregroundStyle(item.isCurrentConnection ? Color.green : Color.accentColor)
+                                    .foregroundStyle(item.isCurrentConnection ? Color.green : MacAppearancePalette.adaptiveAccentText)
                                 Text(item.account)
                                     .font(.caption.weight(.medium))
                                     .lineLimit(1)
@@ -6855,7 +6950,7 @@ private struct LogEntryList: View {
                 ),
                 icon: "doc.text",
                 isSelected: selectedFilter == .all,
-                badgeColor: .accentColor
+                badgeColor: MacAppearancePalette.adaptiveAccentText
             ) {
                 selectedFilter = .all
             }
@@ -6882,7 +6977,7 @@ private struct LogEntryList: View {
                 title: L10n.string("ui.e7028601e7da793d"),
                 icon: "info.circle.fill",
                 isSelected: selectedFilter == .info,
-                badgeColor: .blue
+                badgeColor: MacAppearancePalette.adaptiveAccentText
             ) {
                 selectedFilter = .info
             }
@@ -6910,8 +7005,9 @@ private struct LogEntryList: View {
                 Text(L10n.string("ui.5bcf252872463a5a")).tag(100)
                 Text(L10n.string("ui.4b9fea4d5f57c2c3")).tag(200)
             }
-            .pickerStyle(.menu)
+            .labelsHidden()
             .fixedSize()
+            .macFilterControl(height: 28)
 
             Spacer()
 
@@ -7058,7 +7154,7 @@ struct ConnectionList: View {
         List(page?.connections ?? []) { connection in
             HStack(spacing: 12) {
                 Image(systemName: connection.isCurrentConnection ? "laptopcomputer.and.arrow.down" : "network")
-                    .foregroundStyle(connection.isCurrentConnection ? Color.green : Color.accentColor)
+                    .foregroundStyle(connection.isCurrentConnection ? Color.green : MacAppearancePalette.adaptiveAccentText)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
@@ -7110,7 +7206,7 @@ struct ConnectionList: View {
                         HStack {
                             Image(systemName: connection.isCurrentConnection ? "laptopcomputer.and.arrow.down" : "network")
                                 .font(.title3)
-                                .foregroundStyle(connection.isCurrentConnection ? Color.green : Color.accentColor)
+                                .foregroundStyle(connection.isCurrentConnection ? Color.green : MacAppearancePalette.adaptiveAccentText)
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(connection.account)

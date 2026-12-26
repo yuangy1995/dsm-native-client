@@ -237,6 +237,8 @@ struct MobileTransferTask: Identifiable, Codable, Equatable, Sendable {
     let sourceProfileID: UUID
     let sourceProfileName: String
     let sourcePath: String
+    /// 多选或文件夹 ZIP 打包下载的远端路径集合；普通单文件传输为 `nil`。
+    let archiveRemotePaths: [String]?
     let targetProfileID: UUID?
     let targetProfileName: String?
     let targetFolderPath: String?
@@ -260,6 +262,7 @@ struct MobileTransferTask: Identifiable, Codable, Equatable, Sendable {
         sourceProfileID: UUID,
         sourceProfileName: String,
         sourcePath: String,
+        archiveRemotePaths: [String]? = nil,
         targetProfileID: UUID? = nil,
         targetProfileName: String? = nil,
         targetFolderPath: String? = nil,
@@ -280,6 +283,7 @@ struct MobileTransferTask: Identifiable, Codable, Equatable, Sendable {
         self.sourceProfileID = sourceProfileID
         self.sourceProfileName = sourceProfileName
         self.sourcePath = sourcePath
+        self.archiveRemotePaths = archiveRemotePaths
         self.targetProfileID = targetProfileID
         self.targetProfileName = targetProfileName
         self.targetFolderPath = targetFolderPath
@@ -303,6 +307,7 @@ struct MobileTransferTask: Identifiable, Codable, Equatable, Sendable {
         sourceProfileID = try container.decode(UUID.self, forKey: .sourceProfileID)
         sourceProfileName = try container.decode(String.self, forKey: .sourceProfileName)
         sourcePath = try container.decode(String.self, forKey: .sourcePath)
+        archiveRemotePaths = try container.decodeIfPresent([String].self, forKey: .archiveRemotePaths)
         targetProfileID = try container.decodeIfPresent(UUID.self, forKey: .targetProfileID)
         targetProfileName = try container.decodeIfPresent(String.self, forKey: .targetProfileName)
         targetFolderPath = try container.decodeIfPresent(String.self, forKey: .targetFolderPath)
@@ -347,6 +352,18 @@ struct MobileTransferTask: Identifiable, Codable, Equatable, Sendable {
         return stageFraction
     }
 
+    var isArchiveDownload: Bool {
+        kind == .download && !(archiveRemotePaths?.isEmpty ?? true)
+    }
+
+    var iconSystemImage: String {
+        isArchiveDownload ? "doc.zipper" : kind.systemImage
+    }
+
+    var hasIndeterminateProgress: Bool {
+        status == .running && totalBytes <= 0 && !kind.isCrossNas
+    }
+
     var targetFilePath: String? {
         guard let targetFolderPath else { return nil }
         let trimmed = targetFolderPath.hasSuffix("/") ? String(targetFolderPath.dropLast()) : targetFolderPath
@@ -382,9 +399,16 @@ struct MobileTransferTask: Identifiable, Codable, Equatable, Sendable {
             case .preparing:
                 return L10n.string("ios.tasks.phase.preparing")
             case .downloading:
-                return kind.isCrossNas
-                    ? L10n.string("ios.tasks.phase.cross-nas-reading", Int(progressFraction * 100))
-                    : L10n.string("ios.tasks.phase.downloading", Int(progressFraction * 100))
+                if kind.isCrossNas {
+                    return L10n.string("ios.tasks.phase.cross-nas-reading", Int(progressFraction * 100))
+                }
+                if totalBytes > 0 {
+                    return L10n.string("ios.tasks.phase.downloading", Int(progressFraction * 100))
+                }
+                if transferredBytes > 0 {
+                    return L10n.string("ios.tasks.phase.downloading-bytes", MobileFilesHelpers.formatBytes(transferredBytes))
+                }
+                return L10n.string(isArchiveDownload ? "ios.tasks.phase.downloading-archive" : "ios.tasks.phase.preparing")
             case .uploading:
                 return kind.isCrossNas
                     ? L10n.string("ios.tasks.phase.cross-nas-writing", Int(progressFraction * 100))
@@ -415,6 +439,11 @@ protocol MobileTransferBackend: Sendable {
         remotePath: String,
         to localURL: URL,
         expectedSize: Int64?,
+        progress: @escaping FileTransferProgress
+    ) async throws
+    func downloadArchive(
+        remotePaths: [String],
+        to localURL: URL,
         progress: @escaping FileTransferProgress
     ) async throws
     func removePartialDownload(to localURL: URL) async

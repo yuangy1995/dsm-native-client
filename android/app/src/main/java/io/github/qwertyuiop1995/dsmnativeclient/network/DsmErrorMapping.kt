@@ -10,7 +10,8 @@ internal fun dsmApiFailure(
     otpSubmitted: Boolean = false,
 ): DsmFailure {
     if (authenticationRequest) when (code) {
-        400, 401, 402 -> return DsmFailure(code, "Sign-in information is incorrect", "Check the account, password, and verification code.", true, DsmErrorKind.AUTHENTICATION_FAILED)
+        400, 401 -> return DsmFailure(code, "Sign-in information is incorrect", "Check the account, password, and verification code.", true, DsmErrorKind.AUTHENTICATION_FAILED)
+        402 -> return DsmFailure(code, "Account does not have sign-in permission", "Use an account permitted to sign in to DSM.", true, DsmErrorKind.PERMISSION_DENIED)
         403, 406 -> return DsmFailure(code, "Two-factor code required", "Enter the current code from your authenticator.", true, DsmErrorKind.OTP_REQUIRED)
         404 -> return if (otpSubmitted) {
             DsmFailure(code, "Two-factor code is incorrect", "Use the latest code and try again.", true, DsmErrorKind.OTP_INVALID)
@@ -18,7 +19,7 @@ internal fun dsmApiFailure(
             DsmFailure(code, "Sign-in information is incorrect", "Check the account, password, and verification code.", true, DsmErrorKind.AUTHENTICATION_FAILED)
         }
         407 -> return DsmFailure(code, "Sign-in blocked from this address", "Check the DSM auto block list or try again later.", true, DsmErrorKind.PERMISSION_DENIED)
-        408, 409 -> return DsmFailure(code, "Device confirmation required", "Confirm the device in DSM and try again.", true, DsmErrorKind.DEVICE_CONFIRMATION_REQUIRED)
+        408, 409, 410 -> return DsmFailure(code, "Password update required", "Sign in to DSM web interface to update your password.", true, DsmErrorKind.AUTHENTICATION_FAILED)
     }
     return when (code) {
         102, 103, 104 -> DsmFailure(code, "Feature unsupported", "Update DSM or the related package.", kind = DsmErrorKind.FEATURE_UNSUPPORTED)

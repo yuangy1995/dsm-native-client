@@ -27,7 +27,7 @@
 | 范围 | 必须保留的限制 | 详细记录 |
 | --- | --- | --- |
 | QuickConnect | 地址发现、中继建立、目标身份核对和 API 探测不等于完整登录；不得绕过 TLS 或改用 Bot 接口 | [中继协议](../api/discovery/endpoints/dsm-account-and-connection.md#quickconnect-relay-control) |
-| File Station | Upload 无公开字节续传或条件替换事务；本机编辑回传仍有并发检查与写入竞态。回收恢复不能冒充永久删除可恢复 | [文件 API](../api/reference/files.md) |
+| File Station | Upload 无公开字节续传或条件替换事务；Office 仅保留只读预览（已下线编辑副本与回传），文本编辑等写操作保留回读校验与并发检查。回收恢复不能冒充永久删除可恢复 | [文件 API](../api/reference/files.md) |
 | 文件设置与远程位置 | uid/gid 数字字符串、`policy=notexist` 是读取语义；`getinfo` 成功不能单独证明挂载或云授权写入完成 | [套件设置](../api/discovery/endpoints/file-station.md#file-station-package-settings)、[VFS](../api/discovery/endpoints/file-station.md#file-station-vfs-connections) |
 | Photos | 单张合成照片删除只覆盖该目标；旋转静态成功条件、恢复格式与共享权限按当前端点记录处理，不能由布局或缩略图推断完整写兼容 | [删除](../api/discovery/endpoints/photos-management.md#photos-item-deletion)、[旋转观察](../api/discovery/environments/INDEX.md#2026-10-07-photos-rotation-observation) |
 | Chat | 2026-10-03 合成会话的编辑、线程回复、投票及 Channel.view 有逐项行为证据；Post.Subscribe.view 仅接受回执。置顶过滤使用 `in` 数字数组；加密密钥协议尚未验证 | [消息交互](../api/discovery/endpoints/chat.md#chat-message-interaction)、[置顶复验](../api/discovery/environments/INDEX.md#2026-10-03-chat-pinned-read-observation) |

@@ -49,8 +49,6 @@ public sealed partial class FilePreviewPane : UserControl, IDisposable
     public event EventHandler? RetryRequested;
     public event EventHandler<FilePreviewSaveCopyRequestedEventArgs>? SaveCopyRequested;
     public event EventHandler? UnsavedDiscardRequested;
-    public event EventHandler<OfficePreviewActionEventArgs>? OfficeActionRequested;
-    public event EventHandler? OfficeSessionsRequested;
 
     public void Attach(FilePreviewViewModel viewModel)
     {
@@ -93,6 +91,7 @@ public sealed partial class FilePreviewPane : UserControl, IDisposable
     {
         DetailsSaveCopyButton.IsEnabled = isEnabled;
         FailedSaveCopyButton.IsEnabled = isEnabled;
+        OfficeSaveCopyButton.IsEnabled = isEnabled;
     }
 
     private void ViewModel_PropertyChanged(
@@ -136,8 +135,6 @@ public sealed partial class FilePreviewPane : UserControl, IDisposable
         ReadyState.Visibility = snapshot.Phase == FilePreviewPhase.Ready
             ? Visibility.Visible
             : Visibility.Collapsed;
-        OfficeActions.Visibility = snapshot.Kind == FilePreviewKind.Office ? Visibility.Visible : Visibility.Collapsed;
-        if (snapshot.Kind == FilePreviewKind.Office) PreviewReadOnlyNotice.Visibility = Visibility.Collapsed;
 
         var localization = LocalizationService.Current;
         ProgressText.Text = snapshot.TotalBytes is > 0
@@ -564,7 +561,7 @@ public sealed partial class FilePreviewPane : UserControl, IDisposable
         TextEditReviewButton.IsEnabled = vm.CanReview;
         TextEditFormatButton.Visibility = vm.IsSaveNeedsReview ? Visibility.Collapsed : Visibility.Visible;
         TextEditSaveButton.Visibility = vm.IsSaveNeedsReview ? Visibility.Collapsed : Visibility.Visible;
-        PreviewReadOnlyNotice.Visibility = vm.IsViewing && _viewModel?.Snapshot.Kind != FilePreviewKind.Office ? Visibility.Visible : Visibility.Collapsed;
+        PreviewReadOnlyNotice.Visibility = vm.IsViewing ? Visibility.Visible : Visibility.Collapsed;
         TextTruncatedNotice.Visibility = vm.IsViewing && vm.SavedText is null && _viewModel?.Snapshot.IsTextTruncated == true
             ? Visibility.Visible : Visibility.Collapsed;
 

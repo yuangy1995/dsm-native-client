@@ -547,6 +547,30 @@ final class MacAppearanceTests: XCTestCase {
         XCTAssertEqual(store.fogTransparency, MacAppearanceStore.defaultFogTransparency)
         XCTAssertEqual(store.inkTransparency, MacAppearanceStore.defaultInkTransparency)
     }
+
+    func test强调蓝前景色与填充底色在浅深主题均满足可读对比度() throws {
+        func luminance(_ color: Color) throws -> Double {
+            let rgb = try XCTUnwrap(NSColor(color).usingColorSpace(.sRGB))
+            func channel(_ c: CGFloat) -> Double {
+                let v = Double(c)
+                return v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * channel(rgb.redComponent) + 0.7152 * channel(rgb.greenComponent) + 0.0722 * channel(rgb.blueComponent)
+        }
+        func contrastRatio(_ a: Color, _ b: Color) throws -> Double {
+            let la = try luminance(a), lb = try luminance(b)
+            return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+        }
+        for scheme in [ColorScheme.light, .dark] {
+            for highContrast in [false, true] {
+                let palette = MacAppearancePalette(scheme: scheme, increasedContrast: highContrast)
+                let textRatio = try contrastRatio(palette.accentText, palette.content)
+                XCTAssertGreaterThanOrEqual(textRatio, 4.5, "accentText 对比度不足：scheme=\(scheme), highContrast=\(highContrast), ratio=\(textRatio)")
+                let fillRatio = try contrastRatio(palette.accentFill, .white)
+                XCTAssertGreaterThanOrEqual(fillRatio, 4.5, "accentFill 白字对比度不足：scheme=\(scheme), ratio=\(fillRatio)")
+            }
+        }
+    }
 }
 
 /// 合成公开NSEvent属性验证事件路由，不伪造系统触控设备或连接真实NAS。

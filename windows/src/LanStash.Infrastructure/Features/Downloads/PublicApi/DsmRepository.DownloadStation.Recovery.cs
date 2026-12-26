@@ -156,6 +156,7 @@ public sealed partial class DsmRepository
                         {
                             DownloadActionKind.Pause => current.State == DownloadTaskState.Paused && DownloadLocation(current.Destination) == step.Location,
                             DownloadActionKind.Resume => (current.State is DownloadTaskState.Waiting or DownloadTaskState.Downloading or DownloadTaskState.Checking or DownloadTaskState.Seeding or DownloadTaskState.Finished) && DownloadLocation(current.Destination) == step.Location,
+                            DownloadActionKind.FinishSeeding => current.State == DownloadTaskState.Finished && DownloadLocation(current.Destination) == step.Location,
                             DownloadActionKind.EditDestination => step.Accepted && current.Destination == step.Destination,
                             _ => false,
                         };

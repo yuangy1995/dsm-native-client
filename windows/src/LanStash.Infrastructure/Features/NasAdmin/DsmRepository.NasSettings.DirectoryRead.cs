@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LanStash.Domain;
@@ -41,7 +42,7 @@ public sealed partial class DsmRepository
                 groups = Array.AsReadOnly(names.Select(item => item!).ToArray());
             }
             result.Add(new(kind, name!, id, DirectoryText(Field("description")), user ? DirectoryText(Field("email")) : null,
-                user ? DirectoryBoolean(Field("expired")) : null, groups, DirectoryBoolean(Field("can_edit")), DirectoryBoolean(Field("can_delete")))
+                user ? DirectoryExpired(Field("expired")) : null, groups, DirectoryBoolean(Field("can_edit")), DirectoryBoolean(Field("can_delete")))
             { IsCurrentAccount = user && string.Equals(name, _profile.Username, StringComparison.OrdinalIgnoreCase) });
         }
         return result.AsReadOnly();
@@ -53,4 +54,25 @@ public sealed partial class DsmRepository
         ? value : throw InvalidNasServiceSettings();
     private static bool? DirectoryBoolean(JsonNode? node) => node is null ? null : node is JsonValue scalar && scalar.TryGetValue<bool>(out var value)
         ? value : throw InvalidNasServiceSettings();
+    private static bool? DirectoryExpired(JsonNode? node)
+    {
+        if (node is null) return null;
+        if (node is JsonValue scalar)
+        {
+            if (scalar.TryGetValue<bool>(out var flag)) return flag;
+            if (scalar.TryGetValue<string>(out var text))
+            {
+                var trimmed = text.Trim();
+                if (trimmed.Equals("normal", StringComparison.OrdinalIgnoreCase)) return false;
+                if (trimmed.Equals("now", StringComparison.OrdinalIgnoreCase)) return true;
+                if (trimmed.Length == 0) return null;
+                if (DateOnly.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+                    return date < DateOnly.FromDateTime(DateTime.UtcNow);
+                if (DateTimeOffset.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var timestamp))
+                    return timestamp < DateTimeOffset.UtcNow;
+                return null;
+            }
+        }
+        throw InvalidNasServiceSettings();
+    }
 }

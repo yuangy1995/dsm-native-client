@@ -2,15 +2,15 @@
 
 本页保存匿名版本快照和方法级证据；条目日期代表原观察，不因文档整理而更新验证。仅明确归属的设备进入机器索引环境列表；相同版本不能证明同一设备。现行接口定义见[端点索引](../endpoints/INDEX.md)，机器字段见[兼容索引](../../../../contracts/private-api/compatibility.json)。
 
-证据等级定义见[发现与证据](../README.md#证据等级)。一次官方网页行为不代表原生客户端通过，合成 fixture 只验证约定形状。下列旧基线的 current 是历史登记状态，不表示已于今天重新检查设备。升级时保留旧行并以 historical/supersedes 串联，未知关系不猜测。
+证据等级定义见[发现与证据](../README.md#证据等级)。一次官方网页行为不代表原生客户端通过，合成 fixture 只验证约定形状。下列旧基线的 current 是历史登记状态，不表示已在最新日期重新检查设备。升级时保留旧行并以 historical/supersedes 串联，未知关系不猜测。
 
 ## 2026-07-29-lab-a-dsm-69057-u12
 
-环境：`lab-a-dsm-7-2-1-69057-u12-20260729`；别名 `lab-a`；基线 `current`；替代旧基线 `none`；观察日期 2026-07-29；DSM `7.2.1`，build `69057`，Update `12`；连接 QuickConnect HTTPS；账号权限类别与证书类别本次未判定、未单独登记。
+环境：`lab-a-dsm-7-2-1-69057-u12-20260729`；别名 `lab-a`；基线 `current`；替代旧基线 `none`；观察日期 2026-07-29；DSM `7.2.1`，build `69057`，Update `12`；连接 QuickConnect HTTPS；账号权限类别与证书类别当日未判定、未单独登记。
 
 套件：`dsm-core` DSM `7.2.1-69057 Update 12`（已登录信息中心可见）；`file-station` `1.4.1-1559`；`storage-manager` `1.0.0-0017`；`storage-analyzer` `2.1.0-0620`；`download-station` `4.1.2-5012`；`virtual-machine-manager` `2.6.5-12202`；`container-manager` `24.0.2-1535`；`synology-chat-server` `2.4.1-22111`；`synology-photos` `1.8.2-10090`（均为已登录套件中心详情可见）。
 
-证据：来源为已登录 DSM 信息中心及套件中心，只复核版本；方法证据继承 2026-07-23 至 07-27 已登记发现。仅此记录归属 lab-a/current。QuickConnect 既有 behavior-verified、各读取/写入等级仍按机器索引的方法结论；本次未重新验证 API。2026-08-02 容器/VMM 页面观察未取得可提升等级的请求；08-03 ZRAM 控件仅 static、Chat 已读发现未成功。没有新的升级或 supersedes 关系。
+证据：来源为已登录 DSM 信息中心及套件中心，只复核版本；方法证据继承 2026-07-23 至 07-27 已登记发现。仅此记录归属 lab-a/current。QuickConnect 既有 behavior-verified、各读取/写入等级仍按机器索引的方法结论；当日未重新验证 API。2026-08-02 容器/VMM 页面观察未取得可提升等级的请求；08-03 ZRAM 控件仅 static、Chat 已读发现未成功。没有新的升级或 supersedes 关系。
 
 ## 2026-09-09-admin-chat-observation
 
@@ -24,7 +24,7 @@
 
 环境：发现日期 2026-09-09；环境标识与别名待用户确认与既有 lab-a 的关系，版本相同不能证明设备相同；未建立正式基线，不修改旧记录；DSM 7.2.1，build/Update 69057 / 12，fullversion `69057-s12`，来源为官方 get_user_service 响应 Session 中的 productversion、version、smallfixnumber；权限：用户提供非管理员，响应 is_admin=false、isLogined=true；连接 QuickConnect HTTPS，直连或中继未单独核实；证书与架构未核实；未绕过浏览器安全提示。
 
-套件：File Station `1.4.1-1559`；Synology Chat Server `2.4.1-22111`；Download Station `4.1.2-5012`；Synology Drive `3.5.0-26085`；Synology Photos `1.8.2-10090`；Container Manager / VMM：本次返回列表未提供可核实版本，未验证。
+套件：File Station `1.4.1-1559`；Synology Chat Server `2.4.1-22111`；Download Station `4.1.2-5012`；Synology Drive `3.5.0-26085`；Synology Photos `1.8.2-10090`；Container Manager / VMM：当日返回列表未提供可核实版本，未验证。
 
 证据：来源为官方 get_user_service、Package.list 及 get_ui_config；非管理员与同日管理员对照。AppPrivilege 的应用授权与 is_admin 管理入口需区分：管理员菜单可有未列入 AppPrivilege 的容器/控制面板，不能据此让管理员绕过所有套件授权。纠正浏览器账号后，普通账号 VMM 应用键为 true，但官方 VMM 仍拒绝具体操作；先前账号不一致的观察不能证明 App 误显示，也未验证具体 VMM 请求。管理员应用定义另声明 Container Manager `24.0.2-1535`、VMM `2.6.5-12202`，不冒充安装详情。未修改权限；网页自行发送 UserSettings.apply，未读/重放正文。用户补充 VMM 手工安装且非官方支持机型，仅为环境限制，不是硬件验证。
 
@@ -32,13 +32,13 @@
 
 环境：待归属观察，不因版本相同认定为既有设备；别名待核实与既有 lab-a 的关系；基线待核实，不新增 current；替代旧基线 `none`；发现日期 2026-09-09；DSM 7.2.1 / 69057 / 12（官方初始化响应核实）；架构未验证；连接具体直连或中继类别未验证；证书未验证；权限：DSM 管理员，Photos 共享空间权限为 none，不因管理员身份推断照片权限。
 
-套件：synology-photos `1.8.2-10090`，运行中，本次 Setting.Admin.get 响应核实。
+套件：synology-photos `1.8.2-10090`，运行中，当日 Setting.Admin.get 响应核实。
 
 证据：来源为官方 Photos 页面、能力发现及 Setting.Admin.get。read-verified：个人时间线/项目/文件夹和分类结构，Folder.get 根目录成功、Album.list 成功但为空；详情/视频流已观察，原件最小 Range 返回 206 后取消正文。Item 目录最高 v6 不等于列表应使用 v6，官方列表实际 v4。共享角色为 none，共享空间成功读取、App 自身会话和写入未验证，不冒用 lab-a。
 
 ## 2026-09-10-container-read-observation
 
-环境：待归属观察，不冒用既有基线；别名与 lab-a 关系未确认；不建立 current 基线；替代旧基线 `none`；发现日期 2026-09-10；DSM 版本 / build / Update 待本次核实；架构未验证；连接 QuickConnect，直连或中继未验证；证书未验证；权限待核实；已登录会话可打开 Container Manager。
+环境：待归属观察，不冒用既有基线；别名与 lab-a 关系未确认；不建立 current 基线；替代旧基线 `none`；发现日期 2026-09-10；DSM 版本 / build / Update 当日待核实；架构未验证；连接 QuickConnect，直连或中继未验证；证书未验证；权限待核实；已登录会话可打开 Container Manager。
 
 套件：container-manager，版本待核实，官方页面可打开。
 
@@ -46,9 +46,9 @@
 
 ## 2026-09-10-photos-deletion-observation
 
-环境：环境标识与别名待确认与既有 lab-a 的关系；不新增 current 基线；替代旧基线：不覆盖既有记录；发现日期 2026-09-10；DSM 7.2.1 / 69057 / 12，本轮再次核对；架构未验证；连接 QuickConnect 域名，直连／中继未验证；证书未验证；权限：前轮为管理员，本轮仍单独检查目标目录权限。
+环境：环境标识与别名待确认与既有 lab-a 的关系；不新增 current 基线；替代旧基线：不覆盖既有记录；发现日期 2026-09-10；DSM 7.2.1 / 69057 / 12，当日再次核对；架构未验证；连接 QuickConnect 域名，直连／中继未验证；证书未验证；权限：既有会话为管理员，当日仍单独检查目标目录权限。
 
-补充版本：Synology Photos `1.8.2-10090`，原记录说明本轮再次核对；DSM 7.2.1 / build 69057 / Update 12 按原环境元数据。
+补充版本：Synology Photos `1.8.2-10090`，原记录说明当日再次核对；DSM 7.2.1 / build 69057 / Update 12 按原环境元数据。
 
 证据：来源为明确授权的个人空间唯一合成 PNG，官方上传后再次核对身份/权限，只提交一次 BackgroundTask.File.delete（folder_id=[]）。behavior-verified 仅限该单项：任务由 waiting 到 done，error/skip=0，Item.get v5 及网页刷新后原件均为空；未删除既有照片、目录或回收站内容。回收站开关为 true 不证明恢复成功；App 会话/重启、未知结果、批量、其他角色与实际恢复未验证，不写入旧 lab-a verification。
 
@@ -60,7 +60,7 @@
 
 ## 2026-09-16-quickconnect-client-observation
 
-环境：待归属客户端观察，不新建 DSM 版本基线；别名待核实，不推断与既有 lab-a 的关系；基线未归属，替代旧基线 `none`；发现日期 2026-09-16；DSM 版本 / build / Update 未验证；未登录 NAS；相关套件完整版本未验证；本次访问未认证 QuickConnect 控制面与 SYNO.API.Info；客户端平台 Windows x64 / .NET 10；连接与证书类别：官方 QuickConnect HTTPS / 系统证书信任；权限类别：未认证，不发送 NAS 账号、密码或会话。
+环境：待归属客户端观察，不新建 DSM 版本基线；别名待核实，不推断与既有 lab-a 的关系；基线未归属，替代旧基线 `none`；发现日期 2026-09-16；DSM 版本 / build / Update 未验证；未登录 NAS；相关套件完整版本未验证；该观察访问未认证 QuickConnect 控制面与 SYNO.API.Info；客户端平台 Windows x64 / .NET 10；连接与证书类别：官方 QuickConnect HTTPS / 系统证书信任；权限类别：未认证，不发送 NAS 账号、密码或会话。
 
 证据：来源为客户端 get_server_info 只读复验及官方 connect_lib 静态转介逻辑。全球入口 errno=4/suberrno=0/sites:string[]，通过域名白名单的区域入口返回 errno=0、ds_state=CONNECTED 和连接候选；Windows 登录前 SYNO.API.Info 探测通过。未提交凭据，完整登录、DSM 版本和设备归属未确认，不新增版本兼容结论。
 
@@ -82,7 +82,7 @@
 
 ## 2026-09-17-vmm-settings-read-observation
 
-环境：别名与基线待归属，不根据页面名称推断 lab-a；替代旧基线 `none`；发现日期 2026-09-17；DSM 版本 / build / Update 待当前页面核实，此前同日观察为 7.2.1 / 69057 / 12；架构未验证；连接已登录 Chrome 官方 DSM，QuickConnect，直连/中继未验证；证书未验证；权限待当前页面核实；不读取账号值。
+环境：别名与基线待归属，不根据页面名称推断 lab-a；替代旧基线 `none`；发现日期 2026-09-17；DSM 版本 / build / Update 待页面核实，同日稍早观察为 7.2.1 / 69057 / 12；架构未验证；连接已登录 Chrome 官方 DSM，QuickConnect，直连/中继未验证；证书未验证；权限待当前页面核实；不读取账号值。
 
 套件：virtual-machine-manager，版本与运行状态待核实。
 
@@ -90,7 +90,7 @@
 
 ## 2026-09-19-container-lifecycle-read-observation
 
-环境：待归属观察，不建立 current 基线；别名未确认，不按页面名称或版本推断 lab-a；基线待归属；替代旧基线 `none`；发现日期 2026-09-19；DSM 7.2.1 / 69057 / 12，本轮官方 System.info 的 firmware_ver；架构未验证；连接用户登录的 Chrome 官方 DSM，经 QuickConnect，直连/中继未验证；证书未验证；权限：管理员，官方当前页面 Session.is_admin 原生布尔为 true。
+环境：待归属观察，不建立 current 基线；别名未确认，不按页面名称或版本推断 lab-a；基线待归属；替代旧基线 `none`；发现日期 2026-09-19；DSM 7.2.1 / 69057 / 12，当日官方 System.info 的 firmware_ver；架构未验证；连接用户登录的 Chrome 官方 DSM，经 QuickConnect，直连/中继未验证；证书未验证；权限：管理员，官方当前页面 Session.is_admin 原生布尔为 true。
 
 套件：container-manager `24.0.2-1535`（官方页面正常打开，当前官方 Package.list v2 的版本字段）。
 
@@ -106,13 +106,13 @@
 
 ## 2026-09-20-vmm-creation-read-observation
 
-环境：日期 2026-09-20；匿名设备、基线状态、替代基线：待归属、待归属、none；DSM / build / Update：同日网络观察已核实 7.2.1 / 69057 / Update 12，本轮有变化则另记；套件：Virtual Machine Manager（Virtualization）同日已核实 `2.6.5-12202`；架构与证书类别未独立核实；连接方式与权限：既有 Chrome 官方 DSM，HTTPS QuickConnect 入口，同日已核实管理员。
+环境：日期 2026-09-20；匿名设备、基线状态、替代基线：待归属、待归属、none；DSM / build / Update：同日网络观察已核实 7.2.1 / 69057 / Update 12，有变化则另记；套件：Virtual Machine Manager（Virtualization）同日已核实 `2.6.5-12202`；架构与证书类别未独立核实；连接方式与权限：既有 Chrome 官方 DSM，HTTPS QuickConnect 入口，同日已核实管理员。
 
 证据：来源为官方创建表单/静态代码、只读选项，以及随后明确授权的单台隔离创建。behavior-verified 仅限一次 Guest.create v1：1 CPU、512 MiB、10 GiB 空白盘、Linux/UEFI、断网、无ISO、无自动启动且创建后关机；data.task_id 字符串。read-verified：Cluster.get_total_progress v1 按主机/任务两层对象精确匹配该任务，finish/success/progress 及 data.guest_id，Guest.get v2/get_setting v1 核对配置。任务消失不能当成功或重发。内部 get/get_setting/list 的 vram_size 为 KiB，create/set 为 MiB（set 仅 static），vdisk_size 为 GiB。09-21 只读复验能力与 ISO online/healthy；不代表 App 创建、开机或其他预设通过。
 
 ## 2026-09-20-vmm-network-read-observation
 
-环境：别名与基线待归属，替代旧基线 `none`；日期 2026-09-20；DSM 7.2.1 / 69057 / Update 12，本轮 Info Center 可见版本已核实；架构未验证；连接已登录 Chrome 官方 DSM，HTTPS QuickConnect 入口，未独立区分直连/中继；证书未验证；权限：管理员，官方脚本使用的 `_S("is_admin")` 标记为 true，不记录账号。
+环境：别名与基线待归属，替代旧基线 `none`；日期 2026-09-20；DSM 7.2.1 / 69057 / Update 12，当日 Info Center 可见版本已核实；架构未验证；连接已登录 Chrome 官方 DSM，HTTPS QuickConnect 入口，未独立区分直连/中继；证书未验证；权限：管理员，官方脚本使用的 `_S("is_admin")` 标记为 true，不记录账号。
 
 套件：virtual-machine-manager `2.6.5-12202`（官方 Package.list v2 / 当前管理页面可用；未记录未经返回的套件运行字段）。
 
@@ -128,13 +128,13 @@
 
 ## 2026-09-21-vmm-console-resource-observation
 
-环境：日期 2026-09-21；匿名设备、基线状态、替代基线：待归属、待归属、none；DSM / build / Update：同会话既有记录 7.2.1 / 69057 / Update 12，本次尚未重读系统版本；套件：既有记录 Virtualization `2.6.5-12202`，本次核对其已加载/同源静态资源；架构与证书类别未独立核实；连接与权限：Chrome 既有 HTTPS QuickConnect 会话，先前管理员记录，本次只读。
+环境：日期 2026-09-21；匿名设备、基线状态、替代基线：待归属、待归属、none；DSM / build / Update：同会话既有记录 7.2.1 / 69057 / Update 12，当日未重读系统版本；套件：既有记录 Virtualization `2.6.5-12202`，当日核对其已加载/同源静态资源；架构与证书类别未独立核实；连接与权限：Chrome 既有 HTTPS QuickConnect 会话，先前管理员记录，当日只读。
 
 证据：来源为不指定 VM、autoconnect=false 的官方 noVNC 研究页。static：app_alias/app_id 的同源 WebSocket 路径、窗口绑定及资源相对路径。read-verified：语言 zh.json、铃声 bell.oga、样式与图标读取，32 像素套件图标为 image/png；资源版本参数与先前 2.6.5-12202 记录一致。未连接 VM、未修改门户，真实别名部署与 VNC 画面未验证；Windows CSP/原生桥合成结果不升级该环境等级。
 
 ## 2026-09-26-nas-settings-read-observation
 
-环境：日期 2026-09-26；DSM 版本 / build / Update 未完整核实；官方已加载静态资源版本为 `69057-s12`，不能代替系统版本读取；相关套件：本次只涉及 DSM Core，未读取或验证套件版本；连接类别：Chrome 中现有 QuickConnect 直连页面；权限类别：可打开官方系统管理页面，未独立核实账号角色；证书类别未独立核实；设备归属待核实，不据历史会话认定同一设备。
+环境：日期 2026-09-26；DSM 版本 / build / Update 未完整核实；官方已加载静态资源版本为 `69057-s12`，不能代替系统版本读取；相关套件：当日只涉及 DSM Core，未读取或验证套件版本；连接类别：Chrome 中现有 QuickConnect 直连页面；权限类别：可打开官方系统管理页面，未独立核实账号角色；证书类别未独立核实；设备归属待核实，不据历史会话认定同一设备。
 
 证据：来源为官方控制面板自然请求。read-verified：User.list v1 的 expired=normal/now，PowerSchedule.load v1 的独立 poweron/poweroff 数组，CurrentConnection.list 的 items/systime/total 容器；PID 与星期编码当时未核实。Process/ProcessGroup 及整数 PID 仅取第三方 mikespub 原始 Schema 候选，不是 Synology 官方或当前 NAS 读取证据。没有手动保存/运行/删除；页面自然发送 Led.Brightness.update，副作用未核实。
 
@@ -142,7 +142,7 @@
 
 ## 2026-09-27-nas-settings-live-validation
 
-环境：发现日期 2026-09-27（与前一日连续工作）；DSM 7.2.1，build / Update 69057 / 12；浏览器连接类别：现有 QuickConnect 直连；客户端连接类别：已保存的局域网连接；证书类别、设备架构未独立核实；权限类别：官方页面可访问系统管理，修复包已恢复管理员菜单与读取；相关套件：本轮只验证 DSM Core，不将套件版本或写操作标为已验证。
+环境：发现日期 2026-09-27（与前一日连续工作）；DSM 7.2.1，build / Update 69057 / 12；浏览器连接类别：现有 QuickConnect 直连；客户端连接类别：已保存的局域网连接；证书类别、设备架构未独立核实；权限类别：官方页面可访问系统管理，修复包已恢复管理员菜单与读取；相关套件：当日只验证 DSM Core，不将套件版本或写操作标为已验证。
 
 证据：来源为官方 DSM 读取和原生 App 会话对照；设备仍待归属，不改 lab-a。read-verified：CurrentConnection.list 数字 PID、TaskScheduler.get v4、PowerSchedule.load v1 数字星期、Process/ProcessGroup v1 结构。App 的 GET/POST 摘要均返回成功但 isLogined=false、空权限表；该摘要无效，不能冒充已登录无权限，也不能单独断言全部会话过期。isLogined=true 的合法空表仍拒绝。修复包五个页面只读点击通过；退出/重连成功为用户后续反馈，Agent 工具中断不算退出通过。未执行真实配置写入。
 
@@ -174,7 +174,7 @@
 
 ## 2026-10-01-photos-remaining-observation
 
-环境：`photos-remaining-observation-20261001`；别名待归属，延续此前 Photos 观察，不推断与 lab-a 的关系；基线为观察记录，不注册 current 设备基线；替代旧基线 `none`；不是已确认的设备升级；发现日期 2026-10-01；DSM 版本 / build / Update 未验证；架构未验证；连接已登录 HTTPS 网页会话，连接类别未验证；证书未验证；权限：可读取个人照片空间，不推断管理员权限。
+环境：`photos-remaining-observation-20261001`；别名待归属，延续 2026-09-28 Photos 观察，不推断与 lab-a 的关系；基线为观察记录，不注册 current 设备基线；替代旧基线 `none`；不是已确认的设备升级；发现日期 2026-10-01；DSM 版本 / build / Update 未验证；架构未验证；连接已登录 HTTPS 网页会话，连接类别未验证；证书未验证；权限：可读取个人照片空间，不推断管理员权限。
 
 套件：`synology-photos`，版本未验证，官方页面可读取；关于窗口未显示完整版本。
 
@@ -200,9 +200,9 @@
 
 ## 2026-10-02-file-station-settings-read-fix
 
-环境：待归属观察，不注册 current 基线；别名未确认与既有 lab-a 的关系，不按版本推断；基线待归属；替代旧基线 `none`；发现日期 2026-10-02；DSM 7.2.1 / 69057 / 12，官方信息中心本轮显示；架构未验证；连接已登录的 Chrome 官方页面，具体链路类别未验证；证书未验证；权限：可读取 File Station 设置及用户/群组名单，DSM 管理员身份未独立核实。
+环境：待归属观察，不注册 current 基线；别名未确认与既有 lab-a 的关系，不按版本推断；基线待归属；替代旧基线 `none`；发现日期 2026-10-02；DSM 7.2.1 / 69057 / 12，官方信息中心当日显示；架构未验证；连接已登录的 Chrome 官方页面，具体链路类别未验证；证书未验证；权限：可读取 File Station 设置及用户/群组名单，DSM 管理员身份未独立核实。
 
-套件：file-station `1.4.1-1559`，官方页面可用，未操作服务状态；官方套件中心详情本轮显示。
+套件：file-station `1.4.1-1559`，官方页面可用，未操作服务状态；官方套件中心详情当日显示。
 
 证据：来源为官方 File Station 只读请求及对应脚本。read-verified：本机账号/群组 uid/gid 数字字符串、权限布尔、限速 notexist 未配置状态。草稿取消，没有设置或权限写入。
 
@@ -212,17 +212,17 @@
 
 套件：dsm-core `7.2.1-69057 Update 12`，不操作运行状态，套件按实际覆盖追加。
 
-证据：来源为官方管理页面导航、必要请求与前端静态绑定。已读验 ZRAM.get 的 enable_zram、BeepControl 支持位、FanSpeed 字段、Package.Server.list v2 和已安装清单 available_operation 对象；21 页可见不等于每项响应均读验。防火墙通知语义、区域格式、电源计划 save、ZRAM/NeedReboot 写、套件安装/队列/设置/来源管理参数仅 static；Setting.get/set 此轮未核实真实响应。未执行真实配置、安装或其他写操作，字段定义见对应端点。
+证据：来源为官方管理页面导航、必要请求与前端静态绑定。已读验 ZRAM.get 的 enable_zram、BeepControl 支持位、FanSpeed 字段、Package.Server.list v2 和已安装清单 available_operation 对象；21 页可见不等于每项响应均读验。防火墙通知语义、区域格式、电源计划 save、ZRAM/NeedReboot 写、套件安装/队列/设置/来源管理参数仅 static；Setting.get/set 当日未核实真实响应。未执行真实配置、安装或其他写操作，字段定义见对应端点。
 
 ## 2026-10-03-chat-five-features-observation
 
 环境：待归属观察；别名未重新确认，不以地址或相同版本推定设备；基线为观察记录，非 current；替代旧基线 `none`；日期 2026-10-03；DSM 版本 / build / Update：官方页面 Session 再次读取为 7.2.1 / 69057 / 12；架构未验证；连接已登录官方网页，QuickConnect 直连；证书未单独记录，不绕过浏览器或系统证书检查；权限：具有 Chat 使用权限的管理员，官方 Session.is_admin=true；Chat 套件完整版本：官方 Chat Utils.getChatVersion() 当前读取为 `2.4.1-22111`。
 
-证据：来源为官方 Chat 页面读取及用户明确授权的本轮合成消息/回复/投票。read-verified：定位/线程分页、Post.search、编辑设置、投票选择、last_view_at；behavior-verified：合成消息编辑、线程回复、投票创建/选择和 Channel.view 后会话时间推进。Post.Subscribe.view 为 observed：仅回执，不等于线程未读数改变；failed：投票 options JSON 文本返回 117、choices 字符串数组返回 101，改 text 对象数组成功。未验证普通用户、其他套件版本或中继。
+证据：来源为官方 Chat 页面读取及用户明确授权的当日合成消息/回复/投票。read-verified：定位/线程分页、Post.search、编辑设置、投票选择、last_view_at；behavior-verified：合成消息编辑、线程回复、投票创建/选择和 Channel.view 后会话时间推进。Post.Subscribe.view 为 observed：仅回执，不等于线程未读数改变；failed：投票 options JSON 文本返回 117、choices 字符串数组返回 101，改 text 对象数组成功。未验证普通用户、其他套件版本或中继。
 
 ## 2026-10-03-chat-pinned-read-observation
 
-环境：待归属观察，别名未重新确认；基线为观察记录，非 current，替代旧基线 `none`；日期 2026-10-03；DSM 版本 / build / Update：官方 Session 当前读取为 7.2.1 / 69057 / 12；架构未验证；连接已登录官方网页；同日先前记录为 QuickConnect 直连，本轮未重测链路；证书未单独记录，不绕过证书检查；权限：管理员，具有 Chat 使用权限，Session.is_admin=true；套件：Synology Chat Server `2.4.1-22111`，运行中；证据来源为官方 Chat WebAPI.sendPromise 的 Post_search 只读请求，以及 Session 和 Utils.getChatVersion。
+环境：待归属观察，别名未重新确认；基线为观察记录，非 current，替代旧基线 `none`；日期 2026-10-03；DSM 版本 / build / Update：官方 Session 当前读取为 7.2.1 / 69057 / 12；架构未验证；连接已登录官方网页；同日先前记录为 QuickConnect 直连，该项未重测链路；证书未单独记录，不绕过证书检查；权限：管理员，具有 Chat 使用权限，Session.is_admin=true；套件：Synology Chat Server `2.4.1-22111`，运行中；证据来源为官方 Chat WebAPI.sendPromise 的 Post_search 只读请求，以及 Session 和 Utils.getChatVersion。
 
 证据：来源为官方 Post.search 与 Session/Utils.getChatVersion。failed：channel_id 加 has=[pin] 返回其他会话；read-verified：in 数字会话数组正确限制结果，含 search_results、offset/limit/total。未设置/取消置顶、未调用 Channel.view。
 
@@ -236,7 +236,7 @@
 
 ## 2026-10-03-package-center-followup
 
-环境：待归属观察，不注册 current 基线；别名与既有 lab-a 的关系未确认；基线待归属；替代旧基线 `none`；发现日期 2026-10-03；DSM 7.2.1，build 69057，Update 12；架构未验证；连接用户已登录 Chrome，QuickConnect 直连地址类别，不保存地址；证书未验证；权限：可访问管理页面并完成本次套件更新，角色未另行读取。
+环境：待归属观察，不注册 current 基线；别名与既有 lab-a 的关系未确认；基线待归属；替代旧基线 `none`；发现日期 2026-10-03；DSM 7.2.1，build 69057，Update 12；架构未验证；连接用户已登录 Chrome，QuickConnect 直连地址类别，不保存地址；证书未验证；权限：可访问管理页面并完成当日套件更新，角色未另行读取。
 
 套件：dsm-core `7.2.1-69057 Update 12`（不改变系统运行状态，信息中心当日重新读取）；MediaServer / 媒体服务器 `2.2.1-3406` → `2.2.2-3412`（更新后官方页面显示“已启动”，唯一获授权更新目标，Synology Inc. 官方套件）。
 
@@ -246,17 +246,17 @@
 
 环境：待归属观察，不注册 current 基线；别名与历史 lab-a 关系未确认；基线待归属；替代旧基线 `none`；发现日期 2026-10-03；DSM 7.2.1，build 69057，Update 12；架构未验证；连接浏览器为 QuickConnect 直连类别；测试应用显示局域网连接，不记录地址；证书未验证；权限：能查看官方套件中心，未额外读取角色。
 
-套件：ActiveInsight / Active Insight `3.0.5-24122`（本轮不改变状态，用户截图与当前客户端清单；官方候选 install_type 为 system）；SynologyPhotos / Synology Photos `1.8.2-10090`（本轮不改变状态，当前客户端已安装清单）；没有更改照片或套件。
+套件：ActiveInsight / Active Insight `3.0.5-24122`（当日不改变状态，用户截图与当前客户端清单；官方候选 install_type 为 system）；SynologyPhotos / Synology Photos `1.8.2-10090`（当日不改变状态，当前客户端已安装清单）；没有更改照片或套件。
 
-证据：来源为官方已安装清单、静态分支、用户反馈与原生测试包。read-verified：ActiveInsight 候选 install_type=system；允许系统类型缺省 volume_list 仅为官方静态分支，没有本轮真实 Installation.check 响应或更新。照片观察是刷新后旧操作错误提示残留，源码修正错误归属与终态清理；最初失败操作未确认，不能声称具体媒体/保存/分享/转换接口已复验。未继续更新其他套件、未修改照片。
+证据：来源为官方已安装清单、静态分支、用户反馈与原生测试包。read-verified：ActiveInsight 候选 install_type=system；允许系统类型缺省 volume_list 仅为官方静态分支，当日无真实 Installation.check 响应或更新。照片观察是刷新后旧操作错误提示残留，源码修正错误归属与终态清理；最初失败操作未确认，不能声称具体媒体/保存/分享/转换接口已复验。未继续更新其他套件、未修改照片。
 
 ## 2026-10-06-container-vmm-api-read-observation
 
-环境：待归属，不凭相同版本推定为历史 lab-a；别名待核实与历史设备关系；基线待归属观察，不新增 current 基线；替代旧基线 `none`；尚未确认升级关系；发现日期 2026-10-06；DSM 7.2.1，官方信息中心当前显示；build 69057；Update 12；架构类别未知，本次仅在兼容必要时核实；连接 Chrome 既有 HTTPS QuickConnect 直连域名，仅记录连接类别；证书尚未独立核实；权限：已登录且可见控制面板与套件中心管理视图，群组角色未独立核实。
+环境：待归属，不凭相同版本推定为历史 lab-a；别名待核实与历史设备关系；基线待归属观察，不新增 current 基线；替代旧基线 `none`；尚未确认升级关系；发现日期 2026-10-06；DSM 7.2.1，官方信息中心当前显示；build 69057；Update 12；架构类别未知，仅在兼容必要时核实；连接 Chrome 既有 HTTPS QuickConnect 直连域名，仅记录连接类别；证书尚未独立核实；权限：已登录且可见控制面板与套件中心管理视图，群组角色未独立核实。
 
 套件：`container-manager` `24.0.2-1535`（正在运行，官方套件中心“安装的版本”当前显示，应用已打开）；`virtual-machine-manager` `2.6.5-12202`（正在运行，官方套件中心“安装的版本”当前显示，既有应用窗口存在）；未连接任何 VM 控制台。
 
-证据：来源为官方版本页面、自然请求与当前 MainVue.js/virtualization.js。read-verified：Docker Container/Network/Image.list、Registry.get v1、Project.list v1 空对象及 Virtualization.Cluster.get v2；非空项目字段仍仅 static。Container profile、Project CRUD/流式操作、VMM get/set/delete/pwr_ctl/映像/网络等方法的本轮补充均 static；不得把其他日期的 Guest 读取或受控创建算成本轮行为。未操作真实资源或连接 VM。
+证据：来源为官方版本页面、自然请求与当前 MainVue.js/virtualization.js。read-verified：Docker Container/Network/Image.list、Registry.get v1、Project.list v1 空对象及 Virtualization.Cluster.get v2；非空项目字段仍仅 static。Container profile、Project CRUD/流式操作、VMM get/set/delete/pwr_ctl/映像/网络等方法的当日补充均 static；不得把其他日期的 Guest 读取或受控创建算成当日行为。未操作真实资源或连接 VM。
 
 ## 2026-10-07-photos-rotation-observation
 
@@ -264,7 +264,7 @@
 
 套件：synology-photos `1.8.2-10090`（2026-10-03 记录；当前待复核），不改变状态，仅静态核对。
 
-证据：来源为官方已加载静态回调。static：旋转成功分支刷新布局和缩略图；显示尺寸不能替代原始分辨率，也不能凭宽高交换认定成功。未执行 NAS 旋转，Photos 完整版本为前次记录、当前未复核。
+证据：来源为官方已加载静态回调。static：旋转成功分支刷新布局和缩略图；显示尺寸不能替代原始分辨率，也不能凭宽高交换认定成功。未执行 NAS 旋转，Photos 完整版本沿用 2026-10-03 记录、当日未复核。
 
 ## 2026-10-07-vmm-power-read-observation
 
@@ -292,7 +292,7 @@
 | Photos 官方脚本 | 已加载 react_bundle.js 对最近添加执行 Math.floor(indexed_time / 1e3)，并把过滤秒边界乘 1000；不按数值猜单位 | static |
 | Photos 主流程 | 修复后的应用读取授权、时间线、项目、首张缩略图、个人根目录/子目录、相册和本人分享列表均成功；缩略图仅内存使用并清除 | read-verified |
 | Chat | 官方 Post.list v5 同页包含 normal/file/system/vote；file 的 file_props 是对象，normal 样本未含该字段。原 Windows 将已属于消息树的节点重挂 JsonArray 会抛异常；修复后应用三个会话消息页读取成功 | read-verified；解析错误另有正式合成回归 |
-| 下载 | 官方网页使用 DownloadStation2，不能当公开 Task.list 的证据。应用公开 Task.list、Statistic.getinfo、Info.getconfig/getinfo、Schedule.getconfig、RSS.Site.list 均成功；活动/设置/RSS 分区 Available。随后使用用户原测试包的 Infrastructure DLL 做同会话只读对照，下载也成功，因此截图中的下载失败本次未稳定复现；数字字符串/null 兼容是独立的已知解析改进，不冒称实机根因 | read-verified |
+| 下载 | 官方网页使用 DownloadStation2，不能当公开 Task.list 的证据。应用公开 Task.list、Statistic.getinfo、Info.getconfig/getinfo、Schedule.getconfig、RSS.Site.list 均成功；活动/设置/RSS 分区 Available。随后使用用户原测试包的 Infrastructure DLL 做同会话只读对照，下载也成功，因此截图中的下载失败当日未稳定复现；数字字符串/null 兼容是独立的已知解析改进，不冒称实机根因 | read-verified |
 | VMM | 官方 Plan.list v2 成功返回 protect_ids=[]。旧包同会话保护分区 Failed，当前修复后公开虚拟机/主机/存储/网络/映像和内部保护六分区全部 Available | read-verified |
 
 <a id="2026-10-22-dsm-update-observation"></a>
@@ -312,7 +312,17 @@
 证据：`read-verified` 覆盖跨版本已下载状态与前置检查只读结构：
 - `SYNO.API.Info` 发现 `SYNO.Core.Upgrade` v1–2、`SYNO.Core.Upgrade.PreCheck` v1–2、`SYNO.Core.Upgrade.Server` v1–4、`SYNO.Core.Upgrade.Server.Download` v1–2（`path="entry.cgi"`, `requestFormat="JSON"`）。
 - `SYNO.Core.Upgrade.basic_status` v1 与 `status(feasibility_check=true)` v1 返回 `status="ready_upgrade"`、`allow_upgrade=true`、`target="update"`，`patch_info` 含 `buildnumber=72806`、`smallfixnumber=11`、`upgradetype="dsm"`、`reboot=true`（布尔值）、`restart_all=false`、`restart_some=false`。
-- `SYNO.Core.Upgrade.PreCheck.start` v2（`lang="chs"|"enu"`、`type="server"`）返回 `eulacheck:Boolean`、`precheck:Boolean`、`precheck_info:{can_continue:Boolean, leading_note:String, message:String}`；本次实测因不兼容套件返回 `precheck=true`、`can_continue=false`，`message` 为带 `<style>` 与 `<div class='updater-precheck-*'>` 的 HTML 片段。
+- `SYNO.Core.Upgrade.PreCheck.start` v2（`lang="chs"|"enu"`、`type="server"`）返回 `eulacheck:Boolean`、`precheck:Boolean`、`precheck_info:{can_continue:Boolean, leading_note:String, message:String}`；2026-12-01 实测因不兼容套件返回 `precheck=true`、`can_continue=false`，`message` 为带 `<style>` 与 `<div class='updater-precheck-*'>` 的 HTML 片段。
 - `SYNO.Core.Upgrade.check_having_upgradeable_drives` v1（`upgrade_to={base:72806,nano:11}`）返回布尔值 `false`。
 
 `static`：官方 `admin_center.js` 中 `precheckUpgrade`、`ShowEulaBeforeUpgrade`、`ShowWarningBeforeUpgrade` 与 `performUpgrade` 确认：大版本 `upgradetype="dsm"` 安装前须调用 `PreCheck.start` v2；`eulacheck && eulacheck_content` 须先同意服务条款；`precheck_info.can_continue !== true` 为硬阻断不得继续；`can_continue === true` 且含 `message` 须展示额外警告并由用户确认；最终提交命令同样为 `SYNO.Core.Upgrade.start` v1（`force=true`、`type="server"`）。跨版本真实安装、EULA 弹窗实测、软警告确认后实际提交与重启回读均未验证。
+<a id="2026-12-25-full-api-static-discovery"></a>
+## 2026-12-25 全量只读能力与官方前端静态发现
+
+环境：待归属观察，不与既有 `lab-a` 合并，不新增或替换机器 `current` 基线；替代旧基线 `none`；发现日期 `2026-12-25`（北京时间）；DSM `7.2.1`，build `69057`，Update `13`（`fullversion="69057-s13"`，来自官方 `SYNO.SDS.Session` 白名单字段）；架构与证书类别未独立核实；连接为已登录 Chrome 官方 DSM 同源 HTTPS 会话；权限：管理员（`isLogined=true`、`is_admin=true`），不记录主机、域名、账号、SID、Cookie 或 SynoToken。
+
+套件（来自只读 `SYNO.Core.Package` `list` v2，共 51 个已安装套件，其中 46 个运行中、4 个已停止、1 个启动失败）：`AIConsole` `1.2.0-0480`、`ActiveInsight` `3.0.6-24124`、`AudioStation` `7.1.1-5604`、`BrowserBox` `3.9.3`、`Chat` `2.4.1-22111`、`CloudSync` `2.7.3-2721`、`CodecPack` `3.1.0-3005`、`ContainerManager` `24.0.2-1535`、`DhcpServer` `1.0.4-0054`、`DirectoryServer` `2.4.59-2835`、`DownloadStation` `4.1.2-5012`、`FileStation` `1.4.1-1559`、`HybridShare` `1.4.1-1512`、`HyperBackup` `4.1.2-4045`、`LogCenter` `1.3.0-1667`、`MediaServer` `2.2.2-3412`、`OAuthService` `1.1.6-0113`、`QuickConnect` `1.0.10-0187`、`ReplicationService` `1.3.0-0505`、`SMBService` `4.15.13-2503`、`ScsiTarget` `1.0.12-0338`、`SecureSignIn` `1.1.7-0455`、`SnapshotReplication` `7.4.5-1698`、`Spreadsheet` `3.7.1-22585`、`StorageAnalyzer` `2.1.0-0620`、`StorageManager` `1.0.0-0017`、`SynoFinder` `1.7.0-0704`、`SynologyApplicationService` `1.8.2-20726`、`SynologyDrive` `3.5.0-26085`、`SynologyPhotos` `1.9.1-10928`、`UniversalViewer` `1.4.0-0712`、`Virtualization` `2.6.5-12202`（其余运行环境/第三方工具套件及已停止的 `VideoStation` `3.1.1-3168`、`WebDAVServer` `2.4.8-20135` 未触发启停操作）。
+
+证据：来源为只读 `SYNO.API.Info`（`query=all`）、`SYNO.Core.Desktop.Initdata`（`get_ui_config`）、218 个官方业务前端静态 JS 文件（多轮合并静态解析覆盖前缀拼接、`methods:{}`、`getFields()`、`requestAPI`、`_requestAsync`、`apiName/apiMethod`、ExtJS `JsonReader.fields`、`SYNO.API.Response.GetValByAPI` 及 AI Console / Chat / Drive / Office / Photos 封装符号表），以及在已登录管理员会话下对全部安全无副作用纯只读接口（含证书、安全策略、OTP/SecureSignIn/OAuth、存储密钥库状态、Download Station 2、备份/快照、升级配置等高危域的纯只读查询，严禁任何写操作、密钥/恢复码导出、流下载或分享创建，仅记录脱敏字段名与类型骨架、不保留真实值）执行的受控响应骨架采样。`SYNO.API.Info` 共注册 1,088 个 `SYNO.*` 接口（跨 58 个顶级命名空间），对照仓库既有 235 个 `SYNO.*` 记录（重叠 214 个），净增登记 874 个新内部接口并归入 37 个稳定端点组。合并结果：874 个新接口中已有 661 个提取具体 `method` 候选、516 个含请求参数候选键、498 个含响应字段或脱敏骨架（其中 302 个安全纯只读接口完成实机脱敏响应骨架核验，达 `read-verified`；另有 12 个前端仅见名称引用与 201 个仅在 `SYNO.API.Info` 注册表发现的后台/移动端/IPC 接口，均标明未知方法不猜测）。
+
+同日追加客户端高频 120 项只读接口与官方前端 JS 交叉核验（105 项返回脱敏类型骨架、15 项为预期缺参/版本错误码或超时，另有定向补测）：确认 `SYNO.Core.Desktop.Initdata` 注册为 `requestFormat="JSON"`（`launch_app` 传 `"\"null\""`/`null`/省略均可用）；Photos `1.9.1-10928` 11 组接口 `maxVersion` 较 `1.8.2` 升级、`additional.video_meta.duration` 为整数毫秒、`additional.exif` 全部 6 项为字符串且无 GPS 时省略 `gps` 键、`SYNO.FotoTeam.Index` 注册为 `v1`、`SYNO.Foto.Favorite.list` v1 返回 `103`；`FileStation.Settings.get` 的 `sharing_default_limit` 为原生整型、`enable_sharing_custom_setting` 为字符串 `"true"`；`FileStation.List` 的 `perm.posix` 为整型、`mount_point_type` 与目录 `type` 为空串 `""`；`Core.Network.Proxy.get` 在禁用态仍返回数字字符串 `http_port`/`https_port`；`Core.Hardware.Hibernation.get` 的 `eunit_deep_sleep`/`sata_deep_sleep` 返回整型 `0`/`1`（`admin_center.js` 对应 `syno_checkbox` 开关）；`Core.System.info` 的 `cpu_cores` 为数字字符串、`up_time` 为时长字符串；`Core.CurrentConnection.list` 的 `systime` 为字符串；`Core.Upgrade.Server.check` 的 `available` 嵌套在 `update` 对象内；`Core.User.list` 的 `expired` 为三态字符串（`"normal"`/`"now"`/日期字符串）；`Core.TaskScheduler` 官方前端写命令为 v2 对象数组（`run`/`delete` 传 `tasks:[{id,real_owner}]`、`set_enable` 传 `status:[{id,real_owner,enable}]`）；`Core.Storage.Volume.list` v1 传 `offset`/`limit`/`location="internal"` 实测成功；`Core.ExternalDevice.Storage.USB`/`eSATA` 空列表 `devices:[]`、`Core.ExternalDevice.Printer.BonjourSharing.get`（`enable_bonjour_support:bool`）、`Core.Share.list`（`shares`/`total`）与 `Core.Region.NTP.get`（`enable_ntp`=`"ntp"|"manual"`）均达 `read-verified`；`DownloadStation2.Task.list` v2 的整数 `status` 已核对 `download.js` `TASK_STATUS_INT` 全量映射；`Docker.Container.list` v1 实测主字段为小写 `id`/`name`/`status`/`created`/`is_package`；`Virtualization.Log.list` v1 在 `virtualization.js` 中不传 `action="load"`。所有新增与核验项未执行任何写入提交，不修改既有 `lab-a` 基线。

@@ -40,7 +40,7 @@ public sealed partial class DsmRepository
             if (node is not JsonObject row) throw InvalidNasServiceSettings();
             var id = row.String("ifname") ?? row.String("id");
             if (id is null) { failed++; continue; }
-            if (!id.StartsWith("eth", StringComparison.Ordinal)) continue;
+            if (!id.StartsWith("eth", StringComparison.Ordinal) && !id.StartsWith("ovs_eth", StringComparison.Ordinal)) continue;
             if (!NasEthernetSettingsRules.SafeId(id)) { failed++; continue; }
             if (!targets.TryAdd(id, row)) throw InvalidNasServiceSettings();
         }

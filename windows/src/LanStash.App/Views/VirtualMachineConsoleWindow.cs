@@ -130,8 +130,13 @@ internal sealed class VirtualMachineConsoleWindow : Window
             {
                 var core = _core;
                 var bridge = new VirtualMachineConsoleBridge(session, message => PostBridgeMessageAsync(core, message),
-                    error => DispatcherQueue.TryEnqueue(() => Fail(L.Get(error is CertificateTrustChallengeException ? "VmConsoleCertificateFailed" : "VmConsoleLoadFailed"),
-                        canReconnect: error is not CertificateTrustChallengeException && !(error is DsmException dsm && dsm.AuthenticationFailure))));
+                    error =>
+                    {
+                        // noVNC 按语言偏好探测 locale JSON，缺失文件返回 404 时由前端自动回退英文，不中断控制台。
+                        if (error is DsmException { Code: 404, AuthenticationFailure: false }) return;
+                        DispatcherQueue.TryEnqueue(() => Fail(L.Get(error is CertificateTrustChallengeException ? "VmConsoleCertificateFailed" : "VmConsoleLoadFailed"),
+                            canReconnect: error is not CertificateTrustChallengeException && !(error is DsmException dsm && dsm.AuthenticationFailure)));
+                    });
                 _bridge = bridge; core.Settings.IsWebMessageEnabled = true;
                 // 用订阅时的控件绑定回调，不以 WinRT 事件重新投影的包装对象判断身份。
                 core.WebMessageReceived += (_, e) => BridgeMessageReceived(core, e);
@@ -212,6 +217,11 @@ internal sealed class VirtualMachineConsoleWindow : Window
             var stream = new MemoryStream(document.Content, writable: false); var native = stream.AsRandomAccessStream();
             _documents.Add((document, stream, native)); _retainedBytes += document.Content.LongLength;
             e.Response = environment.CreateWebResourceResponse(native, 200, "OK", headers);
+        }
+        catch (DsmException error) when (!isDocument && error.Code == 404 && !error.AuthenticationFailure)
+        {
+            if (IsActive)
+                e.Response = environment.CreateWebResourceResponse(null, 404, "Not Found", "Cache-Control: no-store\r\n");
         }
         catch
         {

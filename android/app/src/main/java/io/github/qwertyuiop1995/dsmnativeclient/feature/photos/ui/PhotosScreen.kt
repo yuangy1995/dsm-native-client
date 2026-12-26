@@ -1,6 +1,8 @@
 package io.github.qwertyuiop1995.dsmnativeclient.feature.photos.ui
 
 import android.app.Activity
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.content.ContentValues
 import android.content.Context
 import android.content.ContextWrapper
@@ -37,6 +39,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,12 +57,16 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.RotateRight
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
@@ -69,12 +76,14 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.MotionPhotosOn
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Photo
 import androidx.compose.material.icons.outlined.PhotoAlbum
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Star
@@ -144,6 +153,7 @@ import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LanStashStatus
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.LocalToastController
 import io.github.qwertyuiop1995.dsmnativeclient.core.designsystem.PageLoadState
 import io.github.qwertyuiop1995.dsmnativeclient.core.media.DsmVideoPlayerView
+import io.github.qwertyuiop1995.dsmnativeclient.core.media.DsmVideoQualityOption
 import io.github.qwertyuiop1995.dsmnativeclient.core.media.DsmVideoStreamSpec
 import io.github.qwertyuiop1995.dsmnativeclient.core.media.formatDurationMs
 import io.github.qwertyuiop1995.dsmnativeclient.core.model.MutationResult
@@ -215,15 +225,19 @@ fun PhotosScreen(
     var folders by remember(workspace.owner) { mutableStateOf<List<PhotoFolder>>(emptyList()) }
     var albums by remember(workspace.owner) { mutableStateOf<List<PhotoAlbum>>(emptyList()) }
     var people by remember(workspace.owner) { mutableStateOf<List<PhotoPerson>>(emptyList()) }
+    var concepts by remember(workspace.owner) { mutableStateOf<List<PhotoConcept>>(emptyList()) }
     var requests by remember(workspace.owner) { mutableStateOf<List<PhotoRequestItem>>(emptyList()) }
     var selectedFolder by remember(workspace.owner) { mutableStateOf<PhotoFolder?>(null) }
     var selectedAlbum by remember(workspace.owner) { mutableStateOf<PhotoAlbum?>(null) }
     var selectedPerson by remember(workspace.owner) { mutableStateOf<PhotoPerson?>(null) }
+    var selectedConcept by remember(workspace.owner) { mutableStateOf<PhotoConcept?>(null) }
 
     var loading by remember(workspace.owner) { mutableStateOf(true) }
     var errorFailure by remember(workspace.owner) { mutableStateOf<DsmFailure?>(null) }
     var previewIndex by remember { mutableStateOf<Int?>(null) }
     var deleteCandidate by remember { mutableStateOf<PhotoItem?>(null) }
+    var deleteAlbumCandidate by remember { mutableStateOf<PhotoAlbum?>(null) }
+    var deletingAlbumId by remember(workspace.owner) { mutableStateOf<Int?>(null) }
     var showCreateAlbumDialog by remember { mutableStateOf(false) }
     var pendingSavePhoto by remember { mutableStateOf<PhotoItem?>(null) }
 
@@ -231,6 +245,7 @@ fun PhotosScreen(
         selectedFolder = null
         selectedAlbum = null
         selectedPerson = null
+        selectedConcept = null
     }
 
     val isTabActive = LocalTabActive.current
@@ -260,6 +275,7 @@ fun PhotosScreen(
                             folderId = selectedFolder?.id,
                             albumId = selectedAlbum?.id,
                             personId = selectedPerson?.id,
+                            conceptId = selectedConcept?.id,
                             keyword = searchQuery.takeIf { it.isNotBlank() },
                         )
                         items = page
@@ -268,6 +284,7 @@ fun PhotosScreen(
                     PhotosTab.FOLDERS -> folders = repository.listFolders(activeSpace)
                     PhotosTab.ALBUMS -> albums = repository.listAlbums()
                     PhotosTab.PEOPLE -> people = repository.listPeople(activeSpace)
+                    PhotosTab.CONCEPTS -> concepts = repository.listConcepts(activeSpace)
                     PhotosTab.SHARING -> requests = runCatching { repository.listPhotoRequests() }.getOrDefault(emptyList())
                 }
             } catch (error: DsmFailure) {
@@ -288,7 +305,9 @@ fun PhotosScreen(
 
     val toast = LocalToastController.current
     val actionCompletedLabel = stringResource(R.string.action_completed)
+    val actionSavedLabel = stringResource(R.string.action_saved)
     val operationNotCompletedLabel = stringResource(R.string.operation_not_completed)
+    val unconfirmedLabel = stringResource(R.string.common_mutation_unconfirmed)
     val noAlbumsLabel = stringResource(R.string.photos_no_albums_to_add)
     var selectedPhotoKeys by remember(workspace.owner) { mutableStateOf<Set<String>>(emptySet()) }
     var batchDeleteTargets by remember { mutableStateOf<List<PhotoItem>>(emptyList()) }
@@ -299,6 +318,7 @@ fun PhotosScreen(
         selectedFolder != null ||
         selectedAlbum != null ||
         selectedPerson != null ||
+        selectedConcept != null ||
         showSearchBar ||
         searchQuery.isNotBlank() ||
         activeTab != PhotosTab.TIMELINE
@@ -323,6 +343,10 @@ fun PhotosScreen(
                 selectedPerson = null
                 activeTab = PhotosTab.PEOPLE
             }
+            selectedConcept != null -> {
+                selectedConcept = null
+                activeTab = PhotosTab.CONCEPTS
+            }
             activeTab != PhotosTab.TIMELINE -> activeTab = PhotosTab.TIMELINE
         }
     }
@@ -339,6 +363,7 @@ fun PhotosScreen(
                     folderId = selectedFolder?.id,
                     albumId = selectedAlbum?.id,
                     personId = selectedPerson?.id,
+                    conceptId = selectedConcept?.id,
                     keyword = searchQuery.takeIf { it.isNotBlank() },
                 )
             }.onSuccess { next ->
@@ -351,7 +376,15 @@ fun PhotosScreen(
         }
     }
 
-    LaunchedEffect(workspace.owner, activeSpace, activeTab, selectedFolder?.id, selectedAlbum?.id, selectedPerson?.id) {
+    LaunchedEffect(
+        workspace.owner,
+        activeSpace,
+        activeTab,
+        selectedFolder?.id,
+        selectedAlbum?.id,
+        selectedPerson?.id,
+        selectedConcept?.id,
+    ) {
         selectedPhotoKeys = emptySet()
         loadCurrent()
     }
@@ -475,6 +508,7 @@ fun PhotosScreen(
         val activeScopeTitle = selectedFolder?.name
             ?: selectedAlbum?.name
             ?: selectedPerson?.let { it.name.ifBlank { stringResource(R.string.photos_unnamed_person) } }
+            ?: selectedConcept?.name
 
         // 紧凑二级工具栏：左侧空间切换胶囊或子范围返回标题，右侧按需搜索、列数密度、上传与刷新。
         if (activeTab == PhotosTab.TIMELINE) {
@@ -677,7 +711,7 @@ fun PhotosScreen(
                     Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.action_refresh))
                 }
             }
-        } else if (canSwitchSpace && (activeTab == PhotosTab.FOLDERS || activeTab == PhotosTab.PEOPLE)) {
+        } else if (canSwitchSpace && (activeTab == PhotosTab.FOLDERS || activeTab == PhotosTab.PEOPLE || activeTab == PhotosTab.CONCEPTS)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -734,6 +768,7 @@ fun PhotosScreen(
             activeTab == PhotosTab.FOLDERS && folders.isEmpty() -> PageLoadState.EMPTY
             activeTab == PhotosTab.ALBUMS && albums.isEmpty() -> PageLoadState.EMPTY
             activeTab == PhotosTab.PEOPLE && people.isEmpty() -> PageLoadState.EMPTY
+            activeTab == PhotosTab.CONCEPTS && concepts.isEmpty() -> PageLoadState.EMPTY
             activeTab == PhotosTab.SHARING && requests.isEmpty() -> PageLoadState.EMPTY
             else -> PageLoadState.CONTENT
         }
@@ -744,16 +779,19 @@ fun PhotosScreen(
             emptyIcon = when (activeTab) {
                 PhotosTab.SHARING -> Icons.Outlined.Share
                 PhotosTab.PEOPLE -> Icons.Outlined.Person
+                PhotosTab.CONCEPTS -> Icons.Outlined.Category
                 PhotosTab.ALBUMS -> Icons.Outlined.PhotoAlbum
                 PhotosTab.FOLDERS -> Icons.Outlined.Folder
                 else -> Icons.Outlined.Photo
             },
             emptyTitle = when (activeTab) {
                 PhotosTab.SHARING -> stringResource(R.string.photos_sharing_empty_title)
+                PhotosTab.CONCEPTS -> stringResource(R.string.photos_concepts_empty_title)
                 else -> stringResource(R.string.state_empty_title)
             },
             emptyDescription = when (activeTab) {
                 PhotosTab.SHARING -> stringResource(R.string.photos_sharing_empty_desc)
+                PhotosTab.CONCEPTS -> stringResource(R.string.photos_concepts_empty_desc)
                 else -> stringResource(R.string.state_empty_description)
             },
             errorTitle = errorFailure?.localize(context)?.message ?: stringResource(R.string.state_error_title),
@@ -885,6 +923,8 @@ fun PhotosScreen(
                             album = album,
                             repository = repository,
                             thumbCache = thumbCache,
+                            canDelete = isDeletableNormalAlbum(album) && deletingAlbumId == null,
+                            onDeleteRequest = { deleteAlbumCandidate = album },
                             onClick = {
                                 clearScopeFilters()
                                 selectedAlbum = album
@@ -907,6 +947,25 @@ fun PhotosScreen(
                             onClick = {
                                 clearScopeFilters()
                                 selectedPerson = person
+                                activeTab = PhotosTab.TIMELINE
+                            },
+                        )
+                    }
+                }
+                PhotosTab.CONCEPTS -> LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    contentPadding = PaddingValues(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(concepts, key = { "${it.space.name}:${it.id}" }) { concept ->
+                        ConceptGridCard(
+                            concept = concept,
+                            repository = repository,
+                            thumbCache = thumbCache,
+                            onClick = {
+                                clearScopeFilters()
+                                selectedConcept = concept
                                 activeTab = PhotosTab.TIMELINE
                             },
                         )
@@ -1067,6 +1126,14 @@ fun PhotosScreen(
         }
     }
 
+    fun failureMessageFor(result: MutationResult<Unit>): String = when (result) {
+        is MutationResult.PermissionDenied -> result.failure.localize(context).message
+        is MutationResult.Unsupported -> result.failure.localize(context).message
+        is MutationResult.SubmittedButUnverified -> unconfirmedLabel
+        is MutationResult.ConfirmedFailure -> result.failure.localize(context).message
+        else -> operationNotCompletedLabel
+    }
+
     previewIndex?.let { index ->
         if (items.isNotEmpty() && index in items.indices) {
             PhotoLightboxDialog(
@@ -1086,20 +1153,37 @@ fun PhotosScreen(
                             3 -> 8
                             else -> 1
                         }
-                        repository.updateItemMetadata(target, orientation = nextOrientation)
-                        loadCurrent()
+                        val res = repository.updateItemMetadata(target, orientation = nextOrientation)
+                        if (classifyPhotoMutationOutcome(res) == PhotoMutationOutcome.SUCCESS) {
+                            toast.showSuccess(actionSavedLabel)
+                        } else {
+                            toast.showError(failureMessageFor(res))
+                        }
+                        loadCurrent(silent = true)
                     }
                 },
                 onRate = { target, rating ->
                     scope.launch {
-                        repository.updateItemMetadata(target, rating = rating)
-                        loadCurrent()
+                        val res = repository.updateItemMetadata(target, rating = rating)
+                        if (classifyPhotoMutationOutcome(res) != PhotoMutationOutcome.SUCCESS) {
+                            toast.showError(failureMessageFor(res))
+                        }
+                        loadCurrent(silent = true)
                     }
                 },
-                onUpdateDescription = { target, description ->
+                onUpdateMetadata = { target, payload ->
                     scope.launch {
-                        repository.updateItemMetadata(target, description = description)
-                        loadCurrent()
+                        val res = repository.updateItemMetadata(
+                            item = target,
+                            description = payload.description,
+                            absoluteTimeEpochSeconds = payload.absoluteTimeEpochSeconds,
+                        )
+                        if (classifyPhotoMutationOutcome(res) == PhotoMutationOutcome.SUCCESS) {
+                            toast.showSuccess(actionSavedLabel)
+                        } else {
+                            toast.showError(failureMessageFor(res))
+                        }
+                        loadCurrent(silent = true)
                     }
                 },
                 onDelete = { target ->
@@ -1111,12 +1195,42 @@ fun PhotosScreen(
         }
     }
 
-    fun failureMessageFor(result: MutationResult<Unit>): String = when (result) {
-        is MutationResult.PermissionDenied -> result.failure.localize(context).message
-        is MutationResult.Unsupported -> result.failure.localize(context).message
-        is MutationResult.SubmittedButUnverified -> result.failure.localize(context).message
-        is MutationResult.ConfirmedFailure -> result.failure.localize(context).message
-        else -> operationNotCompletedLabel
+    deleteAlbumCandidate?.let { album ->
+        LanStashDestructiveConfirmDialog(
+            title = stringResource(R.string.photos_delete_album),
+            message = stringResource(R.string.photos_delete_album_confirm, album.name),
+            confirmLabel = stringResource(R.string.action_delete),
+            onConfirm = {
+                if (deletingAlbumId != null) return@LanStashDestructiveConfirmDialog
+                deleteAlbumCandidate = null
+                scope.launch {
+                    deletingAlbumId = album.id
+                    try {
+                        val res = repository.deleteAlbum(album.id)
+                        when (classifyPhotoMutationOutcome(res)) {
+                            PhotoMutationOutcome.SUCCESS -> {
+                                albums = albums.filterNot { it.id == album.id }
+                                if (selectedAlbum?.id == album.id) {
+                                    selectedAlbum = null
+                                }
+                                toast.showSuccess(actionCompletedLabel)
+                            }
+                            PhotoMutationOutcome.UNCONFIRMED -> {
+                                // SubmittedButUnverified 绝不误报成功，提醒用户并静默刷新真实列表。
+                                toast.showError(unconfirmedLabel)
+                            }
+                            PhotoMutationOutcome.FAILURE -> {
+                                toast.showError(failureMessageFor(res))
+                            }
+                        }
+                    } finally {
+                        deletingAlbumId = null
+                    }
+                    loadCurrent(silent = true)
+                }
+            },
+            onDismiss = { deleteAlbumCandidate = null },
+        )
     }
 
     deleteCandidate?.let { target ->
@@ -1462,10 +1576,13 @@ private fun AlbumGridCard(
     album: PhotoAlbum,
     repository: SynologyPhotosRepository,
     thumbCache: LruCache<String, Bitmap>,
+    canDelete: Boolean,
+    onDeleteRequest: () -> Unit,
     onClick: () -> Unit,
 ) {
     val cacheKey = "album:${album.id}:${album.coverCacheKey.orEmpty()}"
     var cover by remember(cacheKey) { mutableStateOf(thumbCache.get(cacheKey)) }
+    var menuExpanded by remember(album.id) { mutableStateOf(false) }
     LaunchedEffect(cacheKey) {
         if (cover != null) return@LaunchedEffect
         val decoded = runCatching {
@@ -1518,15 +1635,117 @@ private fun AlbumGridCard(
                 }
             }
         }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = album.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(R.string.photos_item_count, album.itemCount),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (canDelete) {
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.MoreVert,
+                            contentDescription = stringResource(R.string.action_more),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    LanStashDropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        LanStashDropdownItem(
+                            text = stringResource(R.string.photos_delete_album),
+                            icon = Icons.Outlined.DeleteOutline,
+                            destructive = true,
+                            onClick = {
+                                menuExpanded = false
+                                onDeleteRequest()
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConceptGridCard(
+    concept: PhotoConcept,
+    repository: SynologyPhotosRepository,
+    thumbCache: LruCache<String, Bitmap>,
+    onClick: () -> Unit,
+) {
+    val cacheKey = "concept:${concept.space.name}:${concept.id}:${concept.coverCacheKey.orEmpty()}"
+    var cover by remember(cacheKey) { mutableStateOf(thumbCache.get(cacheKey)) }
+    LaunchedEffect(cacheKey) {
+        if (cover != null) return@LaunchedEffect
+        val decoded = runCatching {
+            val bytes = repository.loadConceptCover(concept) ?: return@runCatching null
+            withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+        }.getOrNull()
+        if (decoded != null) {
+            thumbCache.put(cacheKey, decoded)
+            cover = decoded
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(LanStashTheme.palette.card)
+                .border(1.dp, LanStashTheme.palette.separator.copy(alpha = 0.6f), RoundedCornerShape(14.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (cover != null) {
+                Image(
+                    bitmap = cover!!.asImageBitmap(),
+                    contentDescription = concept.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.Category,
+                    contentDescription = null,
+                    tint = LanStashTheme.palette.accent,
+                    modifier = Modifier.size(36.dp),
+                )
+            }
+        }
         Column(modifier = Modifier.padding(horizontal = 2.dp)) {
             Text(
-                text = album.name,
+                text = concept.name,
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = stringResource(R.string.photos_item_count, album.itemCount),
+                text = stringResource(R.string.photos_item_count, concept.itemCount),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1617,7 +1836,7 @@ private fun PhotoLightboxDialog(
     onSaveOriginal: (PhotoItem) -> Unit,
     onRotate: (PhotoItem) -> Unit,
     onRate: (PhotoItem, Int) -> Unit,
-    onUpdateDescription: (PhotoItem, String) -> Unit,
+    onUpdateMetadata: (PhotoItem, PhotoMetadataEditPayload) -> Unit,
     onDelete: (PhotoItem) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1631,6 +1850,7 @@ private fun PhotoLightboxDialog(
     val photo = items[pagerState.currentPage.coerceIn(0, items.lastIndex)]
 
     var chromeVisible by remember { mutableStateOf(true) }
+    var isLandscapeVideo by remember { mutableStateOf(false) }
     var showInfoDialog by remember(photo.unitId) { mutableStateOf(false) }
 
     // 沉浸灯箱期间始终使用浅色状态栏文字，关闭后恢复原主题状态栏样式。
@@ -1678,6 +1898,7 @@ private fun PhotoLightboxDialog(
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
+                userScrollEnabled = !isLandscapeVideo,
                 key = { idx -> "${items[idx].space.name}:${items[idx].unitId}" },
             ) { page ->
                 val pagePhoto = items[page]
@@ -1689,6 +1910,7 @@ private fun PhotoLightboxDialog(
                     workspace = workspace,
                     repository = repository,
                     onToggleChrome = { chromeVisible = !chromeVisible },
+                    onLandscapeChanged = { landscape -> isLandscapeVideo = landscape },
                 )
             }
 
@@ -1710,6 +1932,7 @@ private fun PhotoLightboxDialog(
                             ),
                         )
                         .statusBarsPadding()
+                        .then(if (isLandscapeVideo) Modifier.displayCutoutPadding() else Modifier)
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                 ) {
                     Row(
@@ -1727,29 +1950,33 @@ private fun PhotoLightboxDialog(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
-                                text = "${pagerState.currentPage + 1} / ${items.size}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.72f),
-                            )
-                        }
-                        IconButton(onClick = { showInfoDialog = true }) {
-                            Icon(Icons.Outlined.Info, contentDescription = stringResource(R.string.photos_info_title), tint = Color.White)
-                        }
-                        if (!photo.isVideo && !photo.isLivePhoto) {
-                            IconButton(onClick = { onRotate(photo) }) {
-                                Icon(Icons.AutoMirrored.Outlined.RotateRight, contentDescription = stringResource(R.string.photos_rotate), tint = Color.White)
+                            if (!isLandscapeVideo) {
+                                Text(
+                                    text = "${pagerState.currentPage + 1} / ${items.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.72f),
+                                )
                             }
                         }
-                        IconButton(onClick = { onSaveOriginal(photo) }) {
-                            Icon(Icons.Outlined.Download, contentDescription = stringResource(R.string.action_download), tint = Color.White)
-                        }
-                        IconButton(onClick = { onDelete(photo) }) {
-                            Icon(
-                                Icons.Outlined.DeleteOutline,
-                                contentDescription = stringResource(R.string.action_delete),
-                                tint = Color(0xFFFF6B6B),
-                            )
+                        if (!isLandscapeVideo) {
+                            IconButton(onClick = { showInfoDialog = true }) {
+                                Icon(Icons.Outlined.Info, contentDescription = stringResource(R.string.photos_info_title), tint = Color.White)
+                            }
+                            if (!photo.isVideo && !photo.isLivePhoto) {
+                                IconButton(onClick = { onRotate(photo) }) {
+                                    Icon(Icons.AutoMirrored.Outlined.RotateRight, contentDescription = stringResource(R.string.photos_rotate), tint = Color.White)
+                                }
+                            }
+                            IconButton(onClick = { onSaveOriginal(photo) }) {
+                                Icon(Icons.Outlined.Download, contentDescription = stringResource(R.string.action_download), tint = Color.White)
+                            }
+                            IconButton(onClick = { onDelete(photo) }) {
+                                Icon(
+                                    Icons.Outlined.DeleteOutline,
+                                    contentDescription = stringResource(R.string.action_delete),
+                                    tint = Color(0xFFFF6B6B),
+                                )
+                            }
                         }
                     }
                 }
@@ -1761,9 +1988,11 @@ private fun PhotoLightboxDialog(
         PhotoInfoDialog(
             photo = photo,
             onRate = { newRating -> onRate(photo, newRating) },
-            onSaveDescription = { updated ->
+            onSaveMetadata = { payload ->
                 showInfoDialog = false
-                onUpdateDescription(photo, updated)
+                if (payload.hasChanges) {
+                    onUpdateMetadata(photo, payload)
+                }
             },
             onDismiss = { showInfoDialog = false },
         )
@@ -1778,12 +2007,15 @@ private fun PhotoLightboxPage(
     workspace: ConnectedWorkspace,
     repository: SynologyPhotosRepository,
     onToggleChrome: () -> Unit,
+    onLandscapeChanged: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     var image by remember(photo.unitId) { mutableStateOf<Bitmap?>(null) }
     var imageLoading by remember(photo.unitId) { mutableStateOf(true) }
     var scale by remember(photo.unitId) { mutableFloatStateOf(1f) }
     var panOffset by remember(photo.unitId) { mutableStateOf(Offset.Zero) }
+    var videoQualities by remember(photo.unitId) { mutableStateOf<List<DsmVideoQualityOption>>(emptyList()) }
+    var selectedQualityKey by remember(photo.unitId) { mutableStateOf<String?>(null) }
     var videoSpec by remember(photo.unitId) { mutableStateOf<DsmVideoStreamSpec?>(null) }
     var videoResolving by remember(photo.unitId) { mutableStateOf(false) }
     var videoError by remember(photo.unitId) { mutableStateOf<DsmFailure?>(null) }
@@ -1808,7 +2040,11 @@ private fun PhotoLightboxPage(
             videoResolving = true
             videoError = null
             try {
-                videoSpec = repository.resolveVideoStream(photo)
+                val options = repository.resolveVideoQualities(photo)
+                videoQualities = options
+                val preferred = options.firstOrNull()
+                selectedQualityKey = preferred?.key
+                videoSpec = preferred?.spec ?: repository.resolveVideoStream(photo)
             } catch (error: DsmFailure) {
                 videoError = error
             } finally {
@@ -1848,6 +2084,14 @@ private fun PhotoLightboxPage(
                     showControls = true,
                     controlsVisible = chromeVisible,
                     onToggleChrome = onToggleChrome,
+                    qualityOptions = videoQualities,
+                    selectedQualityKey = selectedQualityKey,
+                    onSelectQuality = { option ->
+                        selectedQualityKey = option.key
+                        videoSpec = option.spec
+                    },
+                    allowFullscreenToggle = true,
+                    onLandscapeChanged = onLandscapeChanged,
                 )
             }
             photo.isVideo && videoResolving -> {
@@ -1861,6 +2105,7 @@ private fun PhotoLightboxPage(
                     autoPlay = true,
                     looping = false,
                     showControls = false,
+                    allowFullscreenToggle = false,
                     onToggleChrome = onToggleChrome,
                     onCompleted = { playingLivePhoto = false },
                 )
@@ -1995,11 +2240,24 @@ private fun PhotoLightboxPage(
 private fun PhotoInfoDialog(
     photo: PhotoItem,
     onRate: (Int) -> Unit,
-    onSaveDescription: (String) -> Unit,
+    onSaveMetadata: (PhotoMetadataEditPayload) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     var description by remember(photo.unitId) { mutableStateOf(photo.description) }
     var rating by remember(photo.unitId) { mutableIntStateOf(photo.rating) }
+    val initialEpochSeconds = remember(photo.unitId, photo.takenEpochSeconds) {
+        photo.takenEpochSeconds.takeIf { it > 0L } ?: (System.currentTimeMillis() / 1000L)
+    }
+    var editedDateTime by remember(photo.unitId, photo.takenEpochSeconds) {
+        mutableStateOf(epochSecondsToDateTimeParts(initialEpochSeconds))
+    }
+    var dateTimeEdited by remember(photo.unitId, photo.takenEpochSeconds) { mutableStateOf(false) }
+    val resolvedEpochSeconds = remember(editedDateTime) { dateTimePartsToEpochSeconds(editedDateTime) }
+    val dateTimeFormatter = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+    val formattedTakenTime = remember(resolvedEpochSeconds) {
+        dateTimeFormatter.format(Date(resolvedEpochSeconds * 1000L))
+    }
     val mediaTypeLabel = when {
         photo.isVideo -> stringResource(R.string.photos_type_video)
         photo.isLivePhoto -> stringResource(R.string.photos_type_live)
@@ -2015,6 +2273,7 @@ private fun PhotoInfoDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -2060,6 +2319,87 @@ private fun PhotoInfoDialog(
                         color = LanStashTheme.palette.accent,
                     )
                 }
+                LanStashCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(12.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(R.string.photos_taken_time_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = formattedTakenTime,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    DatePickerDialog(
+                                        context,
+                                        { _, year, monthZeroBased, day ->
+                                            editedDateTime = editedDateTime.copy(
+                                                year = year,
+                                                monthOneBased = monthZeroBased + 1,
+                                                dayOfMonth = day,
+                                            )
+                                            dateTimeEdited = true
+                                        },
+                                        editedDateTime.year,
+                                        editedDateTime.monthOneBased - 1,
+                                        editedDateTime.dayOfMonth,
+                                    ).show()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Outlined.CalendarToday, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.size(4.dp))
+                                Text(
+                                    text = stringResource(R.string.photos_edit_date),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    TimePickerDialog(
+                                        context,
+                                        { _, hour, minute ->
+                                            editedDateTime = editedDateTime.copy(
+                                                hourOfDay = hour,
+                                                minute = minute,
+                                                second = 0,
+                                            )
+                                            dateTimeEdited = true
+                                        },
+                                        editedDateTime.hourOfDay,
+                                        editedDateTime.minute,
+                                        android.text.format.DateFormat.is24HourFormat(context),
+                                    ).show()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Outlined.Schedule, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.size(4.dp))
+                                Text(
+                                    text = stringResource(R.string.photos_edit_time),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.Start,
@@ -2096,7 +2436,17 @@ private fun PhotoInfoDialog(
                         Text(stringResource(R.string.action_cancel))
                     }
                     Spacer(modifier = Modifier.size(8.dp))
-                    Button(onClick = { onSaveDescription(description.trim()) }, shape = RoundedCornerShape(10.dp)) {
+                    Button(
+                        onClick = {
+                            val payload = buildPhotoMetadataEditPayload(
+                                original = photo,
+                                editedDescription = description,
+                                editedEpochSeconds = if (dateTimeEdited) resolvedEpochSeconds else null,
+                            )
+                            onSaveMetadata(payload)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
                         Text(stringResource(R.string.action_save))
                     }
                 }
@@ -2196,5 +2546,6 @@ private fun photosTabLabel(tab: PhotosTab): String = when (tab) {
     PhotosTab.FOLDERS -> stringResource(R.string.photos_tab_folders)
     PhotosTab.ALBUMS -> stringResource(R.string.photos_tab_albums)
     PhotosTab.PEOPLE -> stringResource(R.string.photos_tab_people)
+    PhotosTab.CONCEPTS -> stringResource(R.string.photos_tab_concepts)
     PhotosTab.SHARING -> stringResource(R.string.photos_tab_sharing)
 }

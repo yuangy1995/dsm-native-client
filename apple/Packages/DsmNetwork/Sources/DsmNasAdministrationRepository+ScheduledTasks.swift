@@ -71,7 +71,14 @@ extension DsmNasAdministrationRepository {
         }
         if Task.isCancelled { return try result(.cancelledBeforeSubmission, submitted: false) }
         guard change.isValid else { return try result(.confirmedFailure, submitted: false, category: .validation) }
-        guard scheduledTaskSupports(version: 3), change.originalDraft == nil || scheduledTaskSupports(version: 4) else {
+        let requiresCommandV2: Bool
+        switch change {
+        case .save: requiresCommandV2 = false
+        case .setEnabled, .run, .delete: requiresCommandV2 = true
+        }
+        guard scheduledTaskSupports(version: 3),
+              !requiresCommandV2 || scheduledTaskSupports(version: 2),
+              change.originalDraft == nil || scheduledTaskSupports(version: 4) else {
             return try result(.unsupported, submitted: false, category: .unsupported)
         }
         let key: String
@@ -96,7 +103,7 @@ extension DsmNasAdministrationRepository {
             switch change {
             case .save(_, _, let desired): try await submitScheduledTask(desired)
             case .setEnabled(let task, _, let enabled):
-                try await submitScheduledTaskCommand(method: "set_enable", id: Int(task.id)!, realOwner: task.realOwner, additional: ["enable": .boolean(enabled)])
+                try await submitScheduledTaskCommand(method: "set_enable", id: Int(task.id)!, realOwner: task.realOwner, enabled: enabled)
             case .run(let task, _): try await submitScheduledTaskCommand(method: "run", id: Int(task.id)!, realOwner: task.realOwner)
             case .delete(let task): try await submitScheduledTaskCommand(method: "delete", id: Int(task.id)!, realOwner: task.realOwner)
             }

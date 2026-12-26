@@ -111,7 +111,6 @@ public sealed partial class DsmRepository
         var owner = repository.FileMutationState();
         lock (owner.Sync)
         {
-            if (repository.OfficeEditingConflicts(paths)) throw new CrossNasPreflightException(MutationErrorCategory.Conflict, "file.cross-nas.target-busy");
             if (owner.ActiveTargets.Concat(owner.Reviews.Values.SelectMany(review => review.Targets))
                 .Any(existing => paths.Any(path => CrossNasPathsOverlap(existing, path))))
                 throw new CrossNasPreflightException(MutationErrorCategory.Conflict, "file.cross-nas.target-busy");

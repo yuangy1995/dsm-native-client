@@ -1963,39 +1963,6 @@ final class WorkspaceModel {
         previewContextItems = nil
     }
 
-    func beginOfficeEditing(_ item: FileItem, chooseApplication: Bool = false) {
-        guard isFileModuleEnabled, item.profileID == profile.id, OfficeDocumentFormat.supports(item),
-              !item.isRecyclePath, !OfficeEditingCoordinator.shared.preparingIDs.contains(item.id) else { return }
-        let application: URL?
-        if chooseApplication {
-            guard let chosen = OfficeDocumentActions.chooseApplication() else { return }
-            application = chosen
-        } else { application = nil }
-        if let existing = OfficeEditingCoordinator.shared.session(for: item) {
-            Task {
-                do { try await OfficeDocumentActions.open(existing.localURL, application: application) }
-                catch is CancellationError { }
-                catch { show(AppError(category: .unknown, isRetryable: true, safeUserMessage: L10n.string("files.office.openFailed"))) }
-            }
-            return
-        }
-        guard let localURL = OfficeDocumentActions.chooseLocalCopy(for: item) else { return }
-        Task {
-            var prepared: OfficeEditingSession?
-            do {
-                let session = try await OfficeEditingCoordinator.shared.begin(item: item, localURL: localURL, repository: repository)
-                prepared = session
-                guard isFileModuleEnabled, !session.isStopped else { session.stop(); return }
-                try await OfficeDocumentActions.open(session.localURL, application: application)
-            } catch is CancellationError { prepared?.stop() }
-            catch {
-                prepared?.stop()
-                let message = prepared != nil ? L10n.string("files.office.openFailed") : L10n.string("files.office.prepareFailed")
-                show(AppError(category: .unknown, isRetryable: true, safeUserMessage: message))
-            }
-        }
-    }
-
     private static let maximumLocalThumbnailFallbackBytes: Int64 = 64 * 1_024 * 1_024
     private static let maximumConcurrentLocalThumbnailFallbacks = 3
 
@@ -3955,7 +3922,6 @@ final class WorkspaceModel {
     }
 
     private func suspendFileModule() {
-        OfficeEditingCoordinator.shared.stop(profileID: profile.id)
         navigationGeneration += 1
         backgroundTaskGeneration += 1
         remoteLocationGeneration += 1

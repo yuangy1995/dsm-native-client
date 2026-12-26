@@ -85,6 +85,7 @@
       <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
         <Button x:Uid="DownloadStationResume" x:Name="ResumeButton" MinHeight="44" Click="Resume_Click" Margin="0"/>
         <Button x:Uid="DownloadStationPause" x:Name="PauseButton" MinHeight="44" Click="Pause_Click" Margin="0"/>
+        <Button x:Uid="DownloadStationFinishSeeding" x:Name="FinishSeedingButton" MinHeight="44" Click="FinishSeeding_Click" Margin="0"/>
         <Button x:Uid="DownloadStationDelete" x:Name="DeleteButton" MinHeight="44" Click="Delete_Click" Margin="0"/>
         <Button x:Uid="DownloadStationCreateTask" x:Name="CreateTaskButton" Margin="0" MinHeight="44" Click="CreateTask_Click" Background="{ThemeResource WorkspaceAccentBrush}" Foreground="{ThemeResource WorkspaceOnAccentBrush}" CornerRadius="10">
           <StackPanel Orientation="Horizontal" Spacing="8">

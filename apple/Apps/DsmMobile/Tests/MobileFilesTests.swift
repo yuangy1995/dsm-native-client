@@ -101,5 +101,46 @@ final class MobileFilesTests: XCTestCase {
         XCTAssertEqual(MobileFilesBrowserLocation.shareLinksList.freshnessKey, "files.share-links")
         XCTAssertNil(MobileFilesBrowserLocation.shareLinksList.writableFolderPath)
         XCTAssertNotNil(MobileShareLinkQRCodeDialog.generateQRCode(from: "https://example.synology.me/sharing/demo"))
+        XCTAssertEqual(MobileFileSecondaryRoute.fileStationSettings.id, "file-station-settings")
+        XCTAssertEqual(MobileFileSecondaryRoute.backgroundTasks.id, "background-tasks")
+    }
+
+    func test多选与目录ZIP下载计划判定() {
+        let profileID = UUID()
+        let fileA = FileItem(profileID: profileID, name: "a.txt", path: "/share/a.txt", kind: .file, sizeBytes: 1_024)
+        let fileB = FileItem(profileID: profileID, name: "b.txt", path: "/share/b.txt", kind: .file, sizeBytes: 2_048)
+        let folder = FileItem(profileID: profileID, name: "Projects", path: "/share/Projects", kind: .directory)
+        let recycleDir = FileItem(profileID: profileID, name: "#recycle", path: "/share/#recycle", kind: .directory)
+
+        // 单文件直接下载
+        XCTAssertEqual(MobileFilesModel.downloadPlan(for: [fileA]), .singleFile(fileA))
+
+        // 单目录走 ZIP 归档下载，体积未知（0）以触发移动网络保守提醒
+        XCTAssertEqual(
+            MobileFilesModel.downloadPlan(for: [folder]),
+            .archive(remotePaths: ["/share/Projects"], archiveFileName: "Projects.zip", estimatedBytes: 0, itemCount: 1)
+        )
+
+        // 多文件打包 ZIP，汇总已知文件体积
+        if case .archive(let paths, let name, let bytes, let count) = MobileFilesModel.downloadPlan(for: [fileA, fileB]) {
+            XCTAssertEqual(paths, ["/share/a.txt", "/share/b.txt"])
+            XCTAssertTrue(name.hasSuffix(".zip"))
+            XCTAssertEqual(bytes, 3_072)
+            XCTAssertEqual(count, 2)
+        } else {
+            XCTFail("多文件应生成 ZIP 归档下载计划")
+        }
+
+        // 文件与目录混选打包 ZIP，含目录时预估体积归零
+        if case .archive(let paths, _, let bytes, let count) = MobileFilesModel.downloadPlan(for: [fileA, folder]) {
+            XCTAssertEqual(paths, ["/share/a.txt", "/share/Projects"])
+            XCTAssertEqual(bytes, 0)
+            XCTAssertEqual(count, 2)
+        } else {
+            XCTFail("文件与目录混选应生成 ZIP 归档下载计划")
+        }
+
+        // 仅回收站目录不可打包下载
+        XCTAssertEqual(MobileFilesModel.downloadPlan(for: [recycleDir]), .empty)
     }
 }

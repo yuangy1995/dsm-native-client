@@ -212,7 +212,7 @@ set_visibility(id数组,visibility)只改分类显示；set_cover(id,photo_id)�
 - set_regenerating(item_id数组)返回list的unit_id/type/filename；list_regenerating无参数。同一来源的unit身份不同于Item编号。
 - 先订阅匹配单元事件，再regenerate_preview_by_nas(unit_id单整数)；接口接受不代表完成，匹配事件data.idUnit/data.success后再回读。
 - 官方通道为当前Photos应用目录下FotoSocketIo/socket.io、WSS/Engine.IO4；Socket.IO事件regenerate-preview载荷{idUnit,operation:"register"}，不是外层嵌套data。官方握手保留查询SynoToken机制，原生同源WSS/Cookie和既有证书规则；完整URL及含URL错误不得日志化，部署目录不能硬编码为根。
-- restore_from_regenerating(unit_id数组)是写入，仅所有转换方式明确失败后使用；未知通知/回执不无条件恢复、不重发。空list或任务消失不能证明此前完成。
+- restore_from_regenerating(unit_id数组)是写入，仅所有转换方式明确失败后使用；未知通知/回执不无条件恢复、不重发。空list或任务消失不能证明先前任务已完成。
 - 手动恢复need_thumbnail=true、need_video=false。JPEG按外部→NAS→浏览器，PNG按浏览器→外部→NAS，其他格式按官方集合；GIF/WEBP无手动重建策略。
 - Foto/FotoTeam.Upload.ConvertedFile.upload v3 multipart含unit_id及实际输出thumb_xl/thumb_sm/thumb_m/film_h264。手动只生成三档JPEG质量0.9，短边至多1280/240/320，小图不放大、不裁方形、保留显示方向，不生成完整视频。
 - 本机转换与NAS重建是不同路径；只有明确失败可转其他方式，网络/畸形回执保持未知。处理前后核对原件和权限，随机受保护临时目录收尾清理。
@@ -265,7 +265,7 @@ FotoTeam.Sharing.FolderBatchPermission v1：
 
 `photos-library-maintenance`：Foto/FotoTeam.Index.get/reindex v1。get无参数，data计数basic/metadata/thumbnail/geo_coding/face_extraction/person_clustering/concept_detection；当前必需basic/thumbnail非负整数。reindex(type=basic/thumbnail)作用当前空间，无任务ID；thumbnail需User.ame_status.has_h264，不是本机HEVC。个人需home，Shared需启用空间、DSM管理员及实际访问。
 
-提交前固定身份/空间/动作与空闲原计数。明确接受且对应计数归零只证明该索引阶段无待处理，不证明全部识别/后台完成；丢回执不能以计数正数到零归属于本次操作，持续未知只读，不重发。
+提交前固定身份/空间/动作与空闲原计数。明确接受且对应计数归零只证明该索引阶段无待处理，不证明全部识别/后台完成；丢回执不能以计数正数到零归属于当次操作，持续未知只读，不重发。
 
 Setting.Wizard.get/set v1：data.prompt数组name/show；仅new_codec_installed=true提示，set只发prompt=[{name:new_codec_installed,show:false}]。生成用管理员Foto.Index.reindex_all_user v1(type=thumbnail)，普通用户个人reindex；全用户无可归因终态，不用个人计数证明全完成。客户端先取得生成接受再清提示；稍后只清提示。生成已接受而清提示失败可仅继续后一步，不能再生成。
 
@@ -314,3 +314,47 @@ NormalAlbum.create v1(name,item,shared=true)与普通相册不同；Album.get v4
 [2026-09-10 记录](../environments/INDEX.md#2026-09-10-photos-deletion-observation)在 DSM 7.2.1-69057 Update12 / Photos1.8.2-10090 对唯一合成 PNG 单次删除、任务完成和刷新后空回读提供 behavior-verified；设备归属未知。共享删除、目录混选、断网/重启与其他版本没有因此通过。共享命名空间与混选流程为官方脚本 static 证据。
 
 当前实现与未完成验证只维护于[平台矩阵](../../../progress/PLATFORM_MATRIX.md)和[已知限制](../../../progress/KNOWN_LIMITATIONS.md)。
+
+<a id="photos-1-9-extended"></a>
+## Synology Photos 1.9 扩展与增量内部 API
+
+### 标识与范围
+
+| 字段 | 值 |
+| --- | --- |
+| 端点或端点组标识 | `photos-1-9-extended` |
+| 项目组件标识 | `synology-photos` |
+| 所属范围 | Synology Photos |
+| 能力名称 | Synology Photos 1.9 收藏、增量差异同步、访客设置、公开分享、照片请求上传与通知等扩展接口 |
+| 分类 | `internal` |
+| 操作性质 | `mixed` |
+| 风险等级 | `high` |
+| 证据等级 | `static` + 部分 `read-verified`（12 个 API；6 个已提取方法候选、3 个含参数候选、2 个含响应字段/骨架，其中 1 个完成脱敏只读响应骨架核验，6 个未提取方法） |
+| 覆盖环境 | 待归属观察（DSM `7.2.1-69057 Update 13`，见 [2026-12-25 全量只读能力与前端静态发现](../environments/INDEX.md#2026-12-25-full-api-static-discovery)） |
+
+### 请求契约与静态提取明细
+
+- **路径与编码**：运行时统一经 `SYNO.API.Info` 发现真实路径（本快照涉及 `/webapi/entry.cgi`）与 `requestFormat`（`JSON` 格式须对表单值逐字段做 JSON 编码）。
+- **HTTP 方法与鉴权**：默认 `POST`（只读查询部分支持 `GET`），使用现有 DSM 会话 Cookie 与 `X-SYNO-TOKEN` 请求头；不记录或拼接会话凭据到 URL。
+- **静态边界**：下表参数键与响应字段键提取自官方前端脚本静态调用上下文，不代表字段完整列表、必填性或运行时成功响应；标记为“未知（不猜测）”的项不得凭空构造请求。
+
+| API 名称 | 注册版本 / 路径与格式 | 静态提取方法（及调用版本） | 请求参数候选键 | 响应字段候选键 | 静态来源 |
+| --- | --- | --- | --- | --- | --- |
+| `SYNO.Foto.Browse.Diff` | `v1–v7` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Foto.Development.Admin` | `v1` / `entry.cgi` (JSON) | `regenerate_concept_album` (v1)、`update_concept_threshold` (v1) | `label`、`threshold`、`key`、`placeholder`、`size` | `additional`、`confidence_threshold` | `SynologyPhotos/react_bundle.js` |
+| `SYNO.Foto.Favorite` | `v1–v2` / `entry.cgi` (JSON) | `list` (v1 实测返回 `103`，不支持) | 静态调用未提取显式键名（待实机观察） | 2026-12-25 DSM 7.2.1-69057 U13 / Photos 1.9.1-10928 实测 `list` v1 返回错误码 `103`（`failed`）；v2 及可用方法待实机核验 | `SynologyPhotos/react_bundle.js` |
+| `SYNO.Foto.Migration` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Foto.Notification` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Foto.PublicSharing` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Foto.Setting.Guest` | `v1` / `entry.cgi` (JSON) | `get` (v1) | 静态调用未提取显式键名（待实机观察） | `read-verified`（`get` v1）：`{"alias":"string","default_thumbnail_size":"string","display_photo_info_to_guest":"boolean","enable_converted_original_jpeg":"boolean","enable_home_service":"boolean","enab...` | `SynologyPhotos/react_bundle.js` |
+| `SYNO.Foto.Setting.MobileCompatibility` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Foto.Udc` | `v1` / `entry.cgi` (JSON) | `send_event` (v1) | `opment`、`regenerate_concept_album`、`reindex_all_user`、`send_event`、`update_concept_threshold` | 静态调用未提取显式字段（待实机观察） | `SynologyPhotos/react_bundle.js` |
+| `SYNO.Foto.Upload.PhotoRequestItem` | `v1–v3` / `entry.cgi` (JSON) | `upload` (v1) | `passphrase` | 静态调用未提取显式字段（待实机观察） | `SynologyPhotos/react_bundle.js` |
+| `SYNO.FotoTeam.Browse.Diff` | `v1–v7` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.FotoTeam.Sharing.Passphrase` | `v1` / `entry.cgi` (JSON) | `get` (v1)、`get_permission` (v1)、`get_photo_request_info` (v1)、`set_shared` (v1)、`update` (v1) | 静态调用未提取显式键名（待实机观察） | 静态调用未提取显式字段（待实机观察） | `SynologyPhotos/react_bundle.js` |
+
+### 权限、副作用与降级
+
+- **权限与能力探测**：调用前必须先通过 `SYNO.API.Info` 确认目标 API 名称与版本在当前 NAS 注册范围内，并结合当前账号角色与套件授权判定可用性；不得按 DSM 或套件精确版本号白名单禁用。
+- **副作用与安全约束**：包含配置修改、任务控制、文件/数据写入或同步策略变更候选；禁止仅凭静态提取结果直接放开写操作，调用前须先完成能力发现、账号权限检查、用户确认与结果复查。
+- **失败语义与降级**：目标 API 缺失、版本不支持、套件未运行或返回 `101`/`102`/`103`/`105`/`106` 等通用错误时，按[通用标准](../../reference/common.md)局部降级对应功能分区，不阻断无关页面；结果未知的写操作仅查询状态，不盲目重放。

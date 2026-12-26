@@ -8485,8 +8485,9 @@ public actor DsmNasAdministrationRepository: NasSettingsRepository {
             "whats_new",
             "description"
         ]))
+        let explicitlyUnavailable = update["available"] == .boolean(false)
         return NasSystemUpdateInfo(
-            isUpdateAvailable: latestVersion != nil && latestVersion != currentVersion,
+            isUpdateAvailable: !explicitlyUnavailable && latestVersion != nil && latestVersion != currentVersion,
             currentVersion: currentVersion,
             latestVersion: latestVersion,
             releaseNotes: releaseNotes
@@ -8748,7 +8749,7 @@ public actor DsmNasAdministrationRepository: NasSettingsRepository {
             method: "set_enable",
             id: id,
             realOwner: realOwner,
-            additional: ["enable": .boolean(enabled)]
+            enabled: enabled
         )
     }
 
@@ -8861,23 +8862,35 @@ public actor DsmNasAdministrationRepository: NasSettingsRepository {
         method: String,
         id: Int,
         realOwner: String?,
-        additional: [String: DsmParameterValue] = [:]
+        enabled: Bool? = nil
     ) async throws {
         let key = try beginScheduledTaskMutation(id: id)
         defer { activeScheduledTaskKeys.remove(key) }
-        try await submitScheduledTaskCommand(method: method, id: id, realOwner: realOwner, additional: additional)
+        try await submitScheduledTaskCommand(method: method, id: id, realOwner: realOwner, enabled: enabled)
     }
 
-    func submitScheduledTaskCommand(method: String, id: Int, realOwner: String?, additional: [String: DsmParameterValue] = [:]) async throws {
-        var parameters = additional
-        parameters["id"] = .integer(id)
+    /// 遵循官方 `admin_center.js` 契约：`run`/`delete` 使用 v2 + `tasks` 对象数组，`set_enable` 使用 v2 + `status` 对象数组。
+    func submitScheduledTaskCommand(
+        method: String,
+        id: Int,
+        realOwner: String?,
+        enabled: Bool? = nil
+    ) async throws {
+        var entry: [String: DsmJSONValue] = ["id": .integer(id)]
         if let realOwner, !realOwner.isEmpty {
-            parameters["real_owner"] = .string(realOwner)
+            entry["real_owner"] = .string(realOwner)
+        }
+        let parameters: [String: DsmParameterValue]
+        if method == "set_enable", let enabled {
+            entry["enable"] = .boolean(enabled)
+            parameters = ["status": .objectArray([entry])]
+        } else {
+            parameters = ["tasks": .objectArray([entry])]
         }
         try await callVoid(
             DsmAPIName.coreTaskScheduler,
             method: method,
-            version: 3,
+            version: 2,
             parameters: parameters
         )
     }
@@ -8938,12 +8951,7 @@ public actor DsmNasAdministrationRepository: NasSettingsRepository {
     private static func validateEthernetInterface(
         _ interface: NasEthernetInterface
     ) throws {
-        guard interface.id.hasPrefix("eth"),
-              interface.id.unicodeScalars.allSatisfy({
-                  CharacterSet(
-                      charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
-                  ).contains($0)
-              }) else {
+        guard NasEthernetInterface.isSupportedInterfaceID(interface.id) else {
             throw AppError(
                 category: .invalidResponse,
                 isRetryable: true,
@@ -10883,6 +10891,7 @@ public actor DsmNasAdministrationRepository: NasSettingsRepository {
     static func date(from value: String?) -> Date? {
         guard let value, !value.isEmpty, value != "--" else { return nil }
         if let seconds = Double(value) {
+            guard seconds > 0 else { return nil }
             return Date(timeIntervalSince1970: seconds > 10_000_000_000 ? seconds / 1_000 : seconds)
         }
         let isoFormatter = ISO8601DateFormatter()

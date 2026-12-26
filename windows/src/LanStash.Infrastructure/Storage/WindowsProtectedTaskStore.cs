@@ -19,8 +19,6 @@ public sealed class WindowsProtectedTaskStore(string directory) : IProtectedTask
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LanStash", "Recovery", "PhotosUpload-v1"));
     public static WindowsProtectedTaskStore PhotosManagement { get; } = new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LanStash", "Recovery", "PhotosManagement-v1"));
-    public static WindowsProtectedTaskStore OfficeEditing { get; } = new(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LanStash", "Recovery", "OfficeEditing-v1"));
     public static WindowsProtectedTaskStore DownloadActions { get; } = new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LanStash", "Recovery", "DownloadActions-v1"));
     public static WindowsProtectedTaskStore NasManagement { get; } = new(Path.Combine(

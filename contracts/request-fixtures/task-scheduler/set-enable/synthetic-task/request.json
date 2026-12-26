@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "task-scheduler.set-enable.synthetic-task",
+  "module": "task-scheduler",
+  "operation": "setScheduledTaskEnable",
+  "api": {
+    "name": "SYNO.Core.TaskScheduler",
+    "method": "set_enable",
+    "preferredVersion": 2,
+    "resolvedVersion": 2,
+    "resolvedPath": "entry.cgi"
+  },
+  "transport": {
+    "httpMethod": "POST",
+    "requestFormat": "form"
+  },
+  "parameters": [
+    {
+      "name": "status",
+      "valueType": "objectArray",
+      "encodedValue": "[{\"id\":12,\"real_owner\":\"<synthetic-owner>\",\"enable\":true}]"
+    }
+  ],
+  "authentication": {
+    "required": true,
+    "synoTokenRequired": false,
+    "sessionLocations": [
+      "cookie",
+      "form"
+    ],
+    "synoTokenLocations": [
+      "header",
+      "form"
+    ]
+  },
+  "policy": {
+    "retryPolicy": "queryStateBeforeDecision",
+    "risk": "standardWrite",
+    "readbackPolicy": "required"
+  },
+  "source": {
+    "kind": "synthetic",
+    "evidence": "sourceReviewed"
+  }
+}

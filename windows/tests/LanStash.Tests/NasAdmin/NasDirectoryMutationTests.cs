@@ -48,6 +48,27 @@ public sealed class NasDirectoryMutationTests
     }
 
     [Theory]
+    [InlineData("normal", false)]
+    [InlineData("now", true)]
+    [InlineData("2020-01-01", true)]
+    [InlineData("2099-12-31", false)]
+    public async Task UserListExpiredParsesLiveDsmThreeStateStrings(string rawExpired, bool expected)
+    {
+        using var f = new Fixture();
+        f.User["additional"]!["expired"] = rawExpired;
+        var user = Assert.Single(await f.Repository.LoadDirectoryAsync(NasDirectoryKind.User));
+        Assert.Equal(expected, user.IsExpired);
+    }
+
+    [Fact]
+    public async Task UserListExpiredStillRejectsNonBooleanNonStringValues()
+    {
+        using var f = new Fixture();
+        f.User["additional"]!["expired"] = 1;
+        await Assert.ThrowsAsync<DsmException>(() => f.Repository.LoadDirectoryAsync(NasDirectoryKind.User));
+    }
+
+    [Theory]
     [InlineData("{}")]
     [InlineData("{\"users\":[null]}")]
     [InlineData("{\"users\":[{\"name\":\"\"}]}")]

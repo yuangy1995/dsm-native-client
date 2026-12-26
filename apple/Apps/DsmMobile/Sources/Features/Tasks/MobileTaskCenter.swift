@@ -237,6 +237,36 @@ final class MobileTaskCenter {
     }
 
     @discardableResult
+    func enqueueArchiveDownload(
+        profileID: UUID,
+        profileName: String,
+        remotePaths: [String],
+        archiveFileName: String,
+        bypassInitialCellularPause: Bool = false
+    ) -> MobileTransferTask {
+        let id = UUID()
+        let cleaned = Self.sanitizedFileName(archiveFileName)
+        let safeName = cleaned.lowercased().hasSuffix(".zip") ? cleaned : "\(cleaned).zip"
+        let relative = "Downloads/\(id.uuidString)/\(safeName)"
+        let primaryPath = remotePaths.first ?? ""
+        let task = MobileTransferTask(
+            id: id,
+            kind: .download,
+            fileName: safeName,
+            sourceProfileID: profileID,
+            sourceProfileName: profileName,
+            sourcePath: primaryPath,
+            archiveRemotePaths: remotePaths,
+            relativeLocalPath: relative,
+            totalBytes: 0,
+            phase: .downloading,
+            status: initialQueueStatus(bypassCellularPause: bypassInitialCellularPause)
+        )
+        insert(task)
+        return task
+    }
+
+    @discardableResult
     func enqueueCrossNasTransfer(
         kind: MobileTransferKind,
         sourceProfileID: UUID,
@@ -344,14 +374,22 @@ final class MobileTaskCenter {
             runningTaskID = nil
         }
         clearSpeedTracking(for: taskID)
+        if tasks[index].isArchiveDownload {
+            tasks[index].transferredBytes = 0
+            tasks[index].totalBytes = 0
+        }
         tasks[index].status = .paused
         tasks[index].updatedAt = Date()
         persist()
+        if tasks[index].isArchiveDownload {
+            cleanupArtifacts(for: tasks[index], alsoRemovePartials: true)
+        }
         scheduleNextIfNeeded()
     }
 
     func pauseAll(profileID: UUID? = nil) {
         var changed = false
+        var pausedArchives: [MobileTransferTask] = []
         for index in tasks.indices {
             if let profileID, !tasks[index].belongs(to: profileID) { continue }
             guard tasks[index].status == .running || tasks[index].status == .queued else { continue }
@@ -362,12 +400,20 @@ final class MobileTaskCenter {
                 runningTaskID = nil
             }
             clearSpeedTracking(for: id)
+            if tasks[index].isArchiveDownload {
+                tasks[index].transferredBytes = 0
+                tasks[index].totalBytes = 0
+                pausedArchives.append(tasks[index])
+            }
             tasks[index].status = .paused
             tasks[index].updatedAt = Date()
             changed = true
         }
         if changed {
             persist()
+            for task in pausedArchives {
+                cleanupArtifacts(for: task, alsoRemovePartials: true)
+            }
             scheduleNextIfNeeded()
         }
     }
@@ -678,10 +724,28 @@ final class MobileTaskCenter {
         updateTask(taskID) { $0.phase = .downloading }
         let backend = try await resolveBackend(for: task.sourceProfileID)
         try Task.checkCancellation()
-        let expected = task.totalBytes > 0 ? task.totalBytes : nil
-        try await backend.download(remotePath: task.sourcePath, to: destinationURL, expectedSize: expected) { [weak self] done, total in
-            Task { @MainActor [weak self] in
-                self?.recordProgress(taskID: taskID, completed: done, total: total)
+        if let archivePaths = task.archiveRemotePaths, !archivePaths.isEmpty {
+            updateTask(taskID) { item in
+                item.transferredBytes = 0
+                item.totalBytes = 0
+            }
+            do {
+                try await backend.downloadArchive(remotePaths: archivePaths, to: destinationURL) { [weak self] done, total in
+                    Task { @MainActor [weak self] in
+                        self?.recordProgress(taskID: taskID, completed: done, total: total)
+                    }
+                }
+            } catch {
+                try? FileManager.default.removeItem(at: destinationURL)
+                await backend.removePartialDownload(to: destinationURL)
+                throw error
+            }
+        } else {
+            let expected = task.totalBytes > 0 ? task.totalBytes : nil
+            try await backend.download(remotePath: task.sourcePath, to: destinationURL, expectedSize: expected) { [weak self] done, total in
+                Task { @MainActor [weak self] in
+                    self?.recordProgress(taskID: taskID, completed: done, total: total)
+                }
             }
         }
         try Task.checkCancellation()

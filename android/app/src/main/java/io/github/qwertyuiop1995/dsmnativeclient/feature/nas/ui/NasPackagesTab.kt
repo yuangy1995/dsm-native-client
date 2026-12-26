@@ -1,9 +1,14 @@
 package io.github.qwertyuiop1995.dsmnativeclient.feature.nas.ui
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.LruCache
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,6 +43,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.SystemUpdateAlt
+import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -83,6 +89,7 @@ import io.github.qwertyuiop1995.dsmnativeclient.core.model.MutationResult
 import io.github.qwertyuiop1995.dsmnativeclient.core.session.ConnectedWorkspace
 import io.github.qwertyuiop1995.dsmnativeclient.core.tasks.WorkspaceTaskCenter
 import io.github.qwertyuiop1995.dsmnativeclient.core.ui.LocalTabActive
+import io.github.qwertyuiop1995.dsmnativeclient.core.ui.resolveDisplayFilename
 import io.github.qwertyuiop1995.dsmnativeclient.feature.files.ui.formatByteSize
 import io.github.qwertyuiop1995.dsmnativeclient.feature.nas.data.NasAdminRepository
 import io.github.qwertyuiop1995.dsmnativeclient.feature.nas.data.NasPackageCatalogItem
@@ -93,6 +100,7 @@ import io.github.qwertyuiop1995.dsmnativeclient.feature.nas.data.PackageOpProgre
 import io.github.qwertyuiop1995.dsmnativeclient.feature.nas.data.PackageOperationManager
 import io.github.qwertyuiop1995.dsmnativeclient.localization.localize
 import io.github.qwertyuiop1995.dsmnativeclient.ui.theme.LanStashTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -100,6 +108,30 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 private enum class PackageSubTab { INSTALLED, UPDATES, STORE, COMMUNITY, SOURCES }
+
+private data class PendingSpkUpload(
+    val uri: Uri,
+    val filename: String,
+    val sizeBytes: Long,
+)
+
+private fun resolveUriFileSize(context: Context, uri: Uri): Long {
+    val resolver = context.contentResolver
+    val fdLength = runCatching {
+        resolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+    }.getOrNull()?.takeIf { it > 0L }
+    if (fdLength != null) return fdLength
+    return runCatching {
+        resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (idx >= 0 && !cursor.isNull(idx)) cursor.getLong(idx) else -1L
+            } else {
+                -1L
+            }
+        }
+    }.getOrNull()?.takeIf { it > 0L } ?: -1L
+}
 
 private val PkgHealthyBg = Color(0xFF1E8E4E).copy(alpha = 0.16f)
 private val PkgHealthyText = Color(0xFF1F7A44)
@@ -124,6 +156,9 @@ internal fun NasPackagesTab(
     val scope = rememberCoroutineScope()
     val completedLabel = stringResource(R.string.action_completed)
     val notCompletedLabel = stringResource(R.string.operation_not_completed)
+    val unconfirmedLabel = stringResource(R.string.common_mutation_unconfirmed)
+    val invalidSpkFileLabel = stringResource(R.string.pkg_manual_invalid_file)
+    val invalidSpkSizeLabel = stringResource(R.string.pkg_manual_invalid_size)
 
     val allPackageOps by PackageOperationManager.operations.collectAsState()
     val profileOps = remember(allPackageOps, workspace.profile.id) {
@@ -142,6 +177,20 @@ internal fun NasPackagesTab(
     var selectedCatalog by remember { mutableStateOf<NasPackageCatalogItem?>(null) }
     var uninstallCandidate by remember { mutableStateOf<NasPackageItem?>(null) }
     var installCandidate by remember { mutableStateOf<NasPackageCatalogItem?>(null) }
+    var spkCandidate by remember { mutableStateOf<PendingSpkUpload?>(null) }
+    var activeSpkUpload by remember(ownerKey) { mutableStateOf<PendingSpkUpload?>(null) }
+    val spkUploadGuard = remember(ownerKey) { ExclusiveSubmissionGuard() }
+
+    val spkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val filename = resolveDisplayFilename(context, uri, fallback = "")
+        val sizeBytes = resolveUriFileSize(context, uri)
+        when (validateSpkFileSelection(filename, sizeBytes)) {
+            SpkValidationError.INVALID_EXTENSION -> onBanner(invalidSpkFileLabel, true)
+            SpkValidationError.INVALID_SIZE -> onBanner(invalidSpkSizeLabel, true)
+            null -> spkCandidate = PendingSpkUpload(uri = uri, filename = filename, sizeBytes = sizeBytes)
+        }
+    }
 
     val iconCache = remember(ownerKey) { LruCache<String, Bitmap>(128) }
     val iconSemaphore = remember(ownerKey) { Semaphore(4) }
@@ -194,7 +243,7 @@ internal fun NasPackagesTab(
     fun triggerControl(pkg: NasPackageItem) {
         scope.launch {
             busyPkgId = pkg.id
-            val res = repository.controlPackage(pkg.id, start = !pkg.isRunning)
+            val res = repository.controlPackage(pkg.id, start = !pkg.isRunning, dsmApps = pkg.dsmApps)
             busyPkgId = null
             selectedInstalled = null
             reportResult(res)
@@ -255,7 +304,7 @@ internal fun NasPackagesTab(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Box {
+            Box(modifier = Modifier.weight(1f, fill = false)) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = LanStashTheme.palette.glassTint,
@@ -278,6 +327,9 @@ internal fun NasPackagesTab(
                             text = subTabLabel(subTab),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         if (subTab != PackageSubTab.UPDATES && updateCount > 0) {
                             LanStashPillBadge(
@@ -313,28 +365,69 @@ internal fun NasPackagesTab(
                 }
             }
 
-            if (subTab != PackageSubTab.SOURCES) {
-                IconButton(
-                    onClick = {
-                        if (showSearchBar || searchQuery.isNotBlank()) {
-                            showSearchBar = false
-                            searchQuery = ""
-                        } else {
-                            showSearchBar = true
-                        }
-                    },
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = stringResource(R.string.pkg_search_hint),
-                        tint = if (showSearchBar || searchQuery.isNotBlank()) {
-                            LanStashTheme.palette.accent
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = LanStashTheme.palette.glassTint,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = activeSpkUpload == null) {
+                            spkPicker.launch(arrayOf("*/*"))
                         },
-                        modifier = Modifier.size(20.dp),
-                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.UploadFile,
+                            contentDescription = null,
+                            tint = if (activeSpkUpload == null) {
+                                LanStashTheme.palette.accent
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.pkg_manual_install),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (activeSpkUpload == null) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                        )
+                    }
+                }
+                if (subTab != PackageSubTab.SOURCES) {
+                    IconButton(
+                        onClick = {
+                            if (showSearchBar || searchQuery.isNotBlank()) {
+                                showSearchBar = false
+                                searchQuery = ""
+                            } else {
+                                showSearchBar = true
+                            }
+                        },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = stringResource(R.string.pkg_search_hint),
+                            tint = if (showSearchBar || searchQuery.isNotBlank()) {
+                                LanStashTheme.palette.accent
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }
@@ -347,6 +440,48 @@ internal fun NasPackagesTab(
                 onSubmit = {},
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
+        }
+
+        activeSpkUpload?.let { uploading ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+            ) {
+                LanStashCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = uploading.filename,
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${stringResource(R.string.pkg_manual_uploading)} · ${formatByteSize(uploading.sizeBytes)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LanStashTheme.palette.accent,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                        color = LanStashTheme.palette.accent,
+                        trackColor = LanStashTheme.palette.glassTint,
+                    )
+                }
+            }
         }
 
         // 后台持续执行的套件升级/安装进度卡片（切页后仍完整保留状态与实时进度）
@@ -945,6 +1080,56 @@ internal fun NasPackagesTab(
                 }
             },
             onDismiss = { uninstallCandidate = null },
+        )
+    }
+
+    spkCandidate?.let { candidate ->
+        val uploadSuccessMessage = stringResource(R.string.pkg_manual_upload_success, candidate.filename)
+        LanStashDestructiveConfirmDialog(
+            title = stringResource(R.string.pkg_manual_install),
+            message = stringResource(
+                R.string.pkg_manual_install_confirm,
+                candidate.filename,
+                formatByteSize(candidate.sizeBytes),
+            ),
+            confirmLabel = stringResource(R.string.pkg_manual_install_action),
+            onConfirm = {
+                // 使用原子互斥保护防止重复提交同一 SPK 上传。
+                if (!spkUploadGuard.tryAcquire()) return@LanStashDestructiveConfirmDialog
+                spkCandidate = null
+                activeSpkUpload = candidate
+                scope.launch {
+                    try {
+                        val resolver = context.contentResolver
+                        val result = repository.uploadSpkPackage(candidate.sizeBytes) {
+                            resolver.openInputStream(candidate.uri)
+                                ?: throw java.io.IOException("Package stream unavailable")
+                        }
+                        when (result) {
+                            is MutationResult.ConfirmedSuccess -> {
+                                onBanner(uploadSuccessMessage, false)
+                                onRefreshAll()
+                            }
+                            is MutationResult.SubmittedButUnverified -> {
+                                onBanner(unconfirmedLabel, true)
+                                onRefreshAll()
+                            }
+                            is MutationResult.ConfirmedFailure -> onBanner(result.failure.localize(context).message, true)
+                            is MutationResult.PermissionDenied -> onBanner(result.failure.localize(context).message, true)
+                            is MutationResult.Unsupported -> onBanner(result.failure.localize(context).message, true)
+                            else -> onBanner(notCompletedLabel, true)
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        onBanner(invalidSpkSizeLabel, true)
+                    } finally {
+                        activeSpkUpload = null
+                        spkUploadGuard.release()
+                    }
+                }
+            },
+            onDismiss = { spkCandidate = null },
         )
     }
 

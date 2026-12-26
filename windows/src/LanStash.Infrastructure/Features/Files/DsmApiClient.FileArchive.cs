@@ -43,7 +43,7 @@ public sealed partial class DsmApiClient
             ["version"] = "2",
             ["method"] = "download",
             ["path"] = JsonSerializer.Serialize(paths),
-            ["mode"] = "download",
+            ["mode"] = EncodeParameter(capability, "download"),
             ["_sid"] = session.Sid,
         };
         var query = string.Join(
@@ -54,6 +54,10 @@ public sealed partial class DsmApiClient
             HttpMethod.Get,
             new Uri(GetBaseUri(profile), $"{path}?{query}"));
         request.Headers.UserAgent.ParseAdd("LanStash-Windows/0.1");
+        if (!session.Sid.Any(c => char.IsWhiteSpace(c) || char.IsControl(c) || c is ';' or ','))
+        {
+            request.Headers.TryAddWithoutValidation("Cookie", $"id={session.Sid}");
+        }
         if (!string.IsNullOrWhiteSpace(session.SynoToken))
         {
             request.Headers.TryAddWithoutValidation("X-SYNO-TOKEN", session.SynoToken);

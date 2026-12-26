@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -370,6 +371,7 @@ private fun FileMediaGalleryDialog(
     )
     val currentItem = items[pagerState.currentPage.coerceIn(0, items.lastIndex)]
     var chromeVisible by remember { mutableStateOf(true) }
+    var isLandscapeVideo by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         var ctx = view.context
@@ -414,6 +416,7 @@ private fun FileMediaGalleryDialog(
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
+                userScrollEnabled = !isLandscapeVideo,
                 key = { idx -> items[idx].path },
             ) { page ->
                 val pageItem = items[page]
@@ -424,6 +427,7 @@ private fun FileMediaGalleryDialog(
                     workspace = workspace,
                     repository = repository,
                     onToggleChrome = { chromeVisible = !chromeVisible },
+                    onLandscapeChanged = { landscape -> isLandscapeVideo = landscape },
                 )
             }
 
@@ -444,6 +448,7 @@ private fun FileMediaGalleryDialog(
                             ),
                         )
                         .statusBarsPadding()
+                        .then(if (isLandscapeVideo) Modifier.displayCutoutPadding() else Modifier)
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                 ) {
                     Row(
@@ -461,13 +466,15 @@ private fun FileMediaGalleryDialog(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
-                                text = "${pagerState.currentPage + 1} / ${items.size}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.75f),
-                            )
+                            if (!isLandscapeVideo) {
+                                Text(
+                                    text = "${pagerState.currentPage + 1} / ${items.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.75f),
+                                )
+                            }
                         }
-                        if (onDownload != null) {
+                        if (onDownload != null && !isLandscapeVideo) {
                             IconButton(onClick = { onDownload(currentItem) }) {
                                 Icon(
                                     imageVector = Icons.Outlined.Download,
@@ -491,6 +498,7 @@ private fun FileMediaGalleryPage(
     workspace: ConnectedWorkspace,
     repository: FileStationRepository,
     onToggleChrome: () -> Unit,
+    onLandscapeChanged: (Boolean) -> Unit,
 ) {
     var loading by remember(item.path) { mutableStateOf(!item.isVideo) }
     var failed by remember(item.path) { mutableStateOf(false) }
@@ -549,6 +557,9 @@ private fun FileMediaGalleryPage(
                     showControls = true,
                     controlsVisible = chromeVisible,
                     onToggleChrome = onToggleChrome,
+                    qualityOptions = emptyList(),
+                    allowFullscreenToggle = true,
+                    onLandscapeChanged = onLandscapeChanged,
                 )
             }
             loading -> CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)

@@ -6,6 +6,18 @@ import UniformTypeIdentifiers
 
 // MARK: - 任务详情全屏子页
 
+private enum MobileDownloadDetailDialog: Identifiable {
+    case remove(MobileDownloadRemoveConfirmation)
+    case finishSeeding(DownloadStationTask)
+
+    var id: String {
+        switch self {
+        case .remove(let confirmation): "remove:\(confirmation.id)"
+        case .finishSeeding(let task): "finish-seeding:\(task.id)"
+        }
+    }
+}
+
 struct MobileDownloadTaskDetailView: View {
     let store: MobileDownloadsStore
     let initialTask: DownloadStationTask
@@ -14,7 +26,7 @@ struct MobileDownloadTaskDetailView: View {
     @State private var details: DownloadStationTaskDetails?
     @State private var isLoadingDetails = false
     @State private var showFolderPicker = false
-    @State private var removeConfirmation: MobileDownloadRemoveConfirmation?
+    @State private var activeDialog: MobileDownloadDetailDialog?
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.lsPalette) private var palette
@@ -72,47 +84,72 @@ struct MobileDownloadTaskDetailView: View {
                 }
             }
         }
-        .lsDialog(item: $removeConfirmation) { confirmation in
-            LSDialogCard(
-                systemImage: "trash",
-                tint: palette.danger,
-                title: L10n.string("ios.downloads.remove.title"),
-                message: L10n.string("ios.downloads.remove.message", confirmation.task.title)
-            ) {
-                if confirmation.isUnfinished {
-                    VStack(spacing: 8) {
-                        removeModeButton(
-                            mode: .removeTaskOnly,
-                            selected: confirmation.mode == .removeTaskOnly
-                        ) {
-                            removeConfirmation?.mode = .removeTaskOnly
-                        }
-                        removeModeButton(
-                            mode: .moveUnfinishedFilesAndRemove,
-                            selected: confirmation.mode == .moveUnfinishedFilesAndRemove
-                        ) {
-                            removeConfirmation?.mode = .moveUnfinishedFilesAndRemove
-                        }
-                    }
-                }
-            } actions: {
-                Button(role: .destructive) {
-                    let target = confirmation
-                    removeConfirmation = nil
-                    Task {
-                        if await store.removeTask(target.task, mode: target.mode) {
-                            dismiss()
+        .lsDialog(item: $activeDialog) { dialog in
+            switch dialog {
+            case .remove(let confirmation):
+                LSDialogCard(
+                    systemImage: "trash",
+                    tint: palette.danger,
+                    title: L10n.string("ios.downloads.remove.title"),
+                    message: L10n.string("ios.downloads.remove.message", confirmation.task.title)
+                ) {
+                    if confirmation.isUnfinished {
+                        VStack(spacing: 8) {
+                            removeModeButton(
+                                mode: .removeTaskOnly,
+                                selected: confirmation.mode == .removeTaskOnly
+                            ) {
+                                activeDialog = .remove(MobileDownloadRemoveConfirmation(task: confirmation.task, mode: .removeTaskOnly))
+                            }
+                            removeModeButton(
+                                mode: .moveUnfinishedFilesAndRemove,
+                                selected: confirmation.mode == .moveUnfinishedFilesAndRemove
+                            ) {
+                                activeDialog = .remove(MobileDownloadRemoveConfirmation(task: confirmation.task, mode: .moveUnfinishedFilesAndRemove))
+                            }
                         }
                     }
-                } label: {
-                    Text(L10n.string("ios.downloads.remove.confirm"))
-                }
-                .buttonStyle(LSPrimaryButtonStyle(role: .destructive))
+                } actions: {
+                    Button(role: .destructive) {
+                        let target = confirmation
+                        activeDialog = nil
+                        Task {
+                            if await store.removeTask(target.task, mode: target.mode) {
+                                dismiss()
+                            }
+                        }
+                    } label: {
+                        Text(L10n.string("ios.downloads.remove.confirm"))
+                    }
+                    .buttonStyle(LSPrimaryButtonStyle(role: .destructive))
 
-                Button(L10n.string("ios.common.cancel")) {
-                    removeConfirmation = nil
+                    Button(L10n.string("ios.common.cancel")) {
+                        activeDialog = nil
+                    }
+                    .buttonStyle(LSSecondaryButtonStyle())
                 }
-                .buttonStyle(LSSecondaryButtonStyle())
+            case .finishSeeding(let task):
+                LSDialogCard(
+                    systemImage: "stop.circle",
+                    tint: palette.accent,
+                    title: L10n.string("ios.downloads.finish-seeding.title"),
+                    message: L10n.string("ios.downloads.finish-seeding.message", task.title)
+                ) {
+                    EmptyView()
+                } actions: {
+                    Button {
+                        activeDialog = nil
+                        Task { _ = await store.controlTask(task, action: .finish) }
+                    } label: {
+                        Text(L10n.string("ios.downloads.finish-seeding.confirm"))
+                    }
+                    .buttonStyle(LSPrimaryButtonStyle())
+
+                    Button(L10n.string("ios.common.cancel")) {
+                        activeDialog = nil
+                    }
+                    .buttonStyle(LSSecondaryButtonStyle())
+                }
             }
         }
     }
@@ -175,9 +212,11 @@ struct MobileDownloadTaskDetailView: View {
                 .buttonStyle(.plain)
                 .disabled(isBusy)
             }
-            if status.canFinishSeeding {
+            if status.canFinishSeeding
+                && store.supportsFinishSeeding
+                && (currentTask.downloadedBytes.map { $0 > 0 } ?? true) {
                 Button {
-                    Task { _ = await store.controlTask(currentTask, action: .finish) }
+                    activeDialog = .finishSeeding(currentTask)
                 } label: {
                     LSValueRow(systemImage: "stop.circle", label: L10n.string("ios.downloads.action.finish-seeding"), showsChevron: false)
                 }
@@ -199,7 +238,7 @@ struct MobileDownloadTaskDetailView: View {
             }
             if store.supportsTaskRemoval {
                 Button {
-                    removeConfirmation = MobileDownloadRemoveConfirmation(task: currentTask)
+                    activeDialog = .remove(MobileDownloadRemoveConfirmation(task: currentTask))
                 } label: {
                     LSValueRow(
                         systemImage: "trash",

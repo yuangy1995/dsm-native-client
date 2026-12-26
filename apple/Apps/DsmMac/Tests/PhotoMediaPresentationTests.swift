@@ -62,7 +62,7 @@ final class PhotoMediaPresentationTests: XCTestCase {
 
     func test文件模块HEIC缩略图在NAS不支持时通过本机解码生成并清理临时文件() async throws {
         let heicData = try makeSyntheticHEICData()
-        let repository = OfficeEditingTestRepository()
+        let repository = PreviewTestFileRepository()
         await repository.replaceRemote(heicData, changeTime: false)
 
         let profile = try NasProfile(

@@ -7,6 +7,9 @@ private actor StubTransferBackend: MobileTransferBackend {
     var existingItems: [String: FileItem] = [:]
     var downloadPayload: Data = Data(repeating: 0x41, count: 1024)
     var downloadCallCount = 0
+    var archiveDownloadCalls: [[String]] = []
+    var removedPartialURLs: [URL] = []
+    var archiveDelayNanoseconds: UInt64 = 0
     var uploadCallCount = 0
     var deletedPaths: [String] = []
     var profileID: UUID
@@ -23,6 +26,10 @@ private actor StubTransferBackend: MobileTransferBackend {
         paths.compactMap { existingItems[$0] }
     }
 
+    func setArchiveDelayNanoseconds(_ value: UInt64) {
+        archiveDelayNanoseconds = value
+    }
+
     func download(
         remotePath: String,
         to localURL: URL,
@@ -35,7 +42,25 @@ private actor StubTransferBackend: MobileTransferBackend {
         progress(Int64(downloadPayload.count), Int64(downloadPayload.count))
     }
 
-    func removePartialDownload(to localURL: URL) async {}
+    func downloadArchive(
+        remotePaths: [String],
+        to localURL: URL,
+        progress: @escaping FileTransferProgress
+    ) async throws {
+        archiveDownloadCalls.append(remotePaths)
+        try FileManager.default.createDirectory(at: localURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        progress(Int64(downloadPayload.count / 2), nil)
+        if archiveDelayNanoseconds > 0 {
+            try await Task.sleep(nanoseconds: archiveDelayNanoseconds)
+        }
+        try Task.checkCancellation()
+        try downloadPayload.write(to: localURL, options: .atomic)
+        progress(Int64(downloadPayload.count), nil)
+    }
+
+    func removePartialDownload(to localURL: URL) async {
+        removedPartialURLs.append(localURL)
+    }
 
     func upload(
         localURL: URL,
@@ -533,6 +558,84 @@ final class MobileTaskCenterTests: XCTestCase {
             status: .running
         )
         XCTAssertEqual(MobileTransferMetricsFormatter.remainingBytes(for: crossNas), 1_600)
+    }
+
+    func test多选与目录ZIP下载走归档接口完成后支持导出且取消清理临时文件() async throws {
+        let profileID = UUID()
+        let backend = StubTransferBackend(profileID: profileID)
+        let center = MobileTaskCenter(
+            storageRoot: tempRoot,
+            backendResolver: { _ in backend },
+            notificationPoster: { _, _, _, _ in },
+            autoRunEnabled: true
+        )
+
+        let task = center.enqueueArchiveDownload(
+            profileID: profileID,
+            profileName: "NAS",
+            remotePaths: ["/Docs/Project", "/Docs/readme.md"],
+            archiveFileName: "ProjectBatch"
+        )
+        XCTAssertTrue(task.isArchiveDownload)
+        XCTAssertEqual(task.fileName, "ProjectBatch.zip")
+        XCTAssertEqual(task.archiveRemotePaths, ["/Docs/Project", "/Docs/readme.md"])
+        XCTAssertEqual(task.iconSystemImage, "doc.zipper")
+
+        try await waitUntil {
+            center.tasks.first(where: { $0.id == task.id })?.status == .completed
+        }
+
+        let archiveCalls = await backend.archiveDownloadCalls
+        XCTAssertEqual(archiveCalls, [["/Docs/Project", "/Docs/readme.md"]])
+        let finished = try XCTUnwrap(center.tasks.first(where: { $0.id == task.id }))
+        XCTAssertEqual(finished.totalBytes, 1024)
+        let exportedURL = try XCTUnwrap(center.completedDownloadURL(for: finished))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: exportedURL.path))
+
+        // 测试取消正在运行的 ZIP 下载并验证临时文件清理
+        await backend.setArchiveDelayNanoseconds(5_000_000_000)
+        let cancelledTask = center.enqueueArchiveDownload(
+            profileID: profileID,
+            profileName: "NAS",
+            remotePaths: ["/Media/Videos"],
+            archiveFileName: "Videos.zip"
+        )
+        try await waitUntil {
+            center.tasks.first(where: { $0.id == cancelledTask.id })?.status == .running
+        }
+        let runningSnapshot = try XCTUnwrap(center.tasks.first(where: { $0.id == cancelledTask.id }))
+        XCTAssertTrue(runningSnapshot.hasIndeterminateProgress)
+        center.cancel(taskID: cancelledTask.id)
+        let afterCancel = try XCTUnwrap(center.tasks.first(where: { $0.id == cancelledTask.id }))
+        XCTAssertEqual(afterCancel.status, .cancelled)
+        XCTAssertNil(center.completedDownloadURL(for: afterCancel))
+        if let localURL = center.localURL(for: afterCancel) {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: localURL.deletingLastPathComponent().path))
+        }
+    }
+
+    func testZIP下载持久化重启后保留路径集合() {
+        let profileID = UUID()
+        let first = MobileTaskCenter(
+            storageRoot: tempRoot,
+            notificationPoster: { _, _, _, _ in },
+            autoRunEnabled: false
+        )
+        let queued = first.enqueueArchiveDownload(
+            profileID: profileID,
+            profileName: "NAS",
+            remotePaths: ["/Share/A", "/Share/B"],
+            archiveFileName: "Bundle.zip"
+        )
+
+        let reloaded = MobileTaskCenter(
+            storageRoot: tempRoot,
+            notificationPoster: { _, _, _, _ in },
+            autoRunEnabled: false
+        )
+        let restored = reloaded.tasks.first(where: { $0.id == queued.id })
+        XCTAssertEqual(restored?.archiveRemotePaths, ["/Share/A", "/Share/B"])
+        XCTAssertEqual(restored?.isArchiveDownload, true)
     }
 
     private func writeManifest(_ tasks: [MobileTransferTask]) throws {

@@ -90,6 +90,27 @@ public sealed class FilePresenceTests
     }
 
     [Fact]
+    public async Task EmptyTypeAndMountPointTypeStringsNormalizeToNullWhileNonStringsFail()
+    {
+        using var emptyFixture = new Fixture("JSON", new() { ["files"] = new JsonArray(new JsonObject
+        {
+            ["path"] = Path, ["name"] = "item.txt", ["isdir"] = false,
+            ["additional"] = new JsonObject { ["size"] = 5, ["time"] = new JsonObject { ["mtime"] = 123 },
+                ["type"] = "", ["mount_point_type"] = "", ["perm"] = new JsonObject() }
+        }) });
+        var metadata = await emptyFixture.Repository.ReadFileMetadataAsync(Path);
+        Assert.NotNull(metadata); Assert.Null(metadata.Type); Assert.Null(metadata.MountPointType);
+
+        using var invalidFixture = new Fixture("JSON", new() { ["files"] = new JsonArray(new JsonObject
+        {
+            ["path"] = Path, ["name"] = "item.txt", ["isdir"] = false,
+            ["additional"] = new JsonObject { ["size"] = 5, ["time"] = new JsonObject { ["mtime"] = 123 },
+                ["mount_point_type"] = 42, ["perm"] = new JsonObject() }
+        }) });
+        await Assert.ThrowsAsync<InvalidDataException>(() => invalidFixture.Repository.ReadFileMetadataAsync(Path));
+    }
+
+    [Fact]
     public async Task MissingMetadataIsNotAnEmptyFile()
     {
         using var fixture = new Fixture("FORM", new() { ["files"] = new JsonArray(new JsonObject { ["path"] = Path, ["code"] = 408 }) });

@@ -14,7 +14,7 @@
 
 ## 缺失请求字段补全（只读与静态）
 
-[本次观察](../environments/INDEX.md#2026-10-06-container-vmm-api-read-observation) 已从当前官方页面
+[2026-10-06 观察](../environments/INDEX.md#2026-10-06-container-vmm-api-read-observation) 已从当前官方页面
 重新核实 DSM 7.2.1-69057 Update 12 / Container Manager 24.0.2-1535。设备待归属，账号
 群组角色未单独核实；不修改旧 lab-a verification。Container/Network/Image/Registry 列表
 与空 Project.list 成功结构为 `read-verified`，下列新增写定义均为官方 MainVue.js `static`。
@@ -22,15 +22,15 @@
 
 | API / 方法 / 版本 | 参数与已知响应消费 | 权限、副作用及结果边界 |
 | --- | --- | --- |
-| `Container.get` v1 | 原 `name`；官方读取后交给 profile 状态模型 | 配置可能含路径、变量及秘密；本次未读取真实配置，不允许普通日志记录 profile |
+| `Container.get` v1 | 原 `name`；官方读取后交给 profile 状态模型 | 配置可能含路径、变量及秘密；该次观察未读取真实配置，不允许普通日志记录 profile |
 | `Container.create` v1 | `is_run_instantly:boolean`、`profile:object`；成功处理消费 services、start_dependent_container、dependent_container | 创建及可选立即运行可能写文件、开放端口或启动依赖；需专用授权目标、套件/目录权限、固定配置与防重复。未观察真实写响应，不用同名对象认领未知创建 |
 | `Container.set` v1 | 原 `name`、`edit_name=profile.name`、`profile`；使用与 create 相同端口转换 | 更改配置/名称/资源/挂载可能中断应用。局部能力编辑另仅提交 privileged=false、CapAdd、CapDrop；不得默认扩大权限 |
-| `Project.get_share_info` v1 | `path`；静态消费 is_docker_compose_yml_exist、content、compose_path | 只读文件候选；本次未读取用户路径或 Compose 正文 |
+| `Project.get_share_info` v1 | `path`；静态消费 is_docker_compose_yml_exist、content、compose_path | 只读文件候选；该次观察未读取用户路径或 Compose 正文 |
 | `Project.create` v1 | 直接发送 name、content、share_path、enable_service_portal、service_portal_name、service_portal_port、service_portal_protocol；成功处理消费 id/name/enable_service_portal/services | 本地 is_run_instantly 不在此 profile 中；它在接受 create 后另开 build_stream。创建项目记录不等于服务已启动 |
 | `Project.get` v1 | 单 `id`；静态状态字段包括 id/name/path/share_path/content/schema/containerIds/status/created_at/updated_at 及门户/is_package 字段 | 当前空 Project.list 不证明非空类型；按原项目身份绑定，不根据显示名称关联写入 |
 | `Project.update` v1 | 原 `id`；Compose 编辑追加 content，门户编辑追加 enable_service_portal/service_portal_name/service_portal_port/service_portal_protocol | 配置保存与重新构建是不同动作；官方保存后另询问是否构建。Compose 可能挂载目录、创建资源或开放端口，不能在没有明确后果的普通保存中自动部署 |
 | `Project.build_stream/start_stream/stop_stream/restart_stream/clean_stream` v1 | 单 `id`；官方采用 text 响应与下载进度回调 | 写方法与普通 JSON API 不同，流式终态/断开语义未验证；不猜成功标记或自动重放。clean 不等于 delete，不假定删除数据范围 |
-| `Project.delete/log` v1 | 单 `id` | delete 是项目写操作，log 是内容读取；本次未执行。托管项目与具体状态限制仍需保留 |
+| `Project.delete/log` v1 | 单 `id` | delete 是项目写操作，log 是内容读取；该次观察未执行。托管项目与具体状态限制仍需保留 |
 | `Network.list_container/set` v1 | list_container 为 limit=-1/offset=0；set 为 networkName、containers 名称数组 | set 修改连接关系，与 Network.create/remove 不同；未实现/未验证，不能借网络详情读取扩大为连接修改 |
 
 容器 profile 的已知字段：
@@ -88,7 +88,7 @@ preserve_profile=true 不得冒充删除。Image.delete v1 发送 `images` 对�
 为 `{repository,tags:[...]}` 或裸映像标识的 `{identity}`，不使用单 id。
 
 Container.list v1 自然请求为 POST entry.cgi、offset=0/limit=-1/type JSON
-字符串 all，成功响应含稳定 id/name 及 State 对象。Running/Paused/Restarting 为
+字符串 all，成功响应含稳定小写键 `id`/`name`/`image`/`cmd`/`created`/`status`/`up_status`/`is_package`/`is_ddsm` 及大写键 `Image`/`ImageID`/`Labels`/`NetworkSettings`/`State` 对象（2026-12-25 DSM 7.2.1-69057 Update 13 复核一致）。Running/Paused/Restarting 为
 布尔，ExitCode 为数字，Status/StartedAt/FinishedAt 为字符串，时间字段呈 ISO
 日期格式。请求 ID 与实际名称/时间值不进入记录；重启必须绑定同一容器身份并核对
 启动时间变化候选，不能仅以 running 状态回显报成功。尚无真实写行为结论。
@@ -129,19 +129,19 @@ Apple 移动端保持只读，Android 不修改。无持久化/依赖/权限迁�
 确认当前 Container Manager 24.0.2-1535 的 Container/Log v1 声明 JSON；仅能力元数据
 read-verified，不增加当前日志响应或写操作证据。Windows 按本节已有契约同步完整读取与分页。
 
-见[日志与网络观察](../environments/INDEX.md#2026-09-10-container-read-observation)。本次观察未确认设备关系与完整版本，不升级下方历史基线的证据等级。
+见[日志与网络观察](../environments/INDEX.md#2026-09-10-container-read-observation)。该次观察未确认设备关系与完整版本，不升级下方历史基线的证据等级。
 
-- `SYNO.Docker.Log.list` v1：官方日志页面发送 `action=load, offset=0, limit=1000, sort_by=time, sort_dir=DESC, loglevel="", filter_content="", datefrom=0, dateto=0`。客户端此前只有 offset/limit，与官方请求不一致。
+- `SYNO.Docker.Log.list` v1：官方日志页面发送 `action=load, offset=0, limit=1000, sort_by=time, sort_dir=DESC, loglevel="", filter_content="", datefrom=0, dateto=0`。旧客户端只有 offset/limit，与官方请求不一致。
 - 成功响应 `logs` 元素为 `event/level/log_type/time/user`，均为字符串；时间为 `yyyy/MM/dd HH:mm:ss`。顶层 `offset/limit/total` 和分级数量为数字。客户端按返回总数读取后页，不能将首批当作全部。
 - `SYNO.Docker.Network.list` v1 无附加参数，返回 `network` 数组；关联容器为 `containers:[string]`，显示数量应取数组长度。缺失数组且没有已支持计数字段时标记分区失败，不冒充零。
-- 同一网络响应还包含 `enable_ipv6:boolean` 与 `gateway/iprange/subnet:string`；用户已明确批准为共享领域模型增加向后兼容的可选只读字段，macOS 展开显示子网、网关、IPv6 与关联容器名称，不改请求或存储格式。官方 UI 的 IP 伪装显示未在本次响应中找到对应字段，不按界面文案猜契约。
+- 同一网络响应还包含 `enable_ipv6:boolean` 与 `gateway/iprange/subnet:string`；用户已明确批准为共享领域模型增加向后兼容的可选只读字段，macOS 展开显示子网、网关、IPv6 与关联容器名称，不改请求或存储格式。官方 UI 的 IP 伪装显示未在该响应中找到对应字段，不按界面文案猜契约。
 - 不增加或开放写操作。macOS 修复读取与分区展示；Apple 移动端专用清单、Android、Windows 实现不变，后两端只记录后续适配影响。
 - 后续同日核对 `Project.list` v1 无附加参数：官方无项目返回 `{}`，不是空数组；按 ID 键值解析的非空摘要仅有官方脚本静态证据，字段 `name/status/containerIds`。客户端仅对项目分区兼容这一对象容器。
 - 网络创建表单和静态参数差异见[观察记录](../environments/INDEX.md#2026-09-10-container-read-observation)。实际创建未发送，不能把只读详情授权或表单可见当成写行为验证。
 - 用户后续已批准创建契约同步：默认参数为 `name/enable_ipv6/disable_masquerade`，手动 IPv4 加 `subnet/iprange/gateway`，手动 IPv6 加 `ipv6_subnet/ipv6_iprange/ipv6_gateway`，不传 `driver`。客户端增加确认、校验、同名互斥与读前/读后核对；提交能力默认关闭，只有合成测试显式开启，不升级真实写入证据。五端影响与迁移/回滚见观察记录。
 - 用户再次明确要求可点击测试包后，macOS 独立本地测试包允许手动确认并提交创建；正式版默认关闭不变，真实写入仍待用户验收，不将入口开放升级为行为验证。
 - 同日用户授权单个无关联测试网络的真实删除：`Network.remove` v1 发送 `networks:[所选网络对象]`，响应 `failed:[]`，最终列表目标消失。对象键及限定证据见[删除观察](../environments/INDEX.md#2026-09-10-container-read-observation)。已纠正 Apple 的单 id 参数及共享请求 fixture；不外推到其他网络、权限、版本或其他写操作。
-- 1.0.5 按用户明确要求纠正正式版创建接线：不再要求 localtest 包标识，保留实际接口能力和所有提交保护。此前“正式版关闭”记录为历史状态，不代表当前入口策略；不因该修正宣称其他环境已验证。
+- 1.0.5 按用户明确要求纠正正式版创建接线：不再要求 localtest 包标识，保留实际接口能力和所有提交保护。早期“正式版关闭”记录为历史状态，不代表当前入口策略；不因该修正宣称其他环境已验证。
 
 ## 响应与错误
 
@@ -208,10 +208,10 @@ read-verified，不增加当前日志响应或写操作证据。Windows 按本�
 
 ## 搜索版本与下载失败更正
 
-本次待归属环境 DSM 7.2.1-69057 Update 12 / Container Manager 24.0.2-1535；详见
+2026-10-03 待归属环境 DSM 7.2.1-69057 Update 12 / Container Manager 24.0.2-1535；详见
 [观察记录](../environments/INDEX.md#2026-10-03-container-image-pull-observation)。不改写旧 lab-a verification。
 
-- search 必须固定 Registry v1：本次 v1 返回成功，v2 返回 103；不能跟随 Registry 最高版本。
+- search 必须固定 Registry v1：实测 v1 返回成功，v2 返回 103；不能跟随 Registry 最高版本。
 - 成功结构 data.data 为数组；空数组是空结果，缺失/畸形容器应报告读取失败。
 - 用户授权的独立测试下载成功取得字符串 task_id；运行中为原生布尔 finished 与数值 downloaded，current/total 可缺省。
 - 同一任务随后以 1202（官方 Docker 未知错误常量）失败，目标标签没有出现、原任务消失。macOS 记住此明确失败，不再将它永久显示为未知进度。传输/暂时查询错误仍保留任务并自动只读恢复；无回执不猜测、不重发。
@@ -219,3 +219,39 @@ read-verified，不增加当前日志响应或写操作证据。Windows 按本�
 - 未验证成功下载终态；仍要求 task_id/finished/目标匹配/完整清单。搜索 v1 与失败路径证据不外推全部下载场景。
 
 五端影响：共享 Apple 读取适配修正并执行 macOS 回归和 iOS 模拟器构建；macOS 原生恢复/双语 UI 修复；Windows/Android 记录 search 版本及 1202 处理风险，未更改实现。未改变公开模型、存储或权限。
+
+<a id="container-manager-extended"></a>
+## Container Manager 配置档与迁移扩展内部 API
+
+### 标识与范围
+
+| 字段 | 值 |
+| --- | --- |
+| 端点或端点组标识 | `container-manager-extended` |
+| 项目组件标识 | `container-manager` |
+| 所属范围 | Container Manager |
+| 能力名称 | Container Manager 容器配置档导入导出、套件配置档、旧版迁移与工具扩展接口 |
+| 分类 | `internal` |
+| 操作性质 | `mixed` |
+| 风险等级 | `high` |
+| 证据等级 | `static` + 部分 `read-verified`（4 个 API；2 个已提取方法候选、1 个含参数候选、1 个含响应字段/骨架，其中 1 个完成脱敏只读响应骨架核验，2 个未提取方法） |
+| 覆盖环境 | 待归属观察（DSM `7.2.1-69057 Update 13`，见 [2026-12-25 全量只读能力与前端静态发现](../environments/INDEX.md#2026-12-25-full-api-static-discovery)） |
+
+### 请求契约与静态提取明细
+
+- **路径与编码**：运行时统一经 `SYNO.API.Info` 发现真实路径（本快照涉及 `/webapi/entry.cgi`）与 `requestFormat`（`JSON` 格式须对表单值逐字段做 JSON 编码）。
+- **HTTP 方法与鉴权**：默认 `POST`（只读查询部分支持 `GET`），使用现有 DSM 会话 Cookie 与 `X-SYNO-TOKEN` 请求头；不记录或拼接会话凭据到 URL。
+- **静态边界**：下表参数键与响应字段键提取自官方前端脚本静态调用上下文，不代表字段完整列表、必填性或运行时成功响应；标记为“未知（不猜测）”的项不得凭空构造请求。
+
+| API 名称 | 注册版本 / 路径与格式 | 静态提取方法（及调用版本） | 请求参数候选键 | 响应字段候选键 | 静态来源 |
+| --- | --- | --- | --- | --- | --- |
+| `SYNO.Docker.Container.PkgProfile` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+| `SYNO.Docker.Container.Profile` | `v1` / `entry.cgi` (JSON) | `export` (v1) | 静态调用未提取显式键名（待实机观察） | 静态调用未提取显式字段（待实机观察） | `ContainerManager/MainVue.js` |
+| `SYNO.Docker.Migrate` | `v1` / `entry.cgi` (JSON) | `import` (v1)、`import_status` (v1)、`status` (v1) | `cleanup`、`containers`、`task_id` | `read-verified`（`status` v1）：`{"containers":"array","errors":"null","info":{"Architecture":"string","BridgeNfIp6tables":"boolean","BridgeNfIptables":"boolean","CPUSet":"boolean","CPUShares":"boolean","C...` | `ContainerManager/MainVue.js` |
+| `SYNO.Docker.Utils` | `v1` / `entry.cgi` (JSON) | 仅 `SYNO.API.Info` 注册表发现（未知方法不猜测） | 未知（不猜测） | 未知（不猜测） | `SYNO.API.Info` |
+
+### 权限、副作用与降级
+
+- **权限与能力探测**：调用前必须先通过 `SYNO.API.Info` 确认目标 API 名称与版本在当前 NAS 注册范围内，并结合当前账号角色与套件授权判定可用性；不得按 DSM 或套件精确版本号白名单禁用。
+- **副作用与安全约束**：包含配置修改、任务控制、文件/数据写入或同步策略变更候选；禁止仅凭静态提取结果直接放开写操作，调用前须先完成能力发现、账号权限检查、用户确认与结果复查。
+- **失败语义与降级**：目标 API 缺失、版本不支持、套件未运行或返回 `101`/`102`/`103`/`105`/`106` 等通用错误时，按[通用标准](../../reference/common.md)局部降级对应功能分区，不阻断无关页面；结果未知的写操作仅查询状态，不盲目重放。

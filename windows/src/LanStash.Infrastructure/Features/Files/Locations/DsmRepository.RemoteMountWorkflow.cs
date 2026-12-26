@@ -250,7 +250,7 @@ public sealed partial class DsmRepository
 
     private bool RemoteWorkflowCapability(string name, int version) => _capabilities.TryGetValue(name, out var capability) && capability.Name == name &&
         capability.MinVersion <= version && capability.MaxVersion >= version && NasServiceFormatAndPathSupported(capability);
-    private static bool IsLocalRemoteTarget(string kind) => kind is "normal" or "shared_folder";
+    private static bool IsLocalRemoteTarget(string kind) => kind is "" or "normal" or "shared_folder";
     private static bool IsUnmountedRemoteTarget(string kind) => kind == "absent" || IsLocalRemoteTarget(kind);
     private static bool RemoteKindMatches(string kind, FileRemoteProtocol protocol) => kind == "remote" || protocol == FileRemoteProtocol.Cifs && kind == "cifs" || protocol == FileRemoteProtocol.Nfs && kind == "nfs";
     private static bool RemoteMountPathsOverlap(string left, string right) => left == right || left.StartsWith(right + "/", StringComparison.Ordinal) || right.StartsWith(left + "/", StringComparison.Ordinal);

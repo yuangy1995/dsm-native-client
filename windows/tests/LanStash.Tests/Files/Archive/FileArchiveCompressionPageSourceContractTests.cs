@@ -44,8 +44,8 @@ public sealed class FileArchiveCompressionPageSourceContractTests
         Assert.Contains("outcome?.Result.RequiresRefresh == true", page);
         Assert.Contains("TryReadBackArchiveCompressionAsync", repository);
         Assert.Contains("!item.Item.IsDirectory && item.Item.Size > 0", repository);
-        Assert.Contains("[\"format\"] = options.FormatValue", transport);
-        Assert.Contains("[\"level\"] = options.LevelValue", transport);
+        Assert.Contains("[\"format\"] = EncodeParameter(capability, options.FormatValue)", transport);
+        Assert.Contains("[\"level\"] = EncodeParameter(capability, options.LevelValue)", transport);
         Assert.Contains("new PasswordBox", page);
         Assert.Contains("passwordBox.Password = string.Empty", page);
         Assert.Contains("FileArchiveFormat.SevenZip", page);

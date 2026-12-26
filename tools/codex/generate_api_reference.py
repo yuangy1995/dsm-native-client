@@ -30,6 +30,7 @@ MODULES = {
     "groups": "群组",
     "system-performance": "资源监控",
     "system-update": "系统更新检查",
+    "task-scheduler": "计划任务",
     "terminal": "终端",
 }
 

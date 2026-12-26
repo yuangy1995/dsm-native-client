@@ -13,8 +13,8 @@ extension DsmNasAdministrationRepository {
         for item in raw {
             let row = item.object!
             guard let id = (row["ifname"] ?? row["id"])?.scalarString else { throw ethernetReadError() }
-            guard id.hasPrefix("eth") else { continue }
-            guard id.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 95 || $0 == 45 }),
+            guard id.hasPrefix("eth") || id.hasPrefix("ovs_eth") else { continue }
+            guard NasEthernetInterface.isSupportedInterfaceID(id),
                   ids.insert(id).inserted else { throw ethernetReadError() }
             let detail = try await call(DsmAPIName.coreNetworkEthernet, method: "get", version: 1, parameters: ["ifname": .string(id)])
             guard detail.object != nil else { throw ethernetReadError() }
@@ -72,7 +72,7 @@ extension DsmNasAdministrationRepository {
         for row in rows {
             guard let id = row["ifname"]?.scalarString
                     ?? row["id"]?.scalarString,
-                  id.hasPrefix("eth") else {
+                  NasEthernetInterface.isSupportedInterfaceID(id) else {
                 continue
             }
             let detail = try await call(

@@ -33,7 +33,7 @@ extension DsmFileRepository {
                   let destination = current.first(where: { $0.path == path }),
                   source.kind == request.source.kind, source.sizeBytes == request.source.sizeBytes,
                   source.times?.modifiedAt == request.source.times?.modifiedAt, source.permissions?.canRead == true,
-                  destination.isDirectory, destination.mountPointType == "normal", destination.permissions?.canWrite == true else {
+                  destination.isDirectory, Self.isLocalISOTarget(destination.mountPointType), destination.permissions?.canWrite == true else {
                 throw Self.advancedFileError(.conflict, "files.iso.targetChanged")
             }
             let page = try await listFolder(path: path, offset: 0, limit: 1)
@@ -47,7 +47,7 @@ extension DsmFileRepository {
             guard expected.profileID == profileID, isoConnections.contains(expected),
                   !isoConnections.contains(where: { $0.mountPoint != path && Self.isoPathsOverlap($0.mountPoint, path) }),
                   let current = try await getInfo(paths: [path]).first, current.path == path, current.isDirectory,
-                  let type = current.mountPointType, type != "normal", type != "shared_folder" else {
+                  Self.isMountedISOTarget(current.mountPointType) else {
                 throw Self.advancedFileError(.conflict, "files.iso.targetChanged")
             }
             api = DsmAPIName.fileStationMountList; method = "unmount"
@@ -93,22 +93,30 @@ extension DsmFileRepository {
             guard let mounts = inventory.isoConnections else { return try Self.isoResult(.submittedButUnverified) }
             let entries = try await getInfo(paths: [change.mountPoint])
             guard entries.count == 1, let directory = entries.first, directory.path == change.mountPoint,
-                  directory.isDirectory, let type = directory.mountPointType else { return try Self.isoResult(.submittedButUnverified) }
+                  directory.isDirectory else { return try Self.isoResult(.submittedButUnverified) }
             let verified: Bool
             switch change {
             case .mount(let request):
                 verified = mounts.contains(.init(profileID: profileID, source: request.source.path,
                     mountPoint: change.mountPoint, automaticMount: request.automaticMount))
-                    && type != "normal" && type != "shared_folder"
+                    && Self.isMountedISOTarget(directory.mountPointType)
             case .unmount:
                 verified = !mounts.contains { $0.mountPoint == change.mountPoint }
-                    && !inventory.connections.contains { $0.mountPoint == change.mountPoint } && type == "normal"
+                    && !inventory.connections.contains { $0.mountPoint == change.mountPoint }
+                    && Self.isLocalISOTarget(directory.mountPointType)
             }
             if verified { pendingISOChanges.removeValue(forKey: change.mountPoint) }
             return try Self.isoResult(verified ? .confirmedSuccess : .submittedButUnverified)
         } catch { return try Self.isoResult(.submittedButUnverified) }
     }
 
+    private static func isLocalISOTarget(_ type: String?) -> Bool {
+        type == nil || type?.isEmpty == true || type == "normal"
+    }
+    private static func isMountedISOTarget(_ type: String?) -> Bool {
+        guard let type, !type.isEmpty else { return false }
+        return type != "normal" && type != "shared_folder"
+    }
     private static func isoPathsOverlap(_ first: String, _ second: String) -> Bool {
         first == second || first.hasPrefix(second + "/") || second.hasPrefix(first + "/")
     }

@@ -36,7 +36,12 @@ public sealed partial class DsmRepository
 
     public async Task<IReadOnlyList<FileVfsProfile>> ListVfsProfilesAsync(CancellationToken cancellationToken = default)
     {
-        var data = await VfsCallAsync(VfsProfileApi, "list", [], cancellationToken).ConfigureAwait(false);
+        // DSM 7.2.1 未传 protocol 时可能挂起超时，显式传 protocol="all" 获取全部连接配置。
+        var data = await VfsCallAsync(
+            VfsProfileApi,
+            "list",
+            new() { ["protocol"] = ShareParameterString(VfsProfileApi, "all") },
+            cancellationToken).ConfigureAwait(false);
         if (data["profiles"] is not JsonArray rows || data.ContainsKey("total") && StrictInt(data, "total") != rows.Count) throw VfsInvalid();
         var result = new List<FileVfsProfile>(); var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var node in rows)

@@ -15,10 +15,16 @@ public sealed class ChatAttachmentReadRepositoryContractTests
         var withoutFileApi = CreateRepository(new AttachmentReadApiClient(), Capabilities());
         var exact = CapabilitiesWithPostFile();
         var withFileApi = CreateRepository(new AttachmentReadApiClient(), exact);
+        var jsonFormat = CapabilitiesWithPostFile();
+        jsonFormat["SYNO.Chat.Post.File"] = jsonFormat["SYNO.Chat.Post.File"] with
+        {
+            RequestFormat = "JSON",
+        };
+        var jsonFormatRepository = CreateRepository(new AttachmentReadApiClient(), jsonFormat);
         var invalidFormat = CapabilitiesWithPostFile();
         invalidFormat["SYNO.Chat.Post.File"] = invalidFormat["SYNO.Chat.Post.File"] with
         {
-            RequestFormat = "JSON",
+            RequestFormat = "XML",
         };
         var invalidFormatRepository = CreateRepository(new AttachmentReadApiClient(), invalidFormat);
         var unsupportedVersion = CapabilitiesWithPostFile();
@@ -39,6 +45,8 @@ public sealed class ChatAttachmentReadRepositoryContractTests
             withoutFileApi.Availability.SupportedFeatures);
         Assert.Contains(ChatReadFeature.AttachmentThumbnail, withFileApi.Availability.SupportedFeatures);
         Assert.Contains(ChatReadFeature.AttachmentContent, withFileApi.Availability.SupportedFeatures);
+        Assert.Contains(ChatReadFeature.AttachmentThumbnail, jsonFormatRepository.Availability.SupportedFeatures);
+        Assert.Contains(ChatReadFeature.AttachmentContent, jsonFormatRepository.Availability.SupportedFeatures);
         Assert.DoesNotContain(
             ChatReadFeature.AttachmentThumbnail,
             invalidFormatRepository.Availability.SupportedFeatures);
@@ -86,6 +94,25 @@ public sealed class ChatAttachmentReadRepositoryContractTests
         Assert.DoesNotContain(
             "file-id-that-must-not-route-request",
             request.Parameters.Values);
+    }
+
+    [Fact]
+    public async Task ThumbnailEncodesStringParametersWhenPostFileUsesJsonFormat()
+    {
+        var api = new AttachmentReadApiClient
+        {
+            BinaryResponse = _ => new DsmBinaryResponse([0x01, 0x02], "image/jpeg"),
+        };
+        var capabilities = CapabilitiesWithPostFile();
+        capabilities["SYNO.Chat.Post.File"] = capabilities["SYNO.Chat.Post.File"] with { RequestFormat = "JSON" };
+        var repository = CreateRepository(api, capabilities);
+        var attachment = new ChatAttachment("file-1", ChatAttachmentKind.Image, "photo.jpg", "image/jpeg", 2, null, true);
+
+        await repository.ReadAttachmentThumbnailAsync("post-thumb-json", attachment);
+
+        var request = Assert.Single(api.BinaryRequests);
+        Assert.Equal("\"post-thumb-json\"", request.Parameters["post_id"]);
+        Assert.Equal("\"sm\"", request.Parameters["type"]);
     }
 
     [Fact]

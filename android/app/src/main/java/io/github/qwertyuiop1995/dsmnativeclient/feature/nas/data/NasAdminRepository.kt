@@ -432,7 +432,11 @@ class NasAdminRepository(
                 totalBytes = size?.long("total") ?: obj.long("size_total") ?: 0L,
                 usedBytes = size?.long("used") ?: obj.long("size_used") ?: 0L,
                 isWritable = obj.bool("is_writable") != false,
-                isScrubbing = obj.bool("data_scrubbing") == true || obj.bool("is_actioning") == true,
+                isScrubbing = obj.bool("data_scrubbing") == true ||
+                    obj.objectValue("data_scrubbing")?.string("status")?.let {
+                        it.equals("running", ignoreCase = true) || it.equals("scrubbing", ignoreCase = true)
+                    } == true ||
+                    obj.bool("is_actioning") == true,
                 diskIds = diskIds,
                 spareDiskIds = spareIds,
             )
@@ -712,17 +716,32 @@ class NasAdminRepository(
         )
     }
 
-    suspend fun controlPackage(packageId: String, start: Boolean): MutationResult<Unit> {
+    suspend fun controlPackage(
+        packageId: String,
+        start: Boolean,
+        dsmApps: List<String> = emptyList(),
+    ): MutationResult<Unit> {
         var submitted = false
         return try {
+            val pkgCap = requireCap("SYNO.Core.Package", 1)
             val cap = requireCap("SYNO.Core.Package.Control", 1)
+            workspace.api.call(
+                workspace.resolvedProfile, workspace.session, pkgCap, "feasibility_check", preferredVersion = 1,
+                parameters = mapOf(
+                    "type" to pkgCap.encodeParameter(if (start) "start_check" else "stop_check"),
+                    "packages" to json.encodeToString(listOf(packageId)),
+                ),
+            )
             submitted = true
             workspace.api.call(
                 workspace.resolvedProfile, workspace.session, cap,
                 method = if (start) "start" else "stop",
                 preferredVersion = 1,
                 oneShot = true,
-                parameters = mapOf("id" to cap.encodeParameter(packageId)),
+                parameters = buildMap {
+                    put("id", cap.encodeParameter(packageId))
+                    if (start) put("dsm_apps", json.encodeToString(dsmApps))
+                },
             )
             MutationResult.ConfirmedSuccess(Unit)
         } catch (error: DsmFailure) {
@@ -1309,21 +1328,26 @@ class NasAdminRepository(
         }
     }
 
+    /** 对齐官方 admin_center.js：set_enable 使用 v2 及 status 对象数组。 */
     suspend fun setScheduledTaskEnabled(task: NasScheduledTask, enabled: Boolean): MutationResult<Unit> {
         var submitted = false
         return try {
-            val cap = requireCap("SYNO.Core.TaskScheduler", 3)
-            val params = buildMap {
-                put("id", task.id.toString())
-                if (task.realOwner.isNotBlank()) {
-                    put("real_owner", cap.encodeParameter(task.realOwner))
-                }
-                put("enable", enabled.toString())
+            val cap = requireCap("SYNO.Core.TaskScheduler", 2)
+            val statusArray = buildJsonArray {
+                add(
+                    buildJsonObject {
+                        put("id", task.id)
+                        if (task.realOwner.isNotBlank()) {
+                            put("real_owner", task.realOwner)
+                        }
+                        put("enable", enabled)
+                    },
+                )
             }
             submitted = true
             workspace.api.call(
-                workspace.resolvedProfile, workspace.session, cap, "set_enable", preferredVersion = 3, oneShot = true,
-                parameters = params,
+                workspace.resolvedProfile, workspace.session, cap, "set_enable", preferredVersion = 2, oneShot = true,
+                parameters = mapOf("status" to statusArray.toString()),
             )
             MutationResult.ConfirmedSuccess(Unit)
         } catch (error: DsmFailure) {
@@ -1331,14 +1355,25 @@ class NasAdminRepository(
         }
     }
 
-    suspend fun runScheduledTask(taskId: Int): MutationResult<Unit> {
+    /** 对齐官方 admin_center.js：run 使用 v2 及 tasks 对象数组 [{id, real_owner}]。 */
+    suspend fun runScheduledTask(taskId: Int, realOwner: String = ""): MutationResult<Unit> {
         var submitted = false
         return try {
-            val cap = requireCap("SYNO.Core.TaskScheduler", 3)
+            val cap = requireCap("SYNO.Core.TaskScheduler", 2)
+            val tasksArray = buildJsonArray {
+                add(
+                    buildJsonObject {
+                        put("id", taskId)
+                        if (realOwner.isNotBlank()) {
+                            put("real_owner", realOwner)
+                        }
+                    },
+                )
+            }
             submitted = true
             workspace.api.call(
-                workspace.resolvedProfile, workspace.session, cap, "run", preferredVersion = 3, oneShot = true,
-                parameters = mapOf("tasks" to "[$taskId]"),
+                workspace.resolvedProfile, workspace.session, cap, "run", preferredVersion = 2, oneShot = true,
+                parameters = mapOf("tasks" to tasksArray.toString()),
             )
             MutationResult.ConfirmedSuccess(Unit)
         } catch (error: DsmFailure) {
@@ -1468,7 +1503,6 @@ class NasAdminRepository(
             parameters = mapOf(
                 "start" to "0",
                 "limit" to "100",
-                "sort" to cap.encodeParameter("time"),
                 "sort_by" to cap.encodeParameter("time"),
                 "sort_direction" to cap.encodeParameter("DESC"),
             ),

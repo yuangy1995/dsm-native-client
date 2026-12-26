@@ -5,7 +5,7 @@ import UIKit
 
 /// 单文件／文件夹 `···` 居中圆角卡片弹窗：
 /// - 顶排 3–4 个高频快捷卡片（下载 / 复制 / 移动 / 重命名）
-/// - 中部柔和分组列表卡（详细信息 / 分享链接 / 收藏 / 压缩或解压 / 权限 / Office 副本编辑 / 恢复）
+/// - 中部柔和分组列表卡（详细信息 / 分享链接 / 收藏 / 压缩或解压 / 权限 / 恢复）
 /// - 底部独立淡红删除区
 struct MobileFileItemActionDialog: View {
     let item: FileItem
@@ -21,7 +21,6 @@ struct MobileFileItemActionDialog: View {
     let onCompress: () -> Void
     let onExtract: () -> Void
     let onPermissions: () -> Void
-    let onOfficeCopy: () -> Void
     let onRestore: () -> Void
     let onDelete: () -> Void
 
@@ -89,9 +88,13 @@ struct MobileFileItemActionDialog: View {
         return parts.isEmpty ? item.path : parts.joined(separator: " · ")
     }
 
+    private var canDownload: Bool {
+        !(item.isDirectory && item.isRecyclePath)
+    }
+
     private var quickActionsRow: some View {
         HStack(spacing: 10) {
-            if !item.isDirectory {
+            if canDownload {
                 quickActionCard(title: L10n.string("ios.files.action.download"), systemImage: "arrow.down.circle") {
                     dismissDialog()
                     onDownload()
@@ -178,14 +181,6 @@ struct MobileFileItemActionDialog: View {
                 dialogRow(title: L10n.string("ios.files.action.compress"), systemImage: "doc.zipper") {
                     dismissDialog()
                     onCompress()
-                }
-            }
-
-            if MobileFilesHelpers.isOfficeDocument(item) && !isInsideRecycleBin {
-                rowDivider
-                dialogRow(title: L10n.string("ios.files.action.office-copy"), systemImage: "doc.richtext") {
-                    dismissDialog()
-                    onOfficeCopy()
                 }
             }
 

@@ -1,6 +1,6 @@
 namespace LanStash.Domain;
 
-public enum DownloadActionKind { CreateLink, CreateFile, Pause, Resume, Remove, FinishIncomplete, EditDestination, RefreshRss, Settings }
+public enum DownloadActionKind { CreateLink, CreateFile, Pause, Resume, Remove, FinishIncomplete, FinishSeeding, EditDestination, RefreshRss, Settings }
 public enum DownloadActionStage { NotStarted, Unknown, Accepted, Confirmed, Rejected, Cancelled }
 public sealed record DownloadActionItem(string TargetId, DownloadActionStage Stage, MutationErrorCategory? Error,
     DownloadTask? Task = null)

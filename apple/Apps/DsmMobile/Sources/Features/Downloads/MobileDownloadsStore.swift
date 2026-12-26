@@ -20,6 +20,7 @@ final class MobileDownloadsStore {
     private(set) var busyTaskIDs: Set<String> = []
     private(set) var supportsDestinationEditing = false
     private(set) var supportsTaskRemoval = true
+    private(set) var supportsFinishSeeding = false
 
     // RSS
     private(set) var supportsRSS = false
@@ -59,6 +60,7 @@ final class MobileDownloadsStore {
         self.context = context
         supportsDestinationEditing = context.services.supportsDownloadDestinationEditing
         supportsTaskRemoval = context.services.supportsDownloadTaskRemoval
+        supportsFinishSeeding = context.services.supportsDownloadFinishSeeding
     }
 
     // MARK: - 计算属性
@@ -127,6 +129,7 @@ final class MobileDownloadsStore {
         let services = context.services
         supportsDestinationEditing = services.supportsDownloadDestinationEditing
         supportsTaskRemoval = services.supportsDownloadTaskRemoval
+        supportsFinishSeeding = services.supportsDownloadFinishSeeding
         Task { [weak self] in
             let rss = await services.supportsDownloadRSS
             self?.supportsRSS = rss
@@ -205,6 +208,7 @@ final class MobileDownloadsStore {
             snapshot = loaded
             supportsDestinationEditing = context.services.supportsDownloadDestinationEditing
             supportsTaskRemoval = context.services.supportsDownloadTaskRemoval
+            supportsFinishSeeding = context.services.supportsDownloadFinishSeeding
             supportsRSS = await context.services.supportsDownloadRSS
             context.markFresh(Self.tasksFreshnessKey)
         } catch is CancellationError {
@@ -249,10 +253,11 @@ final class MobileDownloadsStore {
             case .permissionDenied:
                 context.toasts.show(L10n.string("ios.downloads.error.permission"), kind: .error)
                 return false
+            case .unsupported:
+                context.toasts.show(L10n.string("ios.downloads.error.unsupported"), kind: .error)
+                return false
             default:
-                let message = outcome.result.localizationKey.map { L10n.string($0) }
-                    ?? L10n.string("ios.downloads.error.action-failed")
-                context.toasts.show(message, kind: .error)
+                context.toasts.show(L10n.string("ios.downloads.error.action-failed"), kind: .error)
                 return false
             }
         } catch {

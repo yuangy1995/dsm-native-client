@@ -1261,7 +1261,8 @@ public final class SynologyPhotosModel {
 
     public func selectSection(_ section: SynologyPhotosSection) async {
         guard !isDeleting, !isBrowsingBlocked else { return }
-        guard section != self.section else { await loadIfNeeded(); return }
+        let isDrilledIn = selectedAlbum != nil || selectedCategory != nil || selectedCategoryItem != nil || folderHistory.count > 1
+        guard section != self.section || isDrilledIn else { await loadIfNeeded(); return }
         self.section = section
         searchText = ""
         folderHistory = []

@@ -428,7 +428,7 @@ public sealed partial class DsmRepository
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         var type = FirstNonEmpty(item, "type", "channel_type")?.ToLowerInvariant() ?? string.Empty;
-        var declaredCount = FirstInt(item, "member_count", "members_count", "total_members");
+        var declaredCount = FirstInt(item, "total_member_count", "member_count", "members_count", "total_members");
         var isDirect = type is "direct" or "anonymous" ||
             (string.IsNullOrWhiteSpace(item.String("name")) &&
              (declaredCount ?? members.Length) <= 2 && type != "chatbot");
@@ -452,7 +452,7 @@ public sealed partial class DsmRepository
             encrypted ? null : FirstNonEmpty(lastPost, "message", "text", "content")
                 ?? FirstNonEmpty(item, "last_message", "last_message_summary", "last_post_message"),
             FirstDate(lastPost, "create_at", "created_at")
-                ?? FirstDate(item, "update_at", "last_activity_at"),
+                ?? FirstDate(item, "last_post_at", "update_at", "last_activity_at"),
             Math.Max(0, FirstInt(item, "unread", "unread_count") ?? 0),
             encrypted) { LastViewedAt = FirstDate(item, "last_view_at") };
     }
@@ -596,7 +596,7 @@ public sealed partial class DsmRepository
         item is null ? null : keys.Select(item.Long).FirstOrDefault(value => value is not null);
 
     private static DateTimeOffset? FirstDate(JsonObject? item, params string[] keys) =>
-        item is null ? null : keys.Select(item.Date).FirstOrDefault(value => value is not null);
+        item is null ? null : keys.Select(item.Date).FirstOrDefault(value => value is not null && value > DateTimeOffset.UnixEpoch);
 
     private static string? FirstStableId(JsonObject? item, params string[] keys) =>
         item is null ? null : keys.Select(key => StableId(item[key])).FirstOrDefault(value => value is not null);

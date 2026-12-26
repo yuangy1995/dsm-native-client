@@ -275,6 +275,44 @@ public sealed class FileArchiveExtractionTransportTests
         });
     }
 
+    [Fact]
+    public async Task JsonRequestFormatEncodesExtractStringParametersIncludingItemIds()
+    {
+        var jsonCapability = Capability with { RequestFormat = "JSON" };
+        var handler = new CaptureHandler
+        {
+            Responses = new Queue<string>(new[]
+            {
+                """{"success":true,"data":{"items":[{"itemid":7,"name":"a.txt","is_dir":false},{"item_id":42,"name":"b.txt","is_dir":false}]}}""",
+                """{"success":true,"data":{"taskid":"synthetic-task"}}""",
+                """{"success":true,"data":{"finished":true}}""",
+                """{"success":true,"data":{}}""",
+            }),
+        };
+        var client = new DsmApiClient(new HttpClient(handler));
+
+        var items = await client.ListFileArchiveExtractionItemsAsync(Profile, Session, jsonCapability, "/share/archive.zip");
+        var started = await client.StartFileArchiveExtractionAsync(Profile, Session, jsonCapability, "/share/archive.zip", "/share",
+            new FileArchiveExtractionOptions { SelectedItems = items });
+        var status = await client.ReadFileArchiveExtractionStatusAsync(Profile, Session, jsonCapability, "synthetic-task");
+        var stopped = await client.StopFileArchiveExtractionAsync(Profile, Session, jsonCapability, "synthetic-task");
+
+        Assert.Equal(FileMutationTransportStatus.ResponseReceived, started.Status);
+        Assert.Equal(FileArchiveExtractionTaskTransportStatus.Finished, status.Status);
+        Assert.Equal(FileMutationTransportStatus.ResponseReceived, stopped.Status);
+        var listForm = Decode(handler.Bodies[0]);
+        Assert.Equal("\"/share/archive.zip\"", listForm["file_path"]);
+        Assert.Equal("-1", listForm["item_id"]);
+        Assert.Equal("\"name\"", listForm["sort_by"]);
+        Assert.Equal("\"asc\"", listForm["sort_direction"]);
+        var startForm = Decode(handler.Bodies[1]);
+        Assert.Equal("\"/share/archive.zip\"", startForm["file_path"]);
+        Assert.Equal("\"/share\"", startForm["dest_folder_path"]);
+        Assert.Equal("\"7,42\"", startForm["item_id"]);
+        Assert.Equal("\"synthetic-task\"", Decode(handler.Bodies[2])["taskid"]);
+        Assert.Equal("\"synthetic-task\"", Decode(handler.Bodies[3])["taskid"]);
+    }
+
     private static readonly NasProfile Profile = new(
         Guid.Parse("11111111-1111-1111-1111-111111111111"),
         "NAS", "nas.example.invalid", null, "user");

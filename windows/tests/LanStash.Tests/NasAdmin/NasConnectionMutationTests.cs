@@ -46,6 +46,20 @@ public sealed class NasConnectionMutationTests
     }
 
     [Fact]
+    public async Task ReadAcceptsLiveDsmNumericPidAndRejectsNegativePid()
+    {
+        using var f = new Fixture("JSON", web: false);
+        f.Row["pid"] = 12345;
+        var snapshot = await f.Repository.LoadConnectionSnapshotAsync();
+        var entry = Assert.Single(snapshot.Items);
+        Assert.True(entry.CanDisconnect);
+        Assert.Equal("12345", entry.ProcessId);
+
+        f.Row["pid"] = -1;
+        await Assert.ThrowsAsync<DsmException>(() => f.Repository.LoadConnectionSnapshotAsync());
+    }
+
+    [Fact]
     public async Task UnknownCurrentStateIsNotGuessedFromAccountAndRequiresStrongerConfirmation()
     {
         using var f = new Fixture(); f.Row.Remove("is_current_connected"); var request = await Request(f);

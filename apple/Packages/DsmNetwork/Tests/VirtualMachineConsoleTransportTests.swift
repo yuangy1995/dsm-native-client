@@ -88,6 +88,27 @@ final class VirtualMachineConsoleTransportTests: XCTestCase, @unchecked Sendable
         ordinary.urlSession(session, task: task, willPerformHTTPRedirection: response, newRequest: destination) { XCTAssertEqual($0?.url, destination.url) }
         session.invalidateAndCancel()
     }
+    func test超过16个并发静态资源排队完成且支持MP3铃声() async throws {
+        let http = ConsoleAssetTransport(mode: .byExtension)
+        let (policy, transport) = try setup(http: http)
+        defer { Task { await transport.close() } }
+        let urls = try (0..<24).map { index -> URL in
+            let path = index == 0 ? "app/sounds/bell.mp3" : index == 1 ? "app/styles/Orbitron700.ttf" : "app/images/icon-\(index).png"
+            return try XCTUnwrap(URL(string: path, relativeTo: policy.documentURL)?.absoluteURL)
+        }
+        let resources = try await withThrowingTaskGroup(of: VirtualMachineConsoleResource.self) { group in
+            for url in urls {
+                group.addTask { try await transport.resource(url) }
+            }
+            var loaded: [VirtualMachineConsoleResource] = []
+            for try await item in group { loaded.append(item) }
+            return loaded
+        }
+        XCTAssertEqual(resources.count, 24)
+        XCTAssertTrue(resources.contains { $0.mediaType == "audio/mpeg" })
+        let requestCount = await http.requests.count
+        XCTAssertEqual(requestCount, 24)
+    }
 }
 
 private actor ConsoleTestSocket: DsmConsoleSocket {
@@ -103,12 +124,18 @@ private actor ConsoleTestSocket: DsmConsoleSocket {
 }
 
 private actor ConsoleAssetTransport: DsmHTTPTransport {
-    enum Mode { case normal, redirect, wrongType, oversized, unauthorized }
+    enum Mode { case normal, redirect, wrongType, oversized, unauthorized, byExtension }
     let mode: Mode
     var requests: [URLRequest] = []
     init(mode: Mode = .normal) { self.mode = mode }
     func send(_ request: URLRequest) async throws -> DsmHTTPResponse {
         requests.append(request)
+        if mode == .byExtension {
+            try await Task.sleep(for: .milliseconds(5))
+            let ext = request.url?.pathExtension.lowercased()
+            let contentType = ext == "mp3" ? "audio/mpeg" : ext == "ttf" ? "application/octet-stream" : ext == "png" ? "image/png" : "text/html"
+            return .init(data: Data([1, 2, 3, 4]), statusCode: 200, headers: ["Content-Type": contentType])
+        }
         return .init(data: mode == .oversized ? Data(repeating: 0, count: 4 * 1_024 * 1_024 + 1) : Data("<html></html>".utf8),
                      statusCode: mode == .redirect ? 302 : mode == .unauthorized ? 401 : 200,
                      headers: ["Content-Type": mode == .wrongType ? "application/json" : "text/html", "Location": "https://other.invalid/"])

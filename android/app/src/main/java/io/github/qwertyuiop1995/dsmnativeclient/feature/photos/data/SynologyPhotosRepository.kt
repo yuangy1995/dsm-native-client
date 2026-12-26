@@ -1,5 +1,6 @@
 package io.github.qwertyuiop1995.dsmnativeclient.feature.photos.data
 
+import io.github.qwertyuiop1995.dsmnativeclient.core.media.DsmVideoQualityOption
 import io.github.qwertyuiop1995.dsmnativeclient.core.media.DsmVideoStreamSpec
 import io.github.qwertyuiop1995.dsmnativeclient.core.model.MutationResult
 import io.github.qwertyuiop1995.dsmnativeclient.core.model.toMutationResult
@@ -77,6 +78,7 @@ class SynologyPhotosRepository(
         folderId: Int? = null,
         albumId: Int? = null,
         personId: Int? = null,
+        conceptId: Int? = null,
         keyword: String? = null,
     ): List<PhotoItem> {
         if (!keyword.isNullOrBlank()) {
@@ -106,6 +108,7 @@ class SynologyPhotosRepository(
             folderId?.let { put("folder_id", it.toString()) }
             albumId?.let { put("album_id", it.toString()) }
             personId?.let { put("person_id", it.toString()) }
+            conceptId?.let { put("concept_id", it.toString()) }
         }
         val data = workspace.api.call(
             workspace.resolvedProfile, workspace.session, cap, "list", preferredVersion = 4, parameters = params,
@@ -250,17 +253,52 @@ class SynologyPhotosRepository(
         val cap = requireCap("${space.apiPrefix}.Browse.Concept")
         val data = workspace.api.call(
             workspace.resolvedProfile, workspace.session, cap, "list", preferredVersion = 2,
-            parameters = mapOf("offset" to "0", "limit" to "200"),
+            parameters = mapOf(
+                "offset" to "0",
+                "limit" to "200",
+                "additional" to """["thumbnail"]""",
+            ),
         )
         return data.arrayValue("list").mapNotNull { entry ->
             val obj = entry as? JsonObject ?: return@mapNotNull null
+            val thumb = obj.objectValue("additional")?.objectValue("thumbnail")
             PhotoConcept(
                 id = obj.int("id") ?: return@mapNotNull null,
                 name = obj.string("name").orEmpty(),
                 itemCount = obj.int("item_count") ?: 0,
                 space = space,
+                coverUnitId = thumb?.int("unit_id")?.takeIf { it > 0 },
+                coverCacheKey = thumb?.string("cache_key")?.takeIf(String::isNotBlank),
             )
         }
+    }
+
+    suspend fun loadConceptCover(concept: PhotoConcept): ByteArray? {
+        val unitId = concept.coverUnitId?.takeIf { it > 0 } ?: return null
+        val cacheKey = concept.coverCacheKey?.takeIf(String::isNotBlank) ?: return null
+        val cap = ApiCapability(
+            name = "${concept.space.apiPrefix}.Thumbnail",
+            path = "/synofoto/api/v2/${concept.space.thumbnailSegment}/Thumbnail/get",
+            minVersion = 2,
+            maxVersion = 2,
+            requestFormat = "JSON",
+        )
+        return runCatching {
+            workspace.api.readBinary(
+                profile = workspace.resolvedProfile,
+                session = workspace.session,
+                capability = cap,
+                preferredVersion = 2,
+                method = "get",
+                parameters = mapOf(
+                    "id" to unitId.toString(),
+                    "cache_key" to cap.encodeParameter(cacheKey),
+                    "type" to cap.encodeParameter("unit"),
+                    "size" to cap.encodeParameter("m"),
+                ),
+                maximumBytes = 4L * 1024L * 1024L,
+            )
+        }.getOrNull()
     }
 
     suspend fun listPhotoRequests(): List<PhotoRequestItem> {
@@ -271,11 +309,16 @@ class SynologyPhotosRepository(
         )
         return data.arrayValue("list").mapNotNull { entry ->
             val obj = entry as? JsonObject ?: return@mapNotNull null
+            val passphrase = obj.string("passphrase")?.takeIf(String::isNotBlank)
+            val id = obj.int("id") ?: passphrase?.hashCode() ?: return@mapNotNull null
+            val name = obj.string("subject")?.takeIf(String::isNotBlank) ?: obj.string("name").orEmpty()
+            val enabled = obj["is_folder_valid"]?.jsonPrimitive?.booleanOrNull
+                ?: (obj["enabled"]?.jsonPrimitive?.booleanOrNull != false)
             PhotoRequestItem(
-                id = obj.int("id") ?: return@mapNotNull null,
-                name = obj.string("name").orEmpty(),
-                passphrase = obj.string("passphrase"),
-                enabled = obj["enabled"]?.jsonPrimitive?.booleanOrNull != false,
+                id = id,
+                name = name,
+                passphrase = passphrase,
+                enabled = enabled,
             )
         }
     }
@@ -298,9 +341,9 @@ class SynologyPhotosRepository(
             method = "get",
             parameters = mapOf(
                 "id" to item.unitId.toString(),
-                "cache_key" to "\"$cacheKey\"",
-                "type" to "\"unit\"",
-                "size" to "\"$size\"",
+                "cache_key" to cap.encodeParameter(cacheKey),
+                "type" to cap.encodeParameter("unit"),
+                "size" to cap.encodeParameter(size),
             ),
             maximumBytes = 8L * 1024L * 1024L,
         )
@@ -324,10 +367,10 @@ class SynologyPhotosRepository(
             method = "get",
             parameters = mapOf(
                 "id" to unitId.toString(),
-                "cache_key" to "\"$cacheKey\"",
-                "type" to "\"unit\"",
+                "cache_key" to cap.encodeParameter(cacheKey),
+                "type" to cap.encodeParameter("unit"),
                 "album_id" to album.id.toString(),
-                "size" to "\"m\"",
+                "size" to cap.encodeParameter("m"),
             ),
             maximumBytes = 4L * 1024L * 1024L,
         )
@@ -345,8 +388,8 @@ class SynologyPhotosRepository(
         )
         val baseParams = mapOf(
             "id" to unitId.toString(),
-            "cache_key" to "\"$cacheKey\"",
-            "type" to "\"${person.coverType}\"",
+            "cache_key" to cap.encodeParameter(cacheKey),
+            "type" to cap.encodeParameter(person.coverType),
         )
         return runCatching {
             workspace.api.readBinary(
@@ -355,7 +398,7 @@ class SynologyPhotosRepository(
                 capability = cap,
                 preferredVersion = 2,
                 method = "get",
-                parameters = if (person.coverType == "person") baseParams else baseParams + ("size" to "\"m\""),
+                parameters = if (person.coverType == "person") baseParams else baseParams + ("size" to cap.encodeParameter("m")),
                 maximumBytes = 4L * 1024L * 1024L,
             )
         }.getOrElse {
@@ -366,27 +409,23 @@ class SynologyPhotosRepository(
                     capability = cap,
                     preferredVersion = 2,
                     method = "get",
-                    parameters = baseParams + ("size" to "\"sm\""),
+                    parameters = baseParams + ("size" to cap.encodeParameter("sm")),
                     maximumBytes = 4L * 1024L * 1024L,
                 )
             }.getOrNull()
         }
     }
 
-    /**
-     * 解析视频或实况照片的安全流媒体源（严格对齐 macOS 与 docs/api/discovery/endpoints/photos-library.md）：
-     * - 实况照片：调用 <NS>.Browse.Unit v1，定位 live_type == "video" 的唯一视频单元（绝不回退主照片 ID）。
-     * - 普通视频：调用 <NS>.Browse.Item v5 读取 video_convert 列表。
-     * - 画质顺序：raw > orig_h264 > high > medium > low > mobile；命中 raw 或无转码版时走无 force_download 的 Download v2，否则走 Streaming v2。
-     */
-    suspend fun resolveVideoStream(item: PhotoItem): DsmVideoStreamSpec {
+    private data class ResolvedVideoSourceInfo(
+        val videoId: Int,
+        val sourceType: String,
+        val conversions: List<String>,
+    )
+
+    private suspend fun fetchVideoSourceInfo(item: PhotoItem): ResolvedVideoSourceInfo {
         if (!item.isVideo && !item.isLivePhoto) {
             throw DsmFailure(null, "Not a playable media item", "Select a video or Live Photo.", kind = DsmErrorKind.INVALID_RESPONSE)
         }
-        val videoId: Int
-        val sourceType: String
-        val conversions: List<String>
-
         if (item.isLivePhoto) {
             val unitCap = requireCap("${item.space.apiPrefix}.Browse.Unit", 1)
             val data = workspace.api.call(
@@ -409,48 +448,55 @@ class SynologyPhotosRepository(
             val videoUnit = videoUnits.singleOrNull()
             val resolvedUnitId = videoUnit?.int("id")?.takeIf { it > 0 }
                 ?: throw DsmFailure(null, "Live Photo video unit unavailable", "Try downloading the original file instead.", kind = DsmErrorKind.INVALID_RESPONSE)
-            videoId = resolvedUnitId
-            sourceType = "unit"
-            conversions = videoUnit.objectValue("additional")
+            val conversions = videoUnit.objectValue("additional")
                 ?.arrayValue("video_convert")
                 ?.mapNotNull { (it as? JsonObject)?.string("quality") }
                 .orEmpty()
-        } else {
-            val itemCap = requireCap("${item.space.apiPrefix}.Browse.Item")
-            val data = workspace.api.call(
-                profile = workspace.resolvedProfile,
-                session = workspace.session,
-                capability = itemCap,
-                method = "get",
-                preferredVersion = 5,
-                parameters = mapOf(
-                    "id" to json.encodeToString(listOf(item.id)),
-                    "additional" to """["video_convert"]""",
-                ),
-            )
-            val entries = data.arrayValue("list").mapNotNull { it as? JsonObject }
-            val entry = entries.singleOrNull()?.takeIf {
-                it.int("id") == item.id && it.string("type").equals("video", ignoreCase = true)
-            } ?: throw DsmFailure(null, "Video metadata not found", "Refresh the photo library and retry.", kind = DsmErrorKind.INVALID_RESPONSE)
-            videoId = item.id
-            sourceType = "item"
-            conversions = entry.objectValue("additional")
-                ?.arrayValue("video_convert")
-                ?.mapNotNull { (it as? JsonObject)?.string("quality") }
-                .orEmpty()
+            return ResolvedVideoSourceInfo(resolvedUnitId, "unit", conversions)
         }
 
-        val selectedQuality = VIDEO_QUALITY_PRIORITY.firstOrNull { candidate -> candidate in conversions }
+        val itemCap = requireCap("${item.space.apiPrefix}.Browse.Item")
+        val data = workspace.api.call(
+            profile = workspace.resolvedProfile,
+            session = workspace.session,
+            capability = itemCap,
+            method = "get",
+            preferredVersion = 5,
+            parameters = mapOf(
+                "id" to json.encodeToString(listOf(item.id)),
+                "additional" to """["video_convert"]""",
+            ),
+        )
+        val entries = data.arrayValue("list").mapNotNull { it as? JsonObject }
+        val entry = entries.singleOrNull()?.takeIf {
+            it.int("id") == item.id && it.string("type").equals("video", ignoreCase = true)
+        } ?: throw DsmFailure(null, "Video metadata not found", "Refresh the photo library and retry.", kind = DsmErrorKind.INVALID_RESPONSE)
+        val conversions = entry.objectValue("additional")
+            ?.arrayValue("video_convert")
+            ?.mapNotNull { (it as? JsonObject)?.string("quality") }
+            .orEmpty()
+        return ResolvedVideoSourceInfo(item.id, "item", conversions)
+    }
+
+    /**
+     * 解析视频或实况照片的安全流媒体源（严格对齐 macOS 与 docs/api/discovery/endpoints/photos-library.md）：
+     * - 实况照片：调用 <NS>.Browse.Unit v1，定位 live_type == "video" 的唯一视频单元（绝不回退主照片 ID）。
+     * - 普通视频：调用 <NS>.Browse.Item v5 读取 video_convert 列表。
+     * - 画质顺序：raw > orig_h264 > high > medium > low > mobile；命中 raw 或无转码版时走无 force_download 的 Download v2，否则走 Streaming v2。
+     */
+    suspend fun resolveVideoStream(item: PhotoItem): DsmVideoStreamSpec {
+        val info = fetchVideoSourceInfo(item)
+        val selectedQuality = VIDEO_QUALITY_PRIORITY.firstOrNull { candidate -> candidate in info.conversions }
         val streamingCap = workspace.capability("${item.space.apiPrefix}.Streaming")
         if (selectedQuality == null || selectedQuality == "raw" || streamingCap == null) {
             val downloadCap = requireCap("${item.space.apiPrefix}.Download", 2)
-            val idParamKey = if (sourceType == "unit") "unit_id" else "item_id"
+            val idParamKey = if (info.sourceType == "unit") "unit_id" else "item_id"
             return DsmVideoStreamSpec(
                 capability = downloadCap,
                 preferredVersion = 2,
                 method = "download",
-                parameters = mapOf(idParamKey to json.encodeToString(listOf(videoId))),
-                expectedTotalBytes = if (sourceType == "item") item.filesize.takeIf { it > 0 } else null,
+                parameters = mapOf(idParamKey to json.encodeToString(listOf(info.videoId))),
+                expectedTotalBytes = if (info.sourceType == "item") item.filesize.takeIf { it > 0 } else null,
                 preferLocalTempFile = item.isLivePhoto,
             )
         }
@@ -459,13 +505,33 @@ class SynologyPhotosRepository(
             preferredVersion = 2,
             method = "streaming",
             parameters = mapOf(
-                "id" to videoId.toString(),
-                "type" to streamingCap.encodeParameter(sourceType),
+                "id" to info.videoId.toString(),
+                "type" to streamingCap.encodeParameter(info.sourceType),
                 "quality" to streamingCap.encodeParameter(selectedQuality),
                 "use_mov" to "true",
             ),
             expectedTotalBytes = null,
             preferLocalTempFile = item.isLivePhoto,
+        )
+    }
+
+    /**
+     * 解析视频可供用户切换的全部画质列表（原画 + 服务端实际生成的转码规格）：
+     * - 始终包含 `"original"`（无 force_download 的 Download v2）。
+     * - 按 `orig_h264` > `high` > `medium` > `low` > `mobile` 顺序追加 DSM `video_convert` 中实际返回的档位，跳过 `"raw"`。
+     */
+    suspend fun resolveVideoQualities(item: PhotoItem): List<DsmVideoQualityOption> {
+        val info = fetchVideoSourceInfo(item)
+        val downloadCap = requireCap("${item.space.apiPrefix}.Download", 2)
+        val streamingCap = workspace.capability("${item.space.apiPrefix}.Streaming")
+        return buildVideoQualityOptions(
+            videoId = info.videoId,
+            sourceType = info.sourceType,
+            conversions = info.conversions,
+            filesize = item.filesize,
+            preferLocalTempFile = item.isLivePhoto,
+            downloadCap = downloadCap,
+            streamingCap = streamingCap,
         )
     }
 
@@ -496,6 +562,7 @@ class SynologyPhotosRepository(
         targetFolderId: Int? = null,
         openInputStream: () -> InputStream,
         onProgress: (Long, Long) -> Unit = { _, _ -> },
+        mtimeEpochSeconds: Long = System.currentTimeMillis() / 1000L,
     ): MutationResult<Int> {
         var submitted = false
         return try {
@@ -504,7 +571,13 @@ class SynologyPhotosRepository(
             val fields = buildMap {
                 put("name", cap.encodeParameter(filename))
                 put("duplicate", cap.encodeParameter("rename"))
-                targetFolderId?.let { put("target_folder_id", it.toString()) }
+                put("mtime", mtimeEpochSeconds.toString())
+                if (targetFolderId != null) {
+                    put("target_folder_id", targetFolderId.toString())
+                } else {
+                    put("folder", """["PhotoLibrary"]""")
+                    put("uploadDestination", cap.encodeParameter("timeline"))
+                }
             }
             val data = workspace.api.uploadMultipart(
                 profile = workspace.resolvedProfile,
@@ -716,8 +789,58 @@ class SynologyPhotosRepository(
         private const val DELETE_STATUS_MAX_POLLS = 16
         private const val DELETE_VERIFY_MAX_ATTEMPTS = 3
         private val VIDEO_QUALITY_PRIORITY = listOf("raw", "orig_h264", "high", "medium", "low", "mobile")
+        internal val TRANSCODED_QUALITY_ORDER = listOf("orig_h264", "high", "medium", "low", "mobile")
         private const val ITEM_ADDITIONAL =
             """["thumbnail","resolution","orientation","video_meta","video_convert","exif","tag","description","rating"]"""
+
+        internal fun buildVideoQualityOptions(
+            videoId: Int,
+            sourceType: String,
+            conversions: List<String>,
+            filesize: Long,
+            preferLocalTempFile: Boolean,
+            downloadCap: ApiCapability,
+            streamingCap: ApiCapability?,
+        ): List<DsmVideoQualityOption> {
+            val idParamKey = if (sourceType == "unit") "unit_id" else "item_id"
+            val options = mutableListOf(
+                DsmVideoQualityOption(
+                    key = "original",
+                    spec = DsmVideoStreamSpec(
+                        capability = downloadCap,
+                        preferredVersion = 2,
+                        method = "download",
+                        parameters = mapOf(idParamKey to "[${videoId}]"),
+                        expectedTotalBytes = if (sourceType == "item") filesize.takeIf { it > 0 } else null,
+                        preferLocalTempFile = preferLocalTempFile,
+                    ),
+                ),
+            )
+            if (streamingCap != null) {
+                val available = conversions.toSet()
+                TRANSCODED_QUALITY_ORDER
+                    .filter { candidate -> candidate in available }
+                    .forEach { quality ->
+                        options += DsmVideoQualityOption(
+                            key = quality,
+                            spec = DsmVideoStreamSpec(
+                                capability = streamingCap,
+                                preferredVersion = 2,
+                                method = "streaming",
+                                parameters = mapOf(
+                                    "id" to videoId.toString(),
+                                    "type" to streamingCap.encodeParameter(sourceType),
+                                    "quality" to streamingCap.encodeParameter(quality),
+                                    "use_mov" to "true",
+                                ),
+                                expectedTotalBytes = null,
+                                preferLocalTempFile = preferLocalTempFile,
+                            ),
+                        )
+                    }
+            }
+            return options
+        }
 
         fun JsonObject.toPhotoItem(defaultSpace: PhotoSpace): PhotoItem? {
             val id = int("id") ?: return null

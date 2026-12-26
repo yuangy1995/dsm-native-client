@@ -6,6 +6,7 @@ public interface IDownloadStationRepository
     DownloadStationAvailability Availability { get; }
 
     bool CanFinishIncomplete => false;
+    bool CanFinishSeeding => false;
     Task<IReadOnlyList<DownloadActionInfo>> LoadDownloadActionsAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<DownloadActionInfo>>([]);
     Task<DownloadActionInfo> StartDownloadActionAsync(DownloadTaskActionRequest request, CancellationToken cancellationToken = default) =>

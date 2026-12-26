@@ -2555,6 +2555,21 @@
   <data name="DownloadStationResume.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>继续此下载任务</value>
   </data>
+  <data name="DownloadStationFinishSeeding.Content" xml:space="preserve">
+    <value>结束做种</value>
+  </data>
+  <data name="DownloadStationFinishSeeding.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>结束此任务的做种</value>
+  </data>
+  <data name="DownloadStationFinishSeedingConfirmTitle" xml:space="preserve">
+    <value>结束此任务的做种？</value>
+  </data>
+  <data name="DownloadStationFinishSeedingConfirmMessage" xml:space="preserve">
+    <value>任务将停止向其他用户上传分享并标记为已完成，已下载的文件会保留。</value>
+  </data>
+  <data name="DownloadStationFinishSeedingConfirmSubmit" xml:space="preserve">
+    <value>结束做种</value>
+  </data>
   <data name="DownloadStationControlProgress.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>正在更新此下载任务</value>
   </data>
@@ -2564,6 +2579,9 @@
   <data name="DownloadStationControlResumingTitle" xml:space="preserve">
     <value>正在继续任务…</value>
   </data>
+  <data name="DownloadStationControlFinishingSeedingTitle" xml:space="preserve">
+    <value>正在结束做种…</value>
+  </data>
   <data name="DownloadStationControlInProgressMessage" xml:space="preserve">
     <value>正在等待 NAS 确认更改。</value>
   </data>
@@ -2572,6 +2590,9 @@
   </data>
   <data name="DownloadStationControlResumedTitle" xml:space="preserve">
     <value>任务已继续</value>
+  </data>
+  <data name="DownloadStationControlFinishedSeedingTitle" xml:space="preserve">
+    <value>已结束做种</value>
   </data>
   <data name="DownloadStationControlSuccessMessage" xml:space="preserve">
     <value>NAS 已确认任务状态。</value>
@@ -6312,6 +6333,7 @@
   <data name="DownloadBatchRemove" xml:space="preserve"><value>移除选中任务</value></data>
   <data name="DownloadBatchFinish" xml:space="preserve"><value>结束下载并保留未完成文件</value></data>
   <data name="DownloadBatchFinishConfirmed" xml:space="preserve"><value>任务已移除。未完成文件的位置请在文件管理中查看。</value></data>
+  <data name="DownloadBatchFinishSeeding" xml:space="preserve"><value>结束选中任务的做种</value></data>
   <data name="DownloadBatchFilter" xml:space="preserve"><value>筛选任务</value></data>
   <data name="DownloadBatchRefresh" xml:space="preserve"><value>重新读取任务</value></data>
   <data name="DownloadBatchSelectAll" xml:space="preserve"><value>选择全部显示项</value></data>
@@ -6326,6 +6348,7 @@
   <data name="DownloadBatchControlWarning" xml:space="preserve"><value>所选任务将暂停或继续下载。</value></data>
   <data name="DownloadBatchRemoveWarning" xml:space="preserve"><value>只移除选中任务，不执行额外文件删除。未完成任务可能无法恢复。</value></data>
   <data name="DownloadBatchFinishWarning" xml:space="preserve"><value>结束所选任务，并请求将未完成文件移到保存位置。文件可能不完整，原任务无法继续。</value></data>
+  <data name="DownloadBatchFinishSeedingWarning" xml:space="preserve"><value>所选做种中的任务将停止上传分享并标记为已完成，已下载的文件会保留。</value></data>
   <data name="DownloadBatchPending.Title" xml:space="preserve"><value>任务操作尚未完成</value></data>
   <data name="DownloadBatchPending.Message" xml:space="preserve"><value>部分任务仍在处理中，请稍后刷新状态。</value></data>
   <data name="DownloadCreateUseDefault" xml:space="preserve"><value>使用 NAS 默认位置</value></data>
@@ -9799,76 +9822,14 @@
   <data name="PhotosTaskShowAll" xml:space="preserve"><value>显示全部任务</value></data>
   <data name="PhotosTaskRow" xml:space="preserve"><value>{0} · {1} · {2} / {3}</value></data>
   <data name="PhotosTaskDetails" xml:space="preserve"><value>查看任务</value></data>
-  <data name="OfficeOpenCopy" xml:space="preserve"><value>打开副本</value></data>
-  <data name="OfficeOpenWith" xml:space="preserve"><value>使用其他应用打开</value></data>
-  <data name="OfficeAutoEdit" xml:space="preserve"><value>编辑并自动保存</value></data>
-  <data name="OfficeEditWith" xml:space="preserve"><value>使用其他应用编辑</value></data>
-  <data name="OfficeSessionsTitle" xml:space="preserve"><value>本机文档</value></data>
-  <data name="OfficeSessionsList" xml:space="preserve"><value>文档列表</value></data>
-  <data name="OfficeSessionsEmpty" xml:space="preserve"><value>尚未打开需要自动保存的文档。选择 Office 文档后，可开始本机编辑。</value></data>
-  <data name="OfficeAutoUnavailable" xml:space="preserve"><value>自动保存暂不可用，可打开副本编辑。</value></data>
   <data name="OfficePreviewAccessible" xml:space="preserve"><value>文档预览</value></data>
   <data name="OfficeFocusPreview" xml:space="preserve"><value>进入文档预览</value></data>
   <data name="OfficePreviewMissingTitle" xml:space="preserve"><value>此电脑暂不能预览这份文档</value></data>
-  <data name="OfficePreviewMissingMessage" xml:space="preserve"><value>可打开副本，用本机应用查看或编辑。</value></data>
+  <data name="OfficePreviewMissingMessage" xml:space="preserve"><value>请使用“保存副本”将文档下载到本机后查看。</value></data>
   <data name="OfficePreviewFailedTitle" xml:space="preserve"><value>文档预览未能打开</value></data>
-  <data name="OfficePreviewFailedMessage" xml:space="preserve"><value>可重试预览，或打开副本查看。</value></data>
-  <data name="OfficeShowCopy" xml:space="preserve"><value>显示副本位置</value></data>
-  <data name="OfficeSaveAs" xml:space="preserve"><value>另存副本</value></data>
-  <data name="OfficeContinue" xml:space="preserve"><value>继续自动保存</value></data>
-  <data name="OfficeRefresh" xml:space="preserve"><value>刷新状态</value></data>
-  <data name="OfficeEnd" xml:space="preserve"><value>结束自动保存</value></data>
-  <data name="OfficeEndDetail" xml:space="preserve"><value>结束后，本机修改将不再自动保存到 NAS。已发送的保存会继续保留状态，本机副本不会删除。</value></data>
-  <data name="OfficePreparing" xml:space="preserve"><value>正在准备本机副本</value></data>
-  <data name="OfficePreparingDetail" xml:space="preserve"><value>完成后将打开文档。取消后仍会保留已经保存的副本。</value></data>
-  <data name="OfficeWatching" xml:space="preserve"><value>自动保存已开启</value></data>
-  <data name="OfficeWaitingForSave" xml:space="preserve"><value>等待文档保存</value></data>
-  <data name="OfficeSaving" xml:space="preserve"><value>正在保存到 NAS</value></data>
-  <data name="OfficeSaved" xml:space="preserve"><value>已保存到 NAS</value></data>
-  <data name="OfficePaused" xml:space="preserve"><value>自动保存已暂停</value></data>
-  <data name="OfficeConflict" xml:space="preserve"><value>NAS 上的文件已更改</value></data>
-  <data name="OfficeUnknown" xml:space="preserve"><value>暂时无法获知保存状态</value></data>
-  <data name="OfficeStopped" xml:space="preserve"><value>自动保存已结束</value></data>
-  <data name="OfficeLastSaved" xml:space="preserve"><value>上次保存：{0}</value></data>
-  <data name="OfficeConflictDetail" xml:space="preserve"><value>自动保存已暂停，以保留双方的修改。可另存本机副本后比较内容。</value></data>
-  <data name="OfficeUnknownDetail" xml:space="preserve"><value>本机副本已保留。恢复连接后点击“刷新状态”。</value></data>
-  <data name="OfficePausedDetail" xml:space="preserve"><value>本机副本已保留。恢复连接后可继续自动保存。</value></data>
-  <data name="OfficeStoppedDetail" xml:space="preserve"><value>本机副本已保留，后续修改不会自动保存到 NAS。</value></data>
-  <data name="OfficeStorageUnavailable" xml:space="preserve"><value>无法保存文档的恢复资料，自动保存已暂停。请保留本机副本，检查电脑可用空间后重新打开应用。</value></data>
-  <data name="OfficeDisconnected" xml:space="preserve"><value>已断开原 NAS 连接，本机副本已保留。重新连接后可继续编辑。</value></data>
-  <data name="OfficeLocalUnavailable" xml:space="preserve"><value>无法读取本机副本。关闭占用文件的应用，或恢复副本后再继续。</value></data>
-  <data name="OfficePermissionDetail" xml:space="preserve"><value>当前账号不能保存到此文件。请联系管理员调整权限，或另存本机副本。</value></data>
-  <data name="OfficeActionFailedTitle" xml:space="preserve"><value>文档操作未完成</value></data>
-  <data name="OfficeActionFailed" xml:space="preserve"><value>操作未完成，本机副本不会被删除。请检查连接与保存位置后重试。</value></data>
-  <data name="OfficeOpenFailed" xml:space="preserve"><value>副本已保留，但未能打开应用。可使用“其他应用打开”，或从保存位置打开副本。</value></data>
-  <data name="OfficeAutoConfirmTitle" xml:space="preserve"><value>开启自动保存</value></data>
-  <data name="OfficeAutoConfirmDetail" xml:space="preserve"><value>在本机应用中保存“{0}”后，将自动覆盖此 NAS 文件：&#10;{1}&#10;&#10;其他人修改文件时会暂停自动保存。本机副本会保留在你选择的位置。</value></data>
-  <data name="OfficeAutoStart" xml:space="preserve"><value>选择副本位置并开始</value></data>
-  <data name="OfficeOutsideCloud" xml:space="preserve"><value>请选择云盘之外的保存位置，避免同一份修改被重复保存。</value></data>
-  <data name="OfficeCloudConflict" xml:space="preserve"><value>此文件已由云盘自动保存。请通过文件资源管理器编辑，或先关闭该云盘的自动保存。</value></data>
-  <data name="OfficeCloudEnableConflict" xml:space="preserve"><value>此目录中有文档正在本机编辑。请先结束文档的自动保存，再开启云盘自动保存。</value></data>
-  <data name="OfficeExtensionMismatch" xml:space="preserve"><value>请保留原文档的文件扩展名，再选择保存位置。</value></data>
-  <data name="OfficeQuitTitle" xml:space="preserve"><value>退出并保留文档副本？</value></data>
-  <data name="OfficeQuitDetail" xml:space="preserve"><value>退出后将暂停自动保存。所有本机副本都会保留，下次连接 NAS 后可从“本机文档”继续。</value></data>
-  <data name="OfficeQuitBusyTitle" xml:space="preserve"><value>文档仍在保存</value></data>
-  <data name="OfficeQuitBusyDetail" xml:space="preserve"><value>请等待当前保存结束后再退出。本机副本会保留。</value></data>
-  <data name="OfficeQuitKeepCopies" xml:space="preserve"><value>退出并保留副本</value></data>
-  <data name="OfficeKeepRunning" xml:space="preserve"><value>继续运行</value></data>
-  <data name="OfficeOpenCopyLabel.Text" xml:space="preserve"><value>打开副本</value></data>
-  <data name="OfficeOpenCopyControl.AutomationProperties.Name" xml:space="preserve"><value>打开副本</value></data>
-  <data name="OfficeOpenWithMenu.Text" xml:space="preserve"><value>使用其他应用打开</value></data>
-  <data name="OfficeAutoEditLabel.Text" xml:space="preserve"><value>编辑并自动保存</value></data>
-  <data name="OfficeAutoEditControl.AutomationProperties.Name" xml:space="preserve"><value>编辑并自动保存</value></data>
-  <data name="OfficeEditWithMenu.Text" xml:space="preserve"><value>使用其他应用编辑</value></data>
-  <data name="OfficeAutoUnavailableNotice.Text" xml:space="preserve"><value>自动保存暂不可用，可打开副本编辑。</value></data>
+  <data name="OfficePreviewFailedMessage" xml:space="preserve"><value>请重试预览，或使用“保存副本”下载后查看。</value></data>
   <data name="OfficeFocusPreviewButton.Content" xml:space="preserve"><value>进入文档预览</value></data>
   <data name="OfficeFocusPreviewButton.AutomationProperties.Name" xml:space="preserve"><value>进入文档预览</value></data>
-  <data name="OfficeSessions.Label" xml:space="preserve"><value>本机文档</value></data>
-  <data name="OfficeSessions.AutomationProperties.Name" xml:space="preserve"><value>本机文档</value></data>
-  <data name="OfficeSessionsCompact.AutomationProperties.Name" xml:space="preserve"><value>本机文档</value></data>
-  <data name="OfficeSessionsCompact.ToolTipService.ToolTip" xml:space="preserve"><value>本机文档</value></data>
-  <data name="OfficeSavedSummary" xml:space="preserve"><value>已保存到 NAS · {0}</value></data>
-  <data name="OfficeSessionStatusControl.AutomationProperties.Name" xml:space="preserve"><value>查看文档保存状态</value></data>
   <data name="ChatSearchMessages" xml:space="preserve"><value>搜索消息</value></data>
   <data name="ChatSearchMessagesButton.Content" xml:space="preserve"><value>搜索消息</value></data>
   <data name="ChatSearchMessagesButton.AutomationProperties.Name" xml:space="preserve"><value>搜索聊天消息</value></data>
@@ -10002,6 +9963,7 @@
   <data name="DownloadActionResume" xml:space="preserve"><value>继续任务</value></data>
   <data name="DownloadActionRemove" xml:space="preserve"><value>移除任务</value></data>
   <data name="DownloadActionFinishIncomplete" xml:space="preserve"><value>结束并移出未完成文件</value></data>
+  <data name="DownloadActionFinishSeeding" xml:space="preserve"><value>结束做种</value></data>
   <data name="DownloadActionEditDestination" xml:space="preserve"><value>更改保存位置</value></data>
   <data name="DownloadActionRefreshRss" xml:space="preserve"><value>更新订阅</value></data>
   <data name="DownloadActionSettings" xml:space="preserve"><value>保存设置</value></data>

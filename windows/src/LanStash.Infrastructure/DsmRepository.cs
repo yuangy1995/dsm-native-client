@@ -10,10 +10,10 @@ public sealed partial class DsmRepository(
     IDsmApiClient api,
     IReadOnlyDictionary<string, ApiCapability> capabilities,
     IProtectedTaskStore? crossNasStore = null, IProtectedTaskStore? photoUploadStore = null,
-    IProtectedTaskStore? photoManagementStore = null, IProtectedTaskStore? officeEditingStore = null,
+    IProtectedTaskStore? photoManagementStore = null,
     IProtectedTaskStore? downloadActionsStore = null, IProtectedTaskStore? nasManagementStore = null,
     bool virtualMachineInternalWritesEnabled = false,
-    bool photosWriteSafetyEnabled = false) : IDsmRepository, ISynologyPhotosProvider, IFileMutationRepository, IFileCopyMoveRepository, IFileRecycleRepository, IFileArchiveCompressionRepository, IFileArchiveExtractionRepository, IFilePreviewRepository, IFileShareLinkRepository, IFileLocationsRepository, IFileBackgroundTaskRepository, IDirectorySizeRepository, IChatRepository, IDownloadStationRepository, IVirtualMachineManagerRepository, IContainerManagerRepository, INasDetailsRepository, INasSettingsRepository, IFileSearchRepository, IFilePermissionRepository, IFileVfsCloudRepository, IFileVfsBrowserRepository, IFileStationThemeRepository, IOfficeEditingRepository
+    bool photosWriteSafetyEnabled = false) : IDsmRepository, ISynologyPhotosProvider, IFileMutationRepository, IFileCopyMoveRepository, IFileRecycleRepository, IFileArchiveCompressionRepository, IFileArchiveExtractionRepository, IFilePreviewRepository, IFileShareLinkRepository, IFileLocationsRepository, IFileBackgroundTaskRepository, IDirectorySizeRepository, IChatRepository, IDownloadStationRepository, IVirtualMachineManagerRepository, IContainerManagerRepository, INasDetailsRepository, INasSettingsRepository, IFileSearchRepository, IFilePermissionRepository, IFileVfsCloudRepository, IFileVfsBrowserRepository, IFileStationThemeRepository
 {
     private readonly NasProfile _profile = profile;
     private readonly DsmSession _session = session;
@@ -55,7 +55,6 @@ public sealed partial class DsmRepository(
         IProtectedTaskStore? crossNasStore = null,
         IProtectedTaskStore? photoUploadStore = null,
         IProtectedTaskStore? photoManagementStore = null,
-        IProtectedTaskStore? officeEditingStore = null,
         IProtectedTaskStore? downloadActionsStore = null,
         IProtectedTaskStore? nasManagementStore = null,
         NasProfile? configuredProfile = null,
@@ -68,7 +67,6 @@ public sealed partial class DsmRepository(
             crossNasStore,
             photoUploadStore,
             photoManagementStore,
-            officeEditingStore,
             downloadActionsStore,
             nasManagementStore,
             virtualMachineInternalWritesEnabled: true,
@@ -79,7 +77,6 @@ public sealed partial class DsmRepository(
             ConfiguredNasManagementProfile = configuredProfile,
             ConsoleUsesSystemTrust = consoleUsesSystemTrust,
             CrossNasSourceDeletionEnabled = true,
-            OfficeAutomaticUploadEnabled = true,
             CanFinishIncomplete = true,
             AllowsPowerScheduleChanges = true,
             AllowsPackageInstallation = true,

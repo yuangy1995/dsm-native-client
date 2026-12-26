@@ -649,7 +649,7 @@ public sealed partial class DsmRepository
                     .Where(item => item.Key != review.Key)
                     .SelectMany(item => item.Value.ReservedPaths))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            if (review.Request.ProfileId != ProfileId || OfficeEditingConflicts(review.ReservedPaths) ||
+            if (review.Request.ProfileId != ProfileId ||
                 HasArchivePathConflict(state.ActivePaths, review.ReservedPaths) ||
                 HasArchivePathConflict(unresolvedPaths, review.ReservedPaths))
                 return new(false, null);

@@ -293,7 +293,6 @@ internal sealed class CloudDriveWritebackDialog : ContentDialog
 
     private static string ErrorKey(Exception error) => error.Message switch
     {
-        "office.cloud-writeback-conflict" => "OfficeCloudEnableConflict",
         "CloudDriveResumeBeforeWriteback" => "CloudDriveResumeBeforeWriteback",
         "CloudDriveWritebackPending" or "cloud.sync.pending_changes" => "CloudDriveWritebackPending",
         "CloudDriveWritebackChanged" or "cloud.sync.invalid_transition" => "CloudDriveWritebackChanged",

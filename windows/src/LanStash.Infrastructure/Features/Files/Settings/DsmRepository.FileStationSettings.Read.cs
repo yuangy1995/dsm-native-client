@@ -25,8 +25,7 @@ public sealed partial class DsmRepository
     public async Task<FileStationGeneralSettings> LoadFileStationSettingsAsync(CancellationToken token = default)
     {
         var d = await FileSettingsCall(FileSettingsApi, "get", null, token).ConfigureAwait(false);
-        var limitText = SettingsText(d, "sharing_default_limit");
-        if (!limitText.All(char.IsAsciiDigit) || !int.TryParse(limitText, NumberStyles.None, CultureInfo.InvariantCulture, out var limit)) throw SettingsInvalid();
+        var limit = SettingsLinkLimit(d);
         var value = new FileStationGeneralSettings(ProfileId, SettingsBool(d, "transfer_log_enable"), SettingsBool(d, "use_unix_default_perm"), SettingsBool(d, "enable_list_usergrp"),
             SettingsAccess(SettingsText(d, "sharing_allow")), SettingsAccess(SettingsText(d, "file_request_allow")), SettingsAccess(SettingsText(d, "rf_allow")), SettingsAccess(SettingsText(d, "vd_allow")),
             SettingsMembers(d, "sharing"), SettingsMembers(d, "file_request"), limit, SettingsText(d, "bandwidth_enable") switch
@@ -139,6 +138,13 @@ public sealed partial class DsmRepository
     private static FileStationAccess SettingsAccess(string value, bool mount = false) => value switch { "admin" => FileStationAccess.Administrators, "all" when mount => FileStationAccess.Everyone,
         "everyone" when !mount => FileStationAccess.Everyone, "custom" when mount => FileStationAccess.Selected, "per_user" when !mount => FileStationAccess.Selected, _ => throw SettingsInvalid() };
     private static string SettingsAccessValue(FileStationAccess value, bool mount = false) => value switch { FileStationAccess.Administrators => "admin", FileStationAccess.Everyone => mount ? "all" : "everyone", FileStationAccess.Selected => mount ? "custom" : "per_user", _ => throw SettingsInvalid() };
+    private static int SettingsLinkLimit(JsonObject d)
+    {
+        if (StrictInt(d, "sharing_default_limit") is { } number) return number;
+        if (d["sharing_default_limit"] is JsonValue value && value.TryGetValue<string>(out var text) && text.Length > 0 && text.All(char.IsAsciiDigit) &&
+            int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)) return parsed;
+        throw SettingsInvalid();
+    }
     private static int SettingsId(JsonObject d, FileSharePrincipalKind kind, bool acceptString)
     {
         var key = kind == FileSharePrincipalKind.User ? "uid" : "gid"; var id = StrictInt(d, key);

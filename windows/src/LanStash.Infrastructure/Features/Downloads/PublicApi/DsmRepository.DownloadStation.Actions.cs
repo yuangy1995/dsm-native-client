@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using LanStash.Domain;
 
 namespace LanStash.Infrastructure;
@@ -43,13 +45,16 @@ public sealed partial class DsmRepository
             if (token.IsCancellationRequested || entry.Steps.Any(other => other.Stage == DownloadActionStage.Unknown)) break;
             try
             {
-                if (!HasControllablePublicDownloadStationContract || entry.Kind == DownloadActionKind.EditDestination && !HasPublicDownloadVersion(PublicDownloadTaskApi, 2) ||
+                if (entry.Kind == DownloadActionKind.FinishSeeding && (!HasReadablePublicDownloadStationContract || !CanFinishSeeding) ||
+                    entry.Kind != DownloadActionKind.FinishSeeding && !HasControllablePublicDownloadStationContract ||
+                    entry.Kind == DownloadActionKind.EditDestination && !HasPublicDownloadVersion(PublicDownloadTaskApi, 2) ||
                     entry.Kind == DownloadActionKind.FinishIncomplete && !CanFinishIncomplete) throw new NotSupportedException();
                 var current = await LoadExactDownloadTaskAsync(step.Target, token).ConfigureAwait(false);
                 if (DownloadIdentity(current) != step.Identity || DownloadLocation(current.Destination) != step.Location ||
                     entry.Kind != DownloadActionKind.EditDestination && (current.State != step.ExpectedState || current.RawStatus != step.RawStatus) ||
                     entry.Kind == DownloadActionKind.Pause && !DownloadControlAccepts(DownloadTaskControlAction.Pause, current.State) ||
                     entry.Kind == DownloadActionKind.Resume && !DownloadControlAccepts(DownloadTaskControlAction.Resume, current.State) ||
+                    entry.Kind == DownloadActionKind.FinishSeeding && (!DownloadControlAccepts(DownloadTaskControlAction.FinishSeeding, current.State) || current.Downloaded is <= 0) ||
                     entry.Kind == DownloadActionKind.EditDestination && current.Destination == step.Destination)
                     throw new DownloadActionConflictException();
                 step.Current = current;
@@ -68,18 +73,26 @@ public sealed partial class DsmRepository
                 step.Stage = DownloadActionStage.NotStarted; step.Submitted = false;
                 await SaveDownloadAsync(entry).ConfigureAwait(false); break;
             }
-            var parameters = new Dictionary<string, string> { ["id"] = step.Target };
-            var method = entry.Kind switch
-            { DownloadActionKind.Pause => "pause", DownloadActionKind.Resume => "resume", DownloadActionKind.EditDestination => "edit", _ => "delete" };
-            if (method == "delete") parameters["force_complete"] = entry.Kind == DownloadActionKind.FinishIncomplete ? "true" : "false";
-            if (method == "edit") parameters["destination"] = step.Destination!;
             step.Submitted = true;
             var cancelled = false;
             try
             {
-                var response = await CallPublicDownloadAsync(PublicDownloadTaskApi, method, parameters, token, method == "edit" ? 2 : 1).ConfigureAwait(false);
-                VerifyDownloadActionResponse(response, step.Target);
-                step.Accepted = true;
+                if (entry.Kind == DownloadActionKind.FinishSeeding)
+                {
+                    await ExecuteFinishSeedingAsync(step.Target, token).ConfigureAwait(false);
+                    step.Accepted = true;
+                }
+                else
+                {
+                    var parameters = new Dictionary<string, string> { ["id"] = step.Target };
+                    var method = entry.Kind switch
+                    { DownloadActionKind.Pause => "pause", DownloadActionKind.Resume => "resume", DownloadActionKind.EditDestination => "edit", _ => "delete" };
+                    if (method == "delete") parameters["force_complete"] = entry.Kind == DownloadActionKind.FinishIncomplete ? "true" : "false";
+                    if (method == "edit") parameters["destination"] = step.Destination!;
+                    var response = await CallPublicDownloadAsync(PublicDownloadTaskApi, method, parameters, token, method == "edit" ? 2 : 1).ConfigureAwait(false);
+                    VerifyDownloadActionResponse(response, step.Target);
+                    step.Accepted = true;
+                }
             }
             catch (DsmException error) when (DsmApiClient.IsExplicitApiRejection(error) && DownloadStationErrors.IsKnownRejection(error.Code))
             { step.Stage = DownloadActionStage.Rejected; step.Error = DownloadActionError(error); }
@@ -92,6 +105,125 @@ public sealed partial class DsmRepository
             if (cancelled && step.Stage == DownloadActionStage.Unknown) entry.CancelledAfterSubmission = true;
         }
     }
+    private const int MaximumDownloadCompletePolls = 60;
+    internal TimeSpan DownloadCompletePollInterval { get; init; } = TimeSpan.FromMilliseconds(500);
+
+    private async Task ExecuteFinishSeedingAsync(string taskId, CancellationToken token)
+    {
+        if (!CanFinishSeeding) throw new NotSupportedException();
+        var rawCapability = Required(InternalDownloadTaskCompleteApi);
+        var capability = rawCapability with
+        {
+            Path = rawCapability.Path == "webapi/entry.cgi" ? "/webapi/entry.cgi" : rawCapability.Path,
+            MinVersion = 1,
+            MaxVersion = 1,
+        };
+        var started = await _api.CallAsync(
+            _profile,
+            _session,
+            capability,
+            "start",
+            new Dictionary<string, string>
+            {
+                ["id"] = JsonSerializer.Serialize(new[] { taskId }),
+            },
+            token).ConfigureAwait(false);
+        var asyncTaskId = started.String("task_id");
+        if (string.IsNullOrWhiteSpace(asyncTaskId) || asyncTaskId.Any(char.IsControl))
+        {
+            throw InvalidDownloadStationResponse();
+        }
+
+        var statusCompleted = false;
+        try
+        {
+            for (var poll = 0; poll < MaximumDownloadCompletePolls; poll++)
+            {
+                var status = await _api.CallAsync(
+                    _profile,
+                    _session,
+                    capability,
+                    "status",
+                    new Dictionary<string, string>
+                    {
+                        ["task_id"] = DsmApiClient.EncodeParameter(capability, asyncTaskId),
+                    },
+                    token).ConfigureAwait(false);
+                if (NativeBool(status, "finish") is not bool finished)
+                {
+                    throw InvalidDownloadStationResponse();
+                }
+                if (finished)
+                {
+                    if (NativeBool(status, "success") == false)
+                    {
+                        if (status["error"]?["code"] is JsonValue errorValue && errorValue.TryGetValue<int>(out var code) &&
+                            DownloadStationErrors.IsKnownRejection(code))
+                        {
+                            throw new DownloadTaskActionRejectedException(code);
+                        }
+                        throw InvalidDownloadStationResponse();
+                    }
+                    if (status["error"] is JsonObject errorObject)
+                    {
+                        if (errorObject["code"] is JsonValue errorValue && errorValue.TryGetValue<int>(out var code) &&
+                            DownloadStationErrors.IsKnownRejection(code))
+                        {
+                            throw new DownloadTaskActionRejectedException(code);
+                        }
+                        throw InvalidDownloadStationResponse();
+                    }
+                    statusCompleted = true;
+                    return;
+                }
+                await Task.Delay(DownloadCompletePollInterval, token).ConfigureAwait(false);
+            }
+            throw InvalidDownloadStationResponse();
+        }
+        finally
+        {
+            var stopParameters = new Dictionary<string, string>
+            {
+                ["task_id"] = DsmApiClient.EncodeParameter(capability, asyncTaskId),
+            };
+            if (statusCompleted)
+            {
+                try
+                {
+                    await _api.CallAsync(
+                        _profile,
+                        _session,
+                        capability,
+                        "stop",
+                        stopParameters,
+                        CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception error)
+                {
+                    // 异步句柄已完成（如自动清理返回 404），包装为非 DsmException 避免误判为业务拒绝，交由回读核实结果。
+                    throw new IOException("download.complete.stop-failed", error);
+                }
+            }
+            else
+            {
+                try
+                {
+                    await _api.CallAsync(
+                        _profile,
+                        _session,
+                        capability,
+                        "stop",
+                        stopParameters,
+                        CancellationToken.None).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // 保留轮询阶段的原始失败或取消，清理句柄失败不覆盖原错误。
+                }
+            }
+        }
+    }
+
     private async Task<DownloadActionInfo> SingleDownloadTaskAsync(DownloadTask task, DownloadActionKind kind, CancellationToken token)
     {
         // 旧单项入口也使用同一队列；同目标的未知操作只查询，动作不同不能绕过保护。
@@ -109,7 +241,14 @@ public sealed partial class DsmRepository
         try
         {
             if (request.ProfileId != ProfileId || !Enum.IsDefined(request.Action)) throw new ArgumentException();
-            var info = await SingleDownloadTaskAsync(request.Task, request.Action == DownloadTaskControlAction.Pause ? DownloadActionKind.Pause : DownloadActionKind.Resume, cancellationToken).ConfigureAwait(false);
+            var kind = request.Action switch
+            {
+                DownloadTaskControlAction.Pause => DownloadActionKind.Pause,
+                DownloadTaskControlAction.Resume => DownloadActionKind.Resume,
+                DownloadTaskControlAction.FinishSeeding => DownloadActionKind.FinishSeeding,
+                _ => throw new ArgumentException(),
+            };
+            var info = await SingleDownloadTaskAsync(request.Task, kind, cancellationToken).ConfigureAwait(false);
             var item = info.Items.Single();
             return new(DownloadActionResult(info), item.TargetId, item.Task);
         }

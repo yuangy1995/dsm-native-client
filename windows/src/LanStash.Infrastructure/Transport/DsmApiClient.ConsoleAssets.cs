@@ -28,7 +28,10 @@ public sealed partial class DsmApiClient
         var actualType = response.Content.Headers.ContentType?.MediaType;
         if (!string.Equals(actualType, expectedType, StringComparison.OrdinalIgnoreCase) &&
             !(expectedType == "text/javascript" && string.Equals(actualType, "application/javascript", StringComparison.OrdinalIgnoreCase)) &&
-            !(expectedType == "audio/ogg" && string.Equals(actualType, "application/octet-stream", StringComparison.OrdinalIgnoreCase)))
+            !(expectedType == "audio/ogg" && string.Equals(actualType, "application/octet-stream", StringComparison.OrdinalIgnoreCase)) &&
+            !(expectedType == "audio/mpeg" && (string.Equals(actualType, "audio/mp3", StringComparison.OrdinalIgnoreCase) || string.Equals(actualType, "application/octet-stream", StringComparison.OrdinalIgnoreCase))) &&
+            !(expectedType == "font/ttf" && (string.Equals(actualType, "application/octet-stream", StringComparison.OrdinalIgnoreCase) || string.Equals(actualType, "application/x-font-ttf", StringComparison.OrdinalIgnoreCase) || string.Equals(actualType, "font/sfnt", StringComparison.OrdinalIgnoreCase))) &&
+            !(expectedType is "font/woff" or "font/woff2" && (string.Equals(actualType, "application/font-woff", StringComparison.OrdinalIgnoreCase) || string.Equals(actualType, "application/octet-stream", StringComparison.OrdinalIgnoreCase))))
             throw new DsmBinaryResponseException(DsmBinaryResponseFailure.UnexpectedMediaType, "vm.console.asset_type");
         var maximumBytes = expectedType == "application/json" ? VirtualMachineConsolePolicy.MaximumLocaleBytes : MaximumConsoleAssetBytes;
         var data = await ReadBoundedBinaryContentAsync(response.Content, actualType!, maximumBytes, cancellationToken).ConfigureAwait(false);

@@ -37,15 +37,11 @@ data class FileItem(
     val isArchive: Boolean
         get() = extension.lowercase() in ARCHIVE_EXTENSIONS
 
-    val isOffice: Boolean
-        get() = extension.lowercase() in OFFICE_EXTENSIONS
-
     companion object {
         val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "jfif", "png", "gif", "heic", "heif", "hif", "webp", "bmp", "tif", "tiff")
         val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mov", "avi", "mkv", "webm", "mpeg", "mpg")
         val TEXT_EXTENSIONS = setOf("txt", "md", "json", "xml", "yml", "yaml", "ini", "conf", "log", "csv", "sh", "kt", "swift", "py", "js", "ts", "html", "css")
         val ARCHIVE_EXTENSIONS = setOf("zip", "7z", "tar", "gz", "tgz", "rar", "bz2", "xz")
-        val OFFICE_EXTENSIONS = setOf("doc", "docx", "xls", "xlsx", "ppt", "pptx")
     }
 }
 
@@ -152,6 +148,9 @@ data class FileStationSettings(
     val fileRequestAllow: Boolean,
     val transferLogEnable: Boolean,
     val useUnixDefaultPerm: Boolean,
+    val bandwidthMode: String = if (bandwidthEnable) "bandwidth_enable" else "bandwidth_disable",
+    val sharingAllowMode: String = if (sharingAllow) "everyone" else "admin",
+    val fileRequestAllowMode: String = if (fileRequestAllow) "everyone" else "admin",
 )
 
 data class FileBandwidthRule(

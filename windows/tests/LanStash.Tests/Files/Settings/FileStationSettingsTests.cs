@@ -29,12 +29,20 @@ public sealed class FileStationSettingsTests
     }
     [Theory]
     [InlineData("missing-bool")][InlineData("string-bool")][InlineData("bad-scope")][InlineData("selected-mount")]
-    [InlineData("numeric-limit")][InlineData("negative-limit")][InlineData("bad-schedule")][InlineData("duplicate-member")]
+    [InlineData("bool-limit")][InlineData("float-limit")][InlineData("negative-int-limit")][InlineData("negative-limit")]
+    [InlineData("non-digit-limit")][InlineData("bad-schedule")][InlineData("duplicate-member")]
     [InlineData("string-id")][InlineData("unknown-policy")]
     public async Task MalformedGeneralSettingsNeverBecomeEditableDefaults(string fault)
     {
         using var server = new Server(); server.Fault = fault;
         await Assert.ThrowsAsync<InvalidDataException>(() => server.Repository.LoadFileStationSettingsAsync()); Assert.Empty(server.Writes);
+    }
+    [Theory]
+    [InlineData(0)][InlineData(1000)]
+    public async Task GeneralSettingsAcceptsNumericDefaultLinkLimit(int limit)
+    {
+        using var s = new Server(); s.General["sharing_default_limit"] = limit;
+        Assert.Equal(limit, (await s.Repository.LoadFileStationSettingsAsync()).DefaultLinkLimit);
     }
     [Theory]
     [InlineData("false", false)][InlineData("true", true)][InlineData("unknown", null)]
@@ -242,8 +250,11 @@ public sealed class FileStationSettingsTests
                     case "string-bool": data["transfer_log_enable"] = "false"; break;
                     case "bad-scope": data["sharing_allow"] = "other"; break;
                     case "selected-mount": data["rf_allow"] = "per_user"; break;
-                    case "numeric-limit": data["sharing_default_limit"] = 0; break;
+                    case "bool-limit": data["sharing_default_limit"] = true; break;
+                    case "float-limit": data["sharing_default_limit"] = 12.5; break;
+                    case "negative-int-limit": data["sharing_default_limit"] = -1; break;
                     case "negative-limit": data["sharing_default_limit"] = "-1"; break;
+                    case "non-digit-limit": data["sharing_default_limit"] = "10a"; break;
                     case "bad-schedule": data["schedule_plan"] = "1"; break;
                     case "unknown-policy": data["bandwidth_enable"] = "notexist"; break;
                     case "duplicate-member": data["sharing_privilege"]!["items"] = new JsonArray(new JsonObject { ["uid"] = 1, ["enabled"] = true }, new JsonObject { ["uid"] = 1, ["enabled"] = false }); break;

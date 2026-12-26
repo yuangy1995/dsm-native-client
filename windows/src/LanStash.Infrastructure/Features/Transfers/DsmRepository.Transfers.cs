@@ -10,8 +10,9 @@ public sealed partial class DsmRepository
     private bool FileContentCapability(string name, int version, bool multipart = false) =>
         _capabilities.TryGetValue(name, out var cap) && cap.Name == name && cap.MinVersion <= version &&
         cap.MaxVersion >= version && SafeMutationCapabilityPath(cap.Path) &&
-        (multipart ? cap.RequestFormat.Equals("MULTIPART", StringComparison.OrdinalIgnoreCase) :
-            cap.RequestFormat.Equals("FORM", StringComparison.OrdinalIgnoreCase) || cap.RequestFormat.Equals("JSON", StringComparison.OrdinalIgnoreCase));
+        (cap.RequestFormat.Equals("FORM", StringComparison.OrdinalIgnoreCase) ||
+            cap.RequestFormat.Equals("JSON", StringComparison.OrdinalIgnoreCase) ||
+            multipart && cap.RequestFormat.Equals("MULTIPART", StringComparison.OrdinalIgnoreCase));
 
     public Task<MutationResult> UploadFileAsync(FileUploadRequest request, IProgress<long>? progress = null,
         CancellationToken cancellationToken = default) => UploadFileCoreAsync(request, progress, cancellationToken);

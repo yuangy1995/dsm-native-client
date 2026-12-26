@@ -23,6 +23,8 @@ internal static class SynologyPhotosCodec
     internal static long Positive(JsonObject value, string key) => Number(value, key) is var number && number > 0 ? number : throw Invalid();
     internal static double Decimal(JsonObject value, string key) =>
         value[key] is JsonValue node && node.TryGetValue<double>(out var result) && double.IsFinite(result) ? result : throw Invalid();
+    internal static double NonNegativeDecimal(JsonObject value, string key) =>
+        Decimal(value, key) is var result && result >= 0 ? result : throw Invalid();
     internal static bool Boolean(JsonObject value, string key) =>
         value[key] is JsonValue node && node.TryGetValue<bool>(out var result) ? result : throw Invalid();
     internal static bool Permission(JsonObject? value, string key) =>
@@ -81,7 +83,7 @@ internal static class SynologyPhotosCodec
             Description = additional is null ? null : OptionalText(additional, "description"),
             Camera = Exif("camera"), Lens = Exif("lens"), Aperture = Exif("aperture"),
             ExposureTime = Exif("exposure_time"), FocalLength = Exif("focal_length"), Iso = Exif("iso"),
-            Duration = video?["duration"] is null ? null : Decimal(video, "duration"),
+            Duration = video?["duration"] is null ? null : NonNegativeDecimal(video, "duration") / 1000.0,
             Rating = additional is null ? null : OptionalInt(additional, "rating"),
             Tags = additional?["tag"] is null ? null : List(additional, "tag").Select(tag => new SynologyPhotoChoice(Positive(tag, "id"), Text(tag, "name"))).ToArray(),
             Latitude = validGps ? latitude : null, Longitude = validGps ? longitude : null,

@@ -112,12 +112,22 @@ final class VirtualMachineConsoleController: NSObject, WKURLSchemeHandler, WKNav
         close()
     }
 
+    private static func isFatalResourceError(_ error: any Error) -> Bool {
+        switch (error as? AppError)?.category {
+        case .authenticationRequired, .permissionDenied, .tlsUntrusted, .tlsCertificateChanged:
+            return true
+        default:
+            return false
+        }
+    }
+
     func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
         let key = ObjectIdentifier(urlSchemeTask)
         guard !closed, urlSchemeTask.request.httpMethod == "GET", urlSchemeTask.request.httpBody == nil,
               let url = urlSchemeTask.request.url, let remote = try? session.policy.remoteResource(for: url) else {
             urlSchemeTask.didFailWithError(VirtualMachineConsoleError.forbiddenResource); return
         }
+        let isDocument = remote == session.policy.documentURL
         resourceTasks[key] = Task { [weak self] in
             guard let self else { return }
             defer { self.resourceTasks[key] = nil }
@@ -135,7 +145,9 @@ final class VirtualMachineConsoleController: NSObject, WKURLSchemeHandler, WKNav
             } catch {
                 guard !Task.isCancelled, !closed, resourceTasks[key] != nil else { return }
                 urlSchemeTask.didFailWithError(VirtualMachineConsoleError.invalidResponse)
-                fail(error)
+                if isDocument || Self.isFatalResourceError(error) {
+                    fail(error)
+                }
             }
         }
     }
@@ -211,7 +223,10 @@ final class VirtualMachineConsoleController: NSObject, WKURLSchemeHandler, WKNav
                 replyHandler(result, nil)
             } catch {
                 replyHandler(nil, "console.unavailable")
-                fail(error)
+                // noVNC 按浏览语言顺序探测 locale JSON，缺失的语言文件返回 404 时由前端自动回退英文，不应中断控制台。
+                if kind != "locale" || Self.isFatalResourceError(error) {
+                    fail(error)
+                }
             }
         }
     }

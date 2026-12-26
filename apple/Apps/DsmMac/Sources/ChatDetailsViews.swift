@@ -24,16 +24,25 @@ struct ChatSearchSheet: View {
                 Spacer()
                 Button(L10n.string("ui.2cd0f3be8738a86c")) { dismiss() }.keyboardShortcut(.cancelAction)
             }.padding(16)
-            HStack {
-                TextField(L10n.string("chat.search.placeholder"), text: $query)
-                    .textFieldStyle(.roundedBorder).onSubmit { search(more: false) }
+            HStack(spacing: 8) {
+                MacInlineSearchField(
+                    text: $query,
+                    prompt: L10n.string("chat.search.placeholder"),
+                    height: 34,
+                    bindsCommandF: false
+                )
+                .onSubmit { search(more: false) }
                 if conversation != nil {
                     Picker(L10n.string("chat.search.scope"), selection: $searchesAll) {
                         Text(L10n.string("chat.search.current")).tag(false)
                         Text(L10n.string("chat.search.all")).tag(true)
-                    }.labelsHidden().fixedSize()
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .macFilterControl(height: 34)
                 }
                 Button(L10n.string("chat.search.action"), systemImage: "magnifyingglass") { search(more: false) }
+                    .buttonStyle(MacToolbarButtonStyle(prominent: true))
                     .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }.padding(.horizontal, 16).padding(.bottom, 12)
             Divider()

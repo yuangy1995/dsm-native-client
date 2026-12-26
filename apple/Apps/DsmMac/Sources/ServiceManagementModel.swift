@@ -284,15 +284,27 @@ final class ServiceManagementModel {
         }
     }
 
-    static func supportsDownloadAction(_ action: DownloadStationTaskAction, task: DownloadStationTask) -> Bool {
-        let status = task.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    var supportsDownloadFinishSeeding: Bool {
+        repository.supportsDownloadFinishSeeding
+    }
+
+    static func supportsDownloadAction(
+        _ action: DownloadStationTaskAction,
+        task: DownloadStationTask,
+        supportsFinishSeeding: Bool = false
+    ) -> Bool {
+        let status = task.status.trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: "-", with: "_")
+            .replacingOccurrences(of: " ", with: "_")
         switch action {
         case .resume:
             return status == "paused"
         case .pause:
             return ["waiting", "downloading", "uploading", "seeding", "checking", "hash_checking", "filehosting_waiting", "extracting"].contains(status)
         case .finish:
-            return false
+            guard supportsFinishSeeding, status == "seeding" else { return false }
+            return task.downloadedBytes.map { $0 > 0 } ?? true
         }
     }
 
@@ -300,13 +312,29 @@ final class ServiceManagementModel {
         !isPerformingAction && !downloadActionIDs(action).isEmpty
     }
 
-    private func downloadActionIDs(_ action: DownloadStationTaskAction) -> [String] {
+    func downloadActionIDs(_ action: DownloadStationTaskAction) -> [String] {
         (downloads?.tasks ?? []).filter {
-            downloadSelection.contains($0.id) && Self.supportsDownloadAction(action, task: $0)
+            downloadSelection.contains($0.id)
+                && Self.supportsDownloadAction(
+                    action,
+                    task: $0,
+                    supportsFinishSeeding: supportsDownloadFinishSeeding
+                )
         }.map(\.id)
     }
 
-    func controlDownloads(_ action: DownloadStationTaskAction) async -> Bool {
+    func controlDownloads(
+        _ action: DownloadStationTaskAction,
+        confirmedIDs: Set<String>? = nil
+    ) async -> Bool {
+        if let confirmedIDs {
+            let eligibleIDs = Set(downloadActionIDs(action))
+            guard !confirmedIDs.isEmpty, confirmedIDs == eligibleIDs else {
+                message = L10n.string("download.workspace.selection-changed")
+                messageIsError = true
+                return false
+            }
+        }
         let ids = downloadActionIDs(action)
         guard !ids.isEmpty else { return false }
         return await perform(module: .downloads, success: downloadActionMessage(action)) {

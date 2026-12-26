@@ -18,7 +18,11 @@ actor DsmVirtualMachineConsoleTransport: VirtualMachineConsoleTransport {
     private var started = false
     private var connected = false
     private var socket: (any DsmConsoleSocket)?
+    private static let maxConcurrentReads = 16
+    private static let maxQueuedReads = 128
+    private var activeReadSlots = 0
     private var reads: [UUID: Task<VirtualMachineConsoleResource, Error>] = [:]
+    private var readWaiters: [(id: UUID, continuation: CheckedContinuation<Void, Error>)] = []
 
     init(policy: VirtualMachineConsolePolicy, cookie: String, http: any DsmHTTPTransport,
          socketFactory: @escaping @Sendable (URLRequest) throws -> any DsmConsoleSocket) throws {
@@ -28,15 +32,62 @@ actor DsmVirtualMachineConsoleTransport: VirtualMachineConsoleTransport {
         self.policy = policy; self.cookie = cookie; self.http = http; self.socketFactory = socketFactory
     }
 
+    private func acquireReadSlot() async throws {
+        guard !closed else { throw VirtualMachineConsoleError.closed }
+        if activeReadSlots < Self.maxConcurrentReads {
+            activeReadSlots += 1
+            return
+        }
+        guard activeReadSlots + readWaiters.count < Self.maxQueuedReads else {
+            throw VirtualMachineConsoleError.queueFull
+        }
+        let waiterID = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                if closed {
+                    continuation.resume(throwing: VirtualMachineConsoleError.closed)
+                } else {
+                    readWaiters.append((waiterID, continuation))
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelReadWaiter(waiterID) }
+        }
+        if Task.isCancelled || closed {
+            releaseReadSlot(id: nil)
+            try Task.checkCancellation()
+            throw VirtualMachineConsoleError.closed
+        }
+    }
+
+    private func cancelReadWaiter(_ id: UUID) {
+        if let index = readWaiters.firstIndex(where: { $0.id == id }) {
+            let waiter = readWaiters.remove(at: index)
+            waiter.continuation.resume(throwing: CancellationError())
+        }
+    }
+
+    private func releaseReadSlot(id: UUID?) {
+        if let id { reads[id] = nil }
+        if !closed, !readWaiters.isEmpty {
+            let next = readWaiters.removeFirst()
+            next.continuation.resume()
+            return
+        }
+        activeReadSlots = max(0, activeReadSlots - 1)
+    }
+
     func resource(_ url: URL) async throws -> VirtualMachineConsoleResource {
         guard !closed else { throw VirtualMachineConsoleError.closed }
         guard let mediaType = policy.mediaType(for: url), let cookie else { throw VirtualMachineConsoleError.forbiddenResource }
-        guard reads.count < 16 else { throw VirtualMachineConsoleError.queueFull }
+        try await acquireReadSlot()
+        let id = UUID(), http = http
+        defer { releaseReadSlot(id: id) }
+        guard !closed else { throw VirtualMachineConsoleError.closed }
         var request = URLRequest(url: url)
         request.setValue("id=" + cookie, forHTTPHeaderField: "Cookie")
         request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         request.setValue(mediaType, forHTTPHeaderField: "Accept")
-        let id = UUID(), http = http
         let read = Task {
             let response: DsmHTTPResponse
             do { response = try await http.send(request) } catch { throw Self.consoleError(error) }
@@ -49,6 +100,9 @@ actor DsmVirtualMachineConsoleTransport: VirtualMachineConsoleTransport {
             let accepted = contentType == mediaType
                 || mediaType == "text/javascript" && ["application/javascript", "application/x-javascript"].contains(contentType)
                 || mediaType == "audio/ogg" && contentType == "application/octet-stream"
+                || mediaType == "audio/mpeg" && ["audio/mp3", "application/octet-stream"].contains(contentType)
+                || mediaType == "font/ttf" && ["application/octet-stream", "application/x-font-ttf", "font/sfnt"].contains(contentType)
+                || ["font/woff", "font/woff2"].contains(mediaType) && ["application/font-woff", "application/octet-stream"].contains(contentType)
             let limit = mediaType == "text/html" ? 4 * 1_024 * 1_024 : mediaType == "application/json" ? 1_024 * 1_024 : 8 * 1_024 * 1_024
             guard accepted, !response.data.isEmpty, response.data.count <= limit else { throw VirtualMachineConsoleError.invalidResponse }
             let csp = response.headers.first { $0.key.lowercased() == "content-security-policy" }?.value
@@ -56,7 +110,6 @@ actor DsmVirtualMachineConsoleTransport: VirtualMachineConsoleTransport {
             return VirtualMachineConsoleResource(data: response.data, mediaType: mediaType, serverPolicy: csp)
         }
         reads[id] = read
-        defer { reads[id] = nil }
         let value = try await withTaskCancellationHandler { try await read.value } onCancel: { read.cancel() }
         try Task.checkCancellation()
         guard !closed else { throw VirtualMachineConsoleError.closed }
@@ -108,7 +161,9 @@ actor DsmVirtualMachineConsoleTransport: VirtualMachineConsoleTransport {
 
     func close() async {
         guard !closed else { return }
-        closed = true; connected = false; cookie = nil
+        closed = true; connected = false; cookie = nil; activeReadSlots = 0
+        let waiters = readWaiters; readWaiters.removeAll()
+        for waiter in waiters { waiter.continuation.resume(throwing: VirtualMachineConsoleError.closed) }
         for task in reads.values { task.cancel() }; reads.removeAll()
         let old = socket; socket = nil
         await old?.close()
