@@ -254,15 +254,13 @@ foreach ($plat in $platforms) {
         -c $Configuration `
         -r $runtime `
         -p:Platform=$plat `
-        -p:LanStashUiSmoke=false `
         --self-contained $standaloneValue `
-        -p:LanStashStandalone=$standaloneValue `
         -o $outDir
 
     if ($LASTEXITCODE -ne 0) { Write-Fail "$Configuration ($plat) 构建失败。" }
 
     # 资源缺失时不能交付“构建成功但无法启动”的包。
-    foreach ($required in @('LanStash.App.exe', 'resources.pri')) {
+    foreach ($required in @('LanStash.App.exe', 'Strings\en-US\Resources.resw', 'Strings\zh-CN\Resources.resw')) {
         if (-not (Test-Path -LiteralPath (Join-Path $outDir $required))) {
             Write-Fail "发布产物缺少必需资源：$required"
         }

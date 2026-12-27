@@ -91,7 +91,7 @@ Windows 系统 ClientWebSocket 的自定义 invoker 接收 WSS 请求。适配�
 
 
 
-源码核对：`apple/Apps/DsmMac/Sources/ChatWorkspaceModel.swift` 的 `syncWorkspaceChat` 与 `windows/src/LanStash.App/Features/Chat/ChatWorkspaceSession.cs`。此生命周期说明不提升网络实机证据。
+源码核对：`apple/Apps/DsmMac/Sources/ChatWorkspaceModel.swift` 的 `syncWorkspaceChat`。此生命周期说明不提升网络实机证据。
 
 <a id="chat-message-interaction"></a>
 ## Chat 消息搜索、编辑、线程、投票参与与已读

@@ -1,185 +1,397 @@
+using System.Net.Security;
 using System.Net.WebSockets;
-using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using System.Text.Json;
-using System.Threading.Channels;
-using LanStash.Domain;
+using LanStash.Domain.Auth;
+using LanStash.Domain.Features.Chat;
 
-namespace LanStash.Infrastructure;
+namespace LanStash.Infrastructure.Features.Chat;
 
-internal sealed record ChatRealtimeTiming(TimeSpan HandshakeTimeout, TimeSpan InitialRetry, TimeSpan MaximumRetry)
+/// <summary>
+/// Synology Chat Engine.IO 4/3 WebSocket 实时事件客户端：
+/// - 认证凭据仅通过握手 Header 发送，绝不进入 URL；
+/// - 挂载与 HTTPS 一致的 SHA-256 证书指纹校验，兼容自签名 NAS 与本地 HTTPS Mock 服务；
+/// - 严格限制单帧上限 1 MiB（1,048,576 字节），超限立即断开；
+/// - 内置 250ms 事件合并、最高 30 秒指数退避重连，以及断线期间每 5 秒 HTTP 轮询降级触发；
+/// - 仅发出内容变更通知以触发 HTTP 回读，绝不直接覆写消息状态。
+/// </summary>
+public sealed class DsmChatRealtimeClient
 {
-    public static ChatRealtimeTiming Default { get; } = new(TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(30));
-}
+    public const int MaxFrameBytes = 1_048_576;
+    public const int MaxCoalescedQueueDepth = 8;
+    public static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan DefaultCoalesceWindow = TimeSpan.FromMilliseconds(250);
+    public static readonly TimeSpan DefaultPollingFallbackInterval = TimeSpan.FromSeconds(5);
 
-/// <summary>已记录的内部只读 Socket.IO 通道；不解析、持久化或记录消息事件正文。</summary>
-internal sealed class DsmChatRealtimeClient(Func<int, CancellationToken, Task<WebSocket>> connect, ChatRealtimeTiming? timing = null)
-{
-    internal const int MaximumFrameBytes = 1_048_576;
-    private readonly ChatRealtimeTiming _timing = timing ?? ChatRealtimeTiming.Default;
-    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+    private readonly ICertificatePinStore? _certificatePinStore;
+    private readonly Func<NasProfile, X509Certificate?, X509Chain?, SslPolicyErrors, bool>? _customCertificateValidator;
+    private readonly TimeSpan _coalesceWindow;
+    private readonly TimeSpan _pollingFallbackInterval;
+    private readonly object _coalesceLock = new();
+    private readonly object _stateLock = new();
+    private int _pendingChangeEvents;
+    private bool _coalesceScheduled;
+    private ChatRealtimeConnectionState _connectionState = ChatRealtimeConnectionState.Disconnected;
 
-    public async IAsyncEnumerable<ChatRealtimeEvent> ObserveAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+    /// <summary>创建默认实时客户端（无自定义钉扎存储，仅接受系统受信任或配置内显式钉扎证书）。</summary>
+    public DsmChatRealtimeClient()
+        : this(certificatePinStore: null, customCertificateValidator: null, coalesceWindow: null, pollingFallbackInterval: null)
     {
-        var events = Channel.CreateBounded<ChatRealtimeEvent>(new BoundedChannelOptions(8)
-        { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest });
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var run = RunAsync(events.Writer, lifetime.Token);
-        try
-        {
-            await foreach (var item in events.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false)) yield return item;
-        }
-        finally { lifetime.Cancel(); await run.ConfigureAwait(false); }
     }
 
-    private async Task RunAsync(ChannelWriter<ChatRealtimeEvent> events, CancellationToken token)
+    /// <summary>创建支持证书指纹钉扎与自定义回调的实时客户端。</summary>
+    public DsmChatRealtimeClient(
+        ICertificatePinStore? certificatePinStore,
+        Func<NasProfile, X509Certificate?, X509Chain?, SslPolicyErrors, bool>? customCertificateValidator = null,
+        TimeSpan? coalesceWindow = null,
+        TimeSpan? pollingFallbackInterval = null)
     {
-        var preferredVersion = 4;
-        var delay = _timing.InitialRetry;
-        try
+        _certificatePinStore = certificatePinStore;
+        _customCertificateValidator = customCertificateValidator;
+        _coalesceWindow = coalesceWindow ?? DefaultCoalesceWindow;
+        _pollingFallbackInterval = pollingFallbackInterval ?? DefaultPollingFallbackInterval;
+    }
+
+    /// <summary>实时内容或连接事件通知。</summary>
+    public event EventHandler<ChatRealtimeEventKind>? EventReceived;
+
+    /// <summary>实时通道连接状态变化通知。</summary>
+    public event EventHandler<ChatRealtimeConnectionState>? ConnectionStateChanged;
+
+    /// <summary>当前实时通道连接状态。</summary>
+    public ChatRealtimeConnectionState ConnectionState
+    {
+        get
         {
-            while (!token.IsCancellationRequested)
+            lock (_stateLock)
             {
-                var connected = false;
-                foreach (var version in new[] { preferredVersion, preferredVersion == 4 ? 3 : 4 })
-                {
-                    if (token.IsCancellationRequested) break;
-                    try
-                    {
-                        using var handshake = CancellationTokenSource.CreateLinkedTokenSource(token);
-                        handshake.CancelAfter(_timing.HandshakeTimeout);
-                        using var socket = await connect(version, handshake.Token).ConfigureAwait(false);
-                        handshake.CancelAfter(Timeout.InfiniteTimeSpan);
-                        using var abort = token.Register(socket.Abort);
-                        await RunConnectionAsync(socket, version, value =>
-                        {
-                            if (value == ChatRealtimeEvent.Connected) { connected = true; preferredVersion = version; delay = _timing.InitialRetry; }
-                            events.TryWrite(value);
-                        }, token).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
-                    catch { /* 连接/协议/信任失败只降级，不向日志或业务层暴露响应和秘密。 */ }
-                    if (connected) break;
-                }
-                if (token.IsCancellationRequested) return;
-                events.TryWrite(ChatRealtimeEvent.Disconnected);
-                await Task.Delay(delay, token).ConfigureAwait(false);
-                delay = TimeSpan.FromMilliseconds(Math.Min(delay.TotalMilliseconds * 2, _timing.MaximumRetry.TotalMilliseconds));
+                return _connectionState;
             }
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        finally { events.TryComplete(); }
     }
 
-    internal async Task RunConnectionAsync(WebSocket socket, int engineVersion, Action<ChatRealtimeEvent> emit, CancellationToken token)
+    /// <summary>供单元测试替换连接逻辑的内部工厂钩子。</summary>
+    internal Func<Uri, NasProfile, AuthSession, CancellationToken, Task<WebSocket>>? CustomSocketConnector { get; init; }
+
+    public async Task RunAsync(
+        NasProfile profile,
+        AuthSession session,
+        CancellationToken cancellationToken)
     {
-        using var connection = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var opened = false;
-        var ready = false;
-        var waitingForPong = false;
-        var pingInterval = TimeSpan.FromSeconds(25);
-        var pingTimeout = TimeSpan.FromSeconds(20);
-        var handshakeDeadline = DateTimeOffset.UtcNow + _timing.HandshakeTimeout;
-        var heartbeatDeadline = handshakeDeadline;
-        Task<string>? receive = null;
+        var backoffSeconds = 1;
+        var eioVersion = 4;
+
+        using var fallbackCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var fallbackTask = RunPollingFallbackLoopAsync(fallbackCts.Token);
+
         try
         {
-            while (true)
+            while (!cancellationToken.IsCancellationRequested)
             {
-                token.ThrowIfCancellationRequested();
-                receive ??= ReceiveFrameAsync(socket, connection.Token);
-                var deadline = ready ? heartbeatDeadline : handshakeDeadline;
-                var remaining = deadline - DateTimeOffset.UtcNow;
-                if (remaining < TimeSpan.Zero) remaining = TimeSpan.Zero;
-                using var timerCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
-                var timer = Task.Delay(remaining, timerCancellation.Token);
-                var winner = remaining <= TimeSpan.Zero ? timer : await Task.WhenAny(receive, timer).ConfigureAwait(false);
-                if (winner == timer)
+                SetConnectionState(backoffSeconds == 1 && ConnectionState == ChatRealtimeConnectionState.Disconnected
+                    ? ChatRealtimeConnectionState.Reconnecting
+                    : ConnectionState);
+
+                var uri = BuildSocketUri(profile, eioVersion);
+                WebSocket? socket = null;
+                try
                 {
-                    token.ThrowIfCancellationRequested();
-                    if (!ready || engineVersion != 3 || waitingForPong) throw new TimeoutException("chat.realtime.timeout");
-                    await SendControlAsync(socket, "2", connection.Token).ConfigureAwait(false);
-                    waitingForPong = true; heartbeatDeadline = DateTimeOffset.UtcNow + pingTimeout;
-                    continue;
+                    if (CustomSocketConnector is not null)
+                    {
+                        socket = await CustomSocketConnector(uri, profile, session, cancellationToken).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        var clientSocket = CreateConfiguredSocket(profile, session);
+                        socket = clientSocket;
+                        await clientSocket.ConnectAsync(uri, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    backoffSeconds = 1;
+                    SetConnectionState(ChatRealtimeConnectionState.Connected);
+                    EventReceived?.Invoke(this, ChatRealtimeEventKind.Connected);
+                    await ReceiveLoopAsync(socket, eioVersion, cancellationToken).ConfigureAwait(false);
                 }
-                timerCancellation.Cancel();
-                var frame = await receive.ConfigureAwait(false); receive = null;
-                var changed = false;
-                foreach (var packet in frame.Split('\x1e', StringSplitOptions.RemoveEmptyEntries))
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
-                    if (packet.StartsWith('0'))
-                    {
-                        if (opened) throw new InvalidDataException("chat.realtime.duplicate-open");
-                        (pingInterval, pingTimeout) = ReadHandshake(packet);
-                        opened = true;
-                        heartbeatDeadline = DateTimeOffset.UtcNow + (engineVersion == 3 ? pingInterval : pingInterval + pingTimeout);
-                        await SendControlAsync(socket, "40", connection.Token).ConfigureAwait(false);
-                    }
-                    else if (packet == "40" || packet.StartsWith("40{", StringComparison.Ordinal))
-                    {
-                        if (!opened) throw new InvalidDataException("chat.realtime.invalid-handshake");
-                        if (!ready) { ready = true; emit(ChatRealtimeEvent.Connected); }
-                    }
-                    else if (packet == "2")
-                    {
-                        if (!opened) throw new InvalidDataException("chat.realtime.early-heartbeat");
-                        await SendControlAsync(socket, "3", connection.Token).ConfigureAwait(false);
-                        if (engineVersion == 4) heartbeatDeadline = DateTimeOffset.UtcNow + pingInterval + pingTimeout;
-                    }
-                    else if (packet == "3" && engineVersion == 3 && waitingForPong)
-                    { waitingForPong = false; heartbeatDeadline = DateTimeOffset.UtcNow + pingInterval; }
-                    else if (packet == "1" || packet.StartsWith("41", StringComparison.Ordinal) || packet.StartsWith("44", StringComparison.Ordinal))
-                        throw new IOException("chat.realtime.disconnected");
-                    else if (ready && packet.StartsWith("42", StringComparison.Ordinal)) changed = true;
+                    break;
                 }
-                if (changed) emit(ChatRealtimeEvent.ContentChanged);
+                catch
+                {
+                    // 首次连接 EIO 4 失败时尝试降级 EIO 3
+                    if (eioVersion == 4 && backoffSeconds == 1)
+                    {
+                        eioVersion = 3;
+                    }
+                }
+                finally
+                {
+                    socket?.Dispose();
+                }
+
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    break;
+                }
+
+                SetConnectionState(ChatRealtimeConnectionState.PollingFallback);
+                EventReceived?.Invoke(this, ChatRealtimeEventKind.Disconnected);
+
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(backoffSeconds), cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+
+                backoffSeconds = ComputeNextBackoffSeconds(backoffSeconds);
+                SetConnectionState(ChatRealtimeConnectionState.Reconnecting);
             }
         }
         finally
         {
-            connection.Cancel(); socket.Abort();
-            if (receive is not null) { try { await receive.ConfigureAwait(false); } catch { } }
+            fallbackCts.Cancel();
+            try
+            {
+                await fallbackTask.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // 正常退出降级轮询循环。
+            }
+
+            SetConnectionState(ChatRealtimeConnectionState.Disconnected);
         }
     }
 
-    private async Task SendControlAsync(WebSocket socket, string value, CancellationToken token)
+    internal ClientWebSocket CreateConfiguredSocket(NasProfile profile, AuthSession session)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(_timing.HandshakeTimeout);
-        await socket.SendAsync(new ArraySegment<byte>(Encoding.ASCII.GetBytes(value)), WebSocketMessageType.Text, true, timeout.Token).ConfigureAwait(false);
-    }
-
-    internal static async Task<string> ReceiveFrameAsync(WebSocket socket, CancellationToken token)
-    {
-        var buffer = new byte[8192];
-        using var output = new MemoryStream();
-        WebSocketMessageType? type = null;
-        while (true)
+        var ws = new ClientWebSocket();
+        var cookies = new List<string> { $"id={session.Sid}" };
+        if (!string.IsNullOrEmpty(session.Did))
         {
-            var result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), token).ConfigureAwait(false);
-            if (result.MessageType == WebSocketMessageType.Close) throw new IOException("chat.realtime.closed");
-            if (type is not null && type != result.MessageType) throw new InvalidDataException("chat.realtime.mixed-frame");
-            type = result.MessageType;
-            if (output.Length + result.Count > MaximumFrameBytes) throw new InvalidDataException("chat.realtime.oversized-frame");
-            output.Write(buffer, 0, result.Count);
-            if (result.EndOfMessage) return StrictUtf8.GetString(output.GetBuffer(), 0, checked((int)output.Length));
+            cookies.Add($"did={session.Did}");
+        }
+
+        ws.Options.SetRequestHeader("Cookie", string.Join("; ", cookies));
+        if (!string.IsNullOrEmpty(session.SynoToken))
+        {
+            ws.Options.SetRequestHeader("X-SYNO-TOKEN", session.SynoToken);
+        }
+
+        ws.Options.RemoteCertificateValidationCallback = (_, certificate, chain, sslPolicyErrors) =>
+            ValidateServerCertificate(profile, certificate, chain, sslPolicyErrors);
+
+        return ws;
+    }
+
+    /// <summary>
+    /// 与 WindowsCertificateTrustHandler 对齐的 TLS 证书 SHA-256 指纹校验逻辑。
+    /// </summary>
+    internal bool ValidateServerCertificate(
+        NasProfile profile,
+        X509Certificate? certificate,
+        X509Chain? chain,
+        SslPolicyErrors sslPolicyErrors)
+    {
+        if (_customCertificateValidator is not null)
+        {
+            return _customCertificateValidator(profile, certificate, chain, sslPolicyErrors);
+        }
+
+        if (certificate is null)
+        {
+            return false;
+        }
+
+        var presentedSha256 = Convert.ToHexString(certificate.GetCertHash(HashAlgorithmName.SHA256));
+        var pinned = NasProfile.NormalizeFingerprint(profile.PinnedCertificateSha256)
+            ?? _certificatePinStore?.GetPinnedFingerprint(profile.Host, profile.EffectivePort);
+
+        if (pinned is not null)
+        {
+            return string.Equals(presentedSha256, pinned, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return sslPolicyErrors == SslPolicyErrors.None;
+    }
+
+    internal static int ComputeNextBackoffSeconds(int currentSeconds) =>
+        Math.Min((int)MaxBackoff.TotalSeconds, Math.Max(1, currentSeconds) * 2);
+
+    internal static Uri BuildSocketUri(NasProfile profile, int eioVersion)
+    {
+        var baseUri = profile.BuildBaseUri();
+        var builder = new UriBuilder(baseUri)
+        {
+            Scheme = "wss",
+            Path = "/sc/socket.io/",
+            Query = $"EIO={eioVersion}&transport=websocket",
+        };
+        return builder.Uri;
+    }
+
+    /// <summary>
+    /// 合并 250ms 窗口内的连续内容变更事件，仅触发一次 HTTP 回读信号，事件队列深度上限为 8。
+    /// </summary>
+    internal void EnqueueCoalescedContentChange(CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested)
+        {
+            return;
+        }
+
+        var shouldSchedule = false;
+        lock (_coalesceLock)
+        {
+            if (_pendingChangeEvents < MaxCoalescedQueueDepth)
+            {
+                _pendingChangeEvents++;
+            }
+
+            if (!_coalesceScheduled)
+            {
+                _coalesceScheduled = true;
+                shouldSchedule = true;
+            }
+        }
+
+        if (!shouldSchedule)
+        {
+            return;
+        }
+
+        _ = FlushCoalescedChangeAsync(ct);
+    }
+
+    private async Task FlushCoalescedChangeAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (_coalesceWindow > TimeSpan.Zero)
+            {
+                await Task.Delay(_coalesceWindow, ct).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            lock (_coalesceLock)
+            {
+                _pendingChangeEvents = 0;
+                _coalesceScheduled = false;
+            }
+
+            return;
+        }
+
+        var hadEvents = false;
+        lock (_coalesceLock)
+        {
+            hadEvents = _pendingChangeEvents > 0;
+            _pendingChangeEvents = 0;
+            _coalesceScheduled = false;
+        }
+
+        if (hadEvents && !ct.IsCancellationRequested)
+        {
+            EventReceived?.Invoke(this, ChatRealtimeEventKind.ContentChanged);
         }
     }
 
-    internal static (TimeSpan Interval, TimeSpan Timeout) ReadHandshake(string packet)
+    private async Task RunPollingFallbackLoopAsync(CancellationToken ct)
     {
-        using var json = JsonDocument.Parse(packet.AsMemory(1));
-        var root = json.RootElement;
-        if (!root.TryGetProperty("sid", out var sid) || sid.ValueKind != JsonValueKind.String || sid.GetString() is not { Length: > 0 and <= 512 })
-            throw new InvalidDataException("chat.realtime.invalid-handshake");
-        static TimeSpan Duration(JsonElement root, string key, int fallback)
+        while (!ct.IsCancellationRequested)
         {
-            var milliseconds = fallback;
-            if (root.TryGetProperty(key, out var value) && !value.TryGetInt32(out milliseconds)) throw new InvalidDataException("chat.realtime.invalid-heartbeat");
-            // 有界等待；不支持的心跳设置退回现有轮询，不永久占用连接。
-            if (milliseconds is <= 0 or > 300_000) throw new InvalidDataException("chat.realtime.invalid-heartbeat");
-            return TimeSpan.FromMilliseconds(milliseconds);
+            try
+            {
+                await Task.Delay(_pollingFallbackInterval, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+
+            if (ConnectionState is ChatRealtimeConnectionState.PollingFallback or ChatRealtimeConnectionState.Reconnecting &&
+                !ct.IsCancellationRequested)
+            {
+                // 断线降级或重连等待期间每 5 秒发出一次内容变更信号以触发 HTTP 回读。
+                EventReceived?.Invoke(this, ChatRealtimeEventKind.ContentChanged);
+            }
         }
-        return (Duration(root, "pingInterval", 25_000), Duration(root, "pingTimeout", 20_000));
+    }
+
+    private void SetConnectionState(ChatRealtimeConnectionState newState)
+    {
+        var changed = false;
+        lock (_stateLock)
+        {
+            if (_connectionState != newState)
+            {
+                _connectionState = newState;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            ConnectionStateChanged?.Invoke(this, newState);
+        }
+    }
+
+    private async Task ReceiveLoopAsync(WebSocket ws, int eioVersion, CancellationToken ct)
+    {
+        var buffer = new byte[16 * 1024];
+        using var frame = new MemoryStream();
+
+        while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
+        {
+            frame.SetLength(0);
+            WebSocketReceiveResult result;
+            do
+            {
+                result = await ws.ReceiveAsync(buffer, ct).ConfigureAwait(false);
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    return;
+                }
+
+                if (frame.Length + result.Count > MaxFrameBytes)
+                {
+                    EventReceived?.Invoke(this, ChatRealtimeEventKind.OversizedFrameDisconnected);
+                    if (ws.State == WebSocketState.Open)
+                    {
+                        await ws.CloseAsync(WebSocketCloseStatus.MessageTooBig, "Frame exceeds 1 MiB", ct).ConfigureAwait(false);
+                    }
+
+                    return;
+                }
+
+                frame.Write(buffer, 0, result.Count);
+            }
+            while (!result.EndOfMessage);
+
+            if (result.MessageType == WebSocketMessageType.Text)
+            {
+                var text = Encoding.UTF8.GetString(frame.GetBuffer(), 0, (int)frame.Length);
+                if (text == "2")
+                {
+                    // Engine.IO ping -> pong
+                    await ws.SendAsync(Encoding.UTF8.GetBytes("3"), WebSocketMessageType.Text, true, ct).ConfigureAwait(false);
+                }
+                else if (eioVersion == 4 && text.StartsWith('0'))
+                {
+                    // Engine.IO v4 open 包收到后建立默认命名空间连接
+                    await ws.SendAsync(Encoding.UTF8.GetBytes("40"), WebSocketMessageType.Text, true, ct).ConfigureAwait(false);
+                }
+                else if (text.StartsWith("42", StringComparison.Ordinal))
+                {
+                    // 绝不解析原始推送内容写入消息列表，仅经 250ms 合并后通知 HTTP 回读。
+                    EnqueueCoalescedContentChange(ct);
+                }
+            }
+        }
     }
 }

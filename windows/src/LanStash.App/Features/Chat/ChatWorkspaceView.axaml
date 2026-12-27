@@ -1,0 +1,1394 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l10n="using:LanStash.App.Localization"
+             xmlns:icons="using:LanStash.App.Common"
+             x:Class="LanStash.App.Features.Chat.ChatWorkspaceView">
+  <UserControl.Styles>
+    <!-- 动态主题头像槽位（零冻结画刷） -->
+    <Style Selector="Border.chat-avatar">
+      <Setter Property="Background" Value="{DynamicResource LanStashAccentFillBrush}" />
+    </Style>
+    <Style Selector="Border.chat-avatar.av0">
+      <Setter Property="Background" Value="{DynamicResource LanStashAccentFillBrush}" />
+    </Style>
+    <Style Selector="Border.chat-avatar.av1">
+      <Setter Property="Background" Value="{DynamicResource LanStashSuccessBrush}" />
+    </Style>
+    <Style Selector="Border.chat-avatar.av2">
+      <Setter Property="Background" Value="{DynamicResource LanStashFolderIconBrush}" />
+    </Style>
+    <Style Selector="Border.chat-avatar.av3">
+      <Setter Property="Background" Value="{DynamicResource LanStashWarningBrush}" />
+    </Style>
+    <Style Selector="Border.chat-avatar.av4">
+      <Setter Property="Background" Value="{DynamicResource LanStashAccentBrush}" />
+    </Style>
+    <Style Selector="Border.chat-avatar.av5">
+      <Setter Property="Background" Value="{DynamicResource LanStashDangerFillBrush}" />
+    </Style>
+
+    <!-- 实时连接状态圆点 -->
+    <Style Selector="Ellipse.chat-rt-dot">
+      <Setter Property="Fill" Value="{DynamicResource LanStashMutedTextBrush}" />
+    </Style>
+    <Style Selector="Ellipse.chat-rt-dot.live">
+      <Setter Property="Fill" Value="{DynamicResource LanStashSuccessBrush}" />
+    </Style>
+    <Style Selector="Ellipse.chat-rt-dot.polling">
+      <Setter Property="Fill" Value="{DynamicResource LanStashWarningBrush}" />
+    </Style>
+    <Style Selector="Ellipse.chat-rt-dot.reconnecting">
+      <Setter Property="Fill" Value="{DynamicResource LanStashAccentBrush}" />
+    </Style>
+
+    <!-- 消息气泡动态主题样式（自己：实心强调蓝白字；他人：卡片底主色字） -->
+    <Style Selector="Border.chat-bubble">
+      <Setter Property="Background" Value="{DynamicResource LanStashCardBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LanStashCardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="Padding" Value="13,9" />
+    </Style>
+    <Style Selector="Border.chat-bubble.mine">
+      <Setter Property="Background" Value="{DynamicResource LanStashAccentFillBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Border.chat-bubble.rich-card">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector="Border.chat-bubble SelectableTextBlock.chat-msg-text">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashPrimaryTextBrush}" />
+    </Style>
+    <Style Selector="Border.chat-bubble.mine SelectableTextBlock.chat-msg-text">
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+
+    <!-- 气泡内嵌入式媒体/文件/投票子卡片（浅深色高对比统一容器；独立富卡片采用标准卡片表面以区分画布） -->
+    <Style Selector="Border.chat-inner-card">
+      <Setter Property="Background" Value="{DynamicResource LanStashContentBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LanStashCardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="10,8" />
+    </Style>
+    <Style Selector="Border.chat-bubble.rich-card Border.chat-inner-card">
+      <Setter Property="Background" Value="{DynamicResource LanStashCardBrush}" />
+    </Style>
+
+    <!-- 表情回应胶囊 -->
+    <Style Selector="Button.chat-reaction-chip">
+      <Setter Property="Background" Value="{DynamicResource LanStashCardBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource LanStashPrimaryTextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LanStashCardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="8,2" />
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.chat-reaction-chip:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource LanStashSelectionBrush}" />
+    </Style>
+    <Style Selector="Button.chat-reaction-chip.selected">
+      <Setter Property="Background" Value="{DynamicResource LanStashAccentSoftBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LanStashAccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource LanStashAccentTextBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <!-- 投票选项按钮 -->
+    <Style Selector="Button.chat-poll-choice">
+      <Setter Property="Background" Value="{DynamicResource LanStashCardSurfaceBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource LanStashPrimaryTextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LanStashCardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="10,7" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.chat-poll-choice:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource LanStashSelectionBrush}" />
+    </Style>
+    <Style Selector="Button.chat-poll-choice.voted">
+      <Setter Property="Background" Value="{DynamicResource LanStashAccentSoftBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LanStashAccentBrush}" />
+    </Style>
+
+    <!-- 消息行悬停快捷操作栏 -->
+    <Style Selector="StackPanel.chat-hover-actions">
+      <Setter Property="Opacity" Value="0.35" />
+    </Style>
+    <Style Selector="Border.chat-message-row:pointerover StackPanel.chat-hover-actions">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+
+    <!-- 顶部会话栏紧凑动作按钮，为频道标题与实时同步胶囊保留充足横向空间 -->
+    <Style Selector="StackPanel.chat-header-actions Button.mac-icon-btn">
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="30" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid ColumnDefinitions="296,4,*">
+    <!-- 左侧会话侧栏（296px，可拖拽调整） -->
+    <Border Grid.Column="0"
+            BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+            BorderThickness="0,0,1,0">
+      <Grid RowDefinitions="Auto,Auto,*">
+        <!-- 侧栏标题 + 新建聊天 + 刷新 -->
+        <Border Grid.Row="0"
+                Height="54"
+                Padding="14,0"
+                BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+                BorderThickness="0,0,0,1">
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+            <TextBlock Grid.Column="0"
+                       Text="{l10n:Loc ChatChannelsHeader.Text}"
+                       FontSize="15"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+
+            <Button x:Name="NewChatButton"
+                    Grid.Column="1"
+                    Classes="mac-icon-btn"
+                    Click="NewChatButton_Click"
+                    ToolTip.Tip="{l10n:Loc ChatNewConversationTooltip}"
+                    AutomationProperties.Name="{l10n:Loc ChatNewConversationTooltip}"
+                    AutomationProperties.AutomationId="ChatNewConversationButton">
+              <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Plus}" />
+            </Button>
+
+            <Button x:Name="RefreshChannelsButton"
+                    Grid.Column="2"
+                    Classes="mac-icon-btn"
+                    Click="RefreshChannelsButton_Click"
+                    ToolTip.Tip="{l10n:Loc FilesRefreshButton.Content}"
+                    AutomationProperties.Name="{l10n:Loc FilesRefreshButton.Content}"
+                    AutomationProperties.AutomationId="ChatRefreshChannelsButton">
+              <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Refresh}" />
+            </Button>
+          </Grid>
+        </Border>
+
+        <!-- 实时会话筛选框（macOS 1.0.20） -->
+        <Border Grid.Row="1" Padding="10,10,10,6">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+            <TextBox x:Name="ConversationFilterBox"
+                     Grid.Column="0"
+                     Classes="mac-search"
+                     PlaceholderText="{l10n:Loc ChatFilterConversationsPlaceholder}"
+                     TextChanged="ConversationFilterBox_TextChanged"
+                     AutomationProperties.AutomationId="ChatConversationFilterBox" />
+            <Button x:Name="ClearConversationFilterButton"
+                    Grid.Column="1"
+                    Classes="mac-ghost"
+                    Width="28"
+                    Height="28"
+                    Padding="0"
+                    IsVisible="False"
+                    HorizontalContentAlignment="Center"
+                    VerticalContentAlignment="Center"
+                    Click="ClearConversationFilterButton_Click"
+                    ToolTip.Tip="{l10n:Loc ChatClearFilterTooltip}"
+                    AutomationProperties.Name="{l10n:Loc ChatClearFilterTooltip}"
+                    AutomationProperties.AutomationId="ChatClearFilterButton">
+              <PathIcon Width="11" Height="11" Data="{x:Static icons:MacIcons.Close}" />
+            </Button>
+          </Grid>
+        </Border>
+
+        <!-- 左侧五态内容区 -->
+        <Grid Grid.Row="2">
+          <!-- 状态 1：会话加载中 -->
+          <StackPanel x:Name="ChannelsLoadingPanel"
+                      IsVisible="False"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Spacing="8">
+            <ProgressBar IsIndeterminate="True" Width="130" Height="4" />
+            <TextBlock Text="{l10n:Loc ChatLoadingConversations}"
+                       FontSize="12.5"
+                       HorizontalAlignment="Center"
+                       Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+          </StackPanel>
+
+          <!-- 状态 2：加载失败 -->
+          <StackPanel x:Name="ChannelsErrorPanel"
+                      IsVisible="False"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Margin="16"
+                      Spacing="10">
+            <PathIcon Width="24" Height="24" Foreground="{DynamicResource LanStashDangerBrush}" Data="{x:Static icons:MacIcons.Error}" />
+            <TextBlock x:Name="ChannelsErrorText"
+                       FontSize="12.5"
+                       TextWrapping="Wrap"
+                       TextAlignment="Center"
+                       Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+            <Button Classes="mac-primary"
+                    HorizontalAlignment="Center"
+                    Content="{l10n:Loc ActionRetry}"
+                    Click="RefreshChannelsButton_Click"
+                    AutomationProperties.AutomationId="ChatChannelsErrorRetryButton" />
+          </StackPanel>
+
+          <!-- 状态 3：无会话空态 -->
+          <StackPanel x:Name="ChannelsEmptyPanel"
+                      IsVisible="False"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Margin="16"
+                      Spacing="10">
+            <PathIcon Width="26" Height="26" Foreground="{DynamicResource LanStashMutedTextBrush}" Data="{x:Static icons:MacIcons.Chat}" />
+            <TextBlock Text="{l10n:Loc ChatEmptyConversations}"
+                       FontSize="13"
+                       TextWrapping="Wrap"
+                       TextAlignment="Center"
+                       Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+            <Button Classes="mac-primary"
+                    HorizontalAlignment="Center"
+                    Content="{l10n:Loc ChatNewConversationTitle}"
+                    Click="NewChatButton_Click"
+                    AutomationProperties.AutomationId="ChatEmptyNewConversationButton" />
+          </StackPanel>
+
+          <!-- 状态 4：筛选为空 -->
+          <StackPanel x:Name="ChannelsFilteredEmptyPanel"
+                      IsVisible="False"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Margin="16"
+                      Spacing="10">
+            <PathIcon Width="24" Height="24" Foreground="{DynamicResource LanStashMutedTextBrush}" Data="{x:Static icons:MacIcons.Filter}" />
+            <TextBlock Text="{l10n:Loc ChatFilteredEmptyConversations}"
+                       FontSize="12.5"
+                       TextWrapping="Wrap"
+                       TextAlignment="Center"
+                       Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+            <Button Classes="mac-secondary"
+                    HorizontalAlignment="Center"
+                    Content="{l10n:Loc ChatClearFilterButton}"
+                    Click="ClearConversationFilterButton_Click"
+                    AutomationProperties.AutomationId="ChatFilteredClearButton" />
+          </StackPanel>
+
+          <!-- 状态 5：正常会话列表 -->
+          <ListBox x:Name="ChannelsList"
+                   IsVisible="False"
+                   Margin="6,2,6,8"
+                   Background="Transparent"
+                   SelectionChanged="ChannelsList_SelectionChanged"
+                   AutomationProperties.AutomationId="ChatChannelsList">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Border Padding="6,6" CornerRadius="9" Background="Transparent">
+                  <Border.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem Header="{Binding PinMenuLabel}"
+                                Tag="{Binding}"
+                                Click="ChannelContextPin_Click" />
+                      <Separator />
+                      <MenuItem Header="{l10n:Loc ChatCloseChannelButton.Content}"
+                                Tag="{Binding}"
+                                Click="ChannelContextClose_Click" />
+                    </ContextMenu>
+                  </Border.ContextMenu>
+
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <!-- 头像 + 单聊在线状态指示点 -->
+                    <Grid Grid.Column="0" Width="36" Height="36" VerticalAlignment="Center">
+                      <Border Width="36"
+                              Height="36"
+                              CornerRadius="18"
+                              Classes="chat-avatar"
+                              Classes.av0="{Binding AvatarSlot0}"
+                              Classes.av1="{Binding AvatarSlot1}"
+                              Classes.av2="{Binding AvatarSlot2}"
+                              Classes.av3="{Binding AvatarSlot3}"
+                              Classes.av4="{Binding AvatarSlot4}"
+                              Classes.av5="{Binding AvatarSlot5}">
+                        <TextBlock Text="{Binding AvatarInitials}"
+                                   Foreground="White"
+                                   FontWeight="SemiBold"
+                                   FontSize="13.5"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                      </Border>
+                      <Ellipse Width="10"
+                               Height="10"
+                               HorizontalAlignment="Right"
+                               VerticalAlignment="Bottom"
+                               Stroke="{DynamicResource LanStashContentBrush}"
+                               StrokeThickness="1.5"
+                               Fill="{DynamicResource LanStashSuccessBrush}"
+                               IsVisible="{Binding IsPeerOnline}" />
+                      <Ellipse Width="10"
+                               Height="10"
+                               HorizontalAlignment="Right"
+                               VerticalAlignment="Bottom"
+                               Stroke="{DynamicResource LanStashContentBrush}"
+                               StrokeThickness="1.5"
+                               Fill="{DynamicResource LanStashWarningBrush}"
+                               IsVisible="{Binding IsPeerAway}" />
+                    </Grid>
+
+                    <!-- 名称、时间、置顶、预览与 @提及 / 未读角标 -->
+                    <Grid Grid.Column="1" RowDefinitions="Auto,Auto" RowSpacing="3" VerticalAlignment="Center">
+                      <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="5">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding DisplayName}"
+                                   FontWeight="SemiBold"
+                                   FontSize="13"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                        <PathIcon Grid.Column="1"
+                                  Width="11"
+                                  Height="11"
+                                  IsVisible="{Binding IsEncrypted}"
+                                  Foreground="{DynamicResource LanStashWarningBrush}"
+                                  Data="{x:Static icons:MacIcons.Shield}"
+                                  VerticalAlignment="Center" />
+                        <PathIcon Grid.Column="2"
+                                  Width="11"
+                                  Height="11"
+                                  IsVisible="{Binding IsPinned}"
+                                  Foreground="{DynamicResource LanStashAccentTextBrush}"
+                                  Data="{x:Static icons:MacIcons.Pin}"
+                                  VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="3"
+                                   Text="{Binding SmartTimestamp}"
+                                   IsVisible="{Binding HasTimestamp}"
+                                   FontSize="11"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                      </Grid>
+
+                      <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding LastMessagePreview}"
+                                   FontSize="11.5"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                          <Border IsVisible="{Binding HasUnreadMention}"
+                                  MinWidth="22"
+                                  Height="19"
+                                  Padding="6,0"
+                                  CornerRadius="9.5"
+                                  VerticalAlignment="Center"
+                                  ToolTip.Tip="{Binding UnreadMentionTooltip}"
+                                  Background="{DynamicResource LanStashDangerFillBrush}">
+                            <TextBlock Text="{Binding UnreadMentionBadgeText}"
+                                       Foreground="White"
+                                       FontSize="10.5"
+                                       FontWeight="Bold"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" />
+                          </Border>
+                          <Border IsVisible="{Binding HasUnread}"
+                                  MinWidth="19"
+                                  Height="19"
+                                  Padding="6,0"
+                                  CornerRadius="9.5"
+                                  VerticalAlignment="Center"
+                                  Background="{DynamicResource LanStashAccentFillBrush}">
+                            <TextBlock Text="{Binding UnreadBadgeText}"
+                                       Foreground="White"
+                                       FontSize="10.5"
+                                       FontWeight="SemiBold"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" />
+                          </Border>
+                        </StackPanel>
+                      </Grid>
+                    </Grid>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+      </Grid>
+    </Border>
+
+    <GridSplitter Grid.Column="1" Width="4" Background="Transparent" ResizeDirection="Columns" />
+
+    <!-- 右侧聊天主区域（支持文件拖放） -->
+    <Grid x:Name="ConversationDropArea"
+          Grid.Column="2"
+          RowDefinitions="Auto,Auto,Auto,*,Auto"
+          DragDrop.AllowDrop="True">
+      <!-- 顶部会话栏：头像 + 受限双行标题/元数据区 + 实时状态胶囊 + 工具操作 -->
+      <Border Grid.Row="0"
+              Height="54"
+              Padding="14,0"
+              BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+              BorderThickness="0,0,0,1">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+          <Border x:Name="ActiveChannelAvatar"
+                  Grid.Column="0"
+                  Width="32"
+                  Height="32"
+                  CornerRadius="16"
+                  IsVisible="False"
+                  VerticalAlignment="Center"
+                  Classes="chat-avatar">
+            <TextBlock x:Name="ActiveChannelInitials"
+                       Foreground="White"
+                       FontWeight="SemiBold"
+                       FontSize="12.5"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center" />
+          </Border>
+
+          <!-- 左侧受限容器：上行仅放频道标题，下行放成员/置顶/加密紧凑徽章与副标题，避免与右侧状态胶囊碰撞 -->
+          <Grid Grid.Column="1"
+                RowDefinitions="Auto,Auto"
+                VerticalAlignment="Center"
+                ClipToBounds="True">
+            <TextBlock x:Name="ActiveChannelTitle"
+                       Grid.Row="0"
+                       Text="{l10n:Loc SidebarChatLabel.Text}"
+                       FontSize="14.5"
+                       FontWeight="SemiBold"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+
+            <Grid x:Name="ActiveChannelMetaRow"
+                  Grid.Row="1"
+                  IsVisible="False"
+                  Margin="0,2,0,0"
+                  ColumnDefinitions="Auto,Auto,Auto,*"
+                  VerticalAlignment="Center">
+              <Border x:Name="ActiveChannelMembersPill"
+                      Grid.Column="0"
+                      IsVisible="False"
+                      Margin="0,0,5,0"
+                      CornerRadius="5"
+                      Padding="6,1"
+                      VerticalAlignment="Center"
+                      Background="{DynamicResource LanStashCardBrush}"
+                      BorderBrush="{DynamicResource LanStashCardBorderBrush}"
+                      BorderThickness="1">
+                <TextBlock x:Name="ActiveChannelMembersText"
+                           FontSize="10.5"
+                           Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+              </Border>
+
+              <Button x:Name="ActiveChannelPinnedPill"
+                      Grid.Column="1"
+                      IsVisible="False"
+                      Margin="0,0,5,0"
+                      Classes="mac-ghost"
+                      CornerRadius="5"
+                      Padding="6,1"
+                      MinHeight="19"
+                      VerticalAlignment="Center"
+                      VerticalContentAlignment="Center"
+                      Click="PinnedMessagesButton_Click"
+                      ToolTip.Tip="{l10n:Loc ChatPinnedMessagesTitle}"
+                      AutomationProperties.Name="{l10n:Loc ChatPinnedMessagesTitle}"
+                      AutomationProperties.AutomationId="ChatHeaderPinnedCountBadge">
+                <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                  <PathIcon Width="10" Height="10" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Pin}" />
+                  <TextBlock x:Name="ActiveChannelPinnedText"
+                             FontSize="10.5"
+                             FontWeight="Medium"
+                             Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                </StackPanel>
+              </Button>
+
+              <Border x:Name="ActiveChannelEncryptedPill"
+                      Grid.Column="2"
+                      IsVisible="False"
+                      Margin="0,0,5,0"
+                      CornerRadius="5"
+                      Padding="6,1"
+                      VerticalAlignment="Center"
+                      Background="{DynamicResource LanStashWarningSoftBrush}">
+                <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                  <PathIcon Width="10" Height="10" Foreground="{DynamicResource LanStashWarningBrush}" Data="{x:Static icons:MacIcons.Shield}" />
+                  <TextBlock Text="{l10n:Loc ChatEncryptedBadge}"
+                             FontSize="10.5"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource LanStashWarningBrush}" />
+                </StackPanel>
+              </Border>
+
+              <TextBlock x:Name="ActiveChannelSubtitle"
+                         Grid.Column="3"
+                         FontSize="11.5"
+                         IsVisible="False"
+                         TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+            </Grid>
+          </Grid>
+
+          <!-- 实时通道状态胶囊 -->
+          <Border x:Name="RealtimeStatusPill"
+                  Grid.Column="2"
+                  CornerRadius="12"
+                  Padding="8,3"
+                  VerticalAlignment="Center"
+                  Background="{DynamicResource LanStashCardBrush}"
+                  BorderBrush="{DynamicResource LanStashCardBorderBrush}"
+                  BorderThickness="1"
+                  ToolTip.Tip="{l10n:Loc ChatRealtimeStatusTooltip}"
+                  AutomationProperties.AutomationId="ChatRealtimeStatusPill">
+            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+              <Ellipse x:Name="RealtimeStatusDot" Width="7" Height="7" Classes="chat-rt-dot" VerticalAlignment="Center" />
+              <TextBlock x:Name="RealtimeStatusText"
+                         Text="{l10n:Loc ChatRealtimeReconnecting}"
+                         FontSize="11.5"
+                         FontWeight="Medium"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+            </StackPanel>
+          </Border>
+
+          <!-- 右上角动作图标栏 -->
+          <StackPanel Grid.Column="3" Classes="chat-header-actions" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+            <Button x:Name="SearchMessagesButton"
+                    Classes="mac-icon-btn"
+                    Click="SearchMessagesButton_Click"
+                    ToolTip.Tip="{l10n:Loc ChatSearchMessagesTooltip}"
+                    AutomationProperties.Name="{l10n:Loc ChatSearchMessagesTooltip}"
+                    AutomationProperties.AutomationId="ChatSearchMessagesButton">
+              <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Search}" />
+            </Button>
+
+            <Button x:Name="MembersButton"
+                    Classes="mac-icon-btn"
+                    IsEnabled="False"
+                    Click="MembersButton_Click"
+                    ToolTip.Tip="{l10n:Loc ChatMembersTooltip}"
+                    AutomationProperties.Name="{l10n:Loc ChatMembersTooltip}"
+                    AutomationProperties.AutomationId="ChatMembersButton">
+              <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Users}" />
+            </Button>
+
+            <Button x:Name="PinnedMessagesButton"
+                    Classes="mac-icon-btn"
+                    IsEnabled="False"
+                    Click="PinnedMessagesButton_Click"
+                    ToolTip.Tip="{l10n:Loc ChatPinnedMessagesTitle}"
+                    AutomationProperties.Name="{l10n:Loc ChatPinnedMessagesTitle}"
+                    AutomationProperties.AutomationId="ChatPinnedMessagesButton">
+              <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Pin}" />
+            </Button>
+
+            <Button x:Name="RemindersButton"
+                    Classes="mac-icon-btn"
+                    IsEnabled="False"
+                    Click="RemindersButton_Click"
+                    ToolTip.Tip="{l10n:Loc ChatRemindersTitle}"
+                    AutomationProperties.Name="{l10n:Loc ChatRemindersTitle}"
+                    AutomationProperties.AutomationId="ChatRemindersButton">
+              <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Clock}" />
+            </Button>
+
+            <Button x:Name="ScheduledMessagesButton"
+                    Classes="mac-icon-btn"
+                    IsEnabled="False"
+                    Click="ScheduledMessagesButton_Click"
+                    ToolTip.Tip="{l10n:Loc ChatScheduledMessagesTitle}"
+                    AutomationProperties.Name="{l10n:Loc ChatScheduledMessagesTitle}"
+                    AutomationProperties.AutomationId="ChatScheduledMessagesButton">
+              <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Send}" />
+            </Button>
+
+            <Button x:Name="MultiSelectToggleButton"
+                    Classes="mac-icon-btn"
+                    IsEnabled="False"
+                    Click="MultiSelectToggleButton_Click"
+                    ToolTip.Tip="{l10n:Loc ChatMultiSelectTooltip}"
+                    AutomationProperties.Name="{l10n:Loc ChatMultiSelectTooltip}"
+                    AutomationProperties.AutomationId="ChatMultiSelectToggleButton">
+              <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Check}" />
+            </Button>
+
+            <Button x:Name="RefreshMessagesButton"
+                    Classes="mac-icon-btn"
+                    IsEnabled="False"
+                    Click="RefreshMessagesButton_Click"
+                    ToolTip.Tip="{l10n:Loc FilesRefreshButton.Content}"
+                    AutomationProperties.Name="{l10n:Loc FilesRefreshButton.Content}"
+                    AutomationProperties.AutomationId="ChatRefreshMessagesButton">
+              <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Refresh}" />
+            </Button>
+
+            <Button x:Name="CloseChannelButton"
+                    Classes="mac-icon-btn"
+                    IsEnabled="False"
+                    Click="CloseChannelButton_Click"
+                    ToolTip.Tip="{l10n:Loc ChatCloseChannelButton.Content}"
+                    AutomationProperties.Name="{l10n:Loc ChatCloseChannelButton.Content}"
+                    AutomationProperties.AutomationId="ChatCloseChannelButton">
+              <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Close}" />
+            </Button>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- 加密会话只读横幅 -->
+      <Border x:Name="EncryptedReadOnlyBanner"
+              Grid.Row="1"
+              IsVisible="False"
+              Classes="mac-banner-warning"
+              Margin="14,10,14,0">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+          <PathIcon Grid.Column="0"
+                    Width="16"
+                    Height="16"
+                    VerticalAlignment="Center"
+                    Foreground="{DynamicResource LanStashWarningBrush}"
+                    Data="{x:Static icons:MacIcons.Shield}" />
+          <TextBlock Grid.Column="1"
+                     Text="{l10n:Loc ChatEncryptedReadOnlyBanner}"
+                     FontSize="12.5"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+        </Grid>
+      </Border>
+
+      <!-- 多选批量操作栏 -->
+      <Border x:Name="MultiSelectBar"
+              Grid.Row="2"
+              IsVisible="False"
+              Margin="14,10,14,0"
+              Classes="mac-subtle-card"
+              Padding="12,8">
+        <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+          <TextBlock x:Name="MultiSelectCountText"
+                     Grid.Column="0"
+                     VerticalAlignment="Center"
+                     FontSize="12.5"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+          <Button x:Name="BatchForwardButton"
+                  Grid.Column="1"
+                  Classes="mac-secondary"
+                  Content="{l10n:Loc ChatActionForward}"
+                  Click="BatchForwardButton_Click"
+                  AutomationProperties.AutomationId="ChatBatchForwardButton" />
+          <Button x:Name="BatchDeleteButton"
+                  Grid.Column="2"
+                  Classes="mac-danger"
+                  Content="{l10n:Loc ActionDelete}"
+                  Click="BatchDeleteButton_Click"
+                  AutomationProperties.AutomationId="ChatBatchDeleteButton" />
+          <Button Grid.Column="3"
+                  Classes="mac-ghost"
+                  Content="{l10n:Loc ActionCancel}"
+                  Click="ExitMultiSelectButton_Click"
+                  AutomationProperties.AutomationId="ChatExitMultiSelectButton" />
+        </Grid>
+      </Border>
+
+      <!-- 消息流区域（五态 + 历史分页 + 悬浮回到底部 + 拖放遮罩） -->
+      <Grid Grid.Row="3">
+        <!-- 未选择会话提示 -->
+        <StackPanel x:Name="NoChannelSelectedPanel"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Spacing="10"
+                    MaxWidth="360">
+          <PathIcon Width="34" Height="34" Foreground="{DynamicResource LanStashMutedTextBrush}" Data="{x:Static icons:MacIcons.Chat}" />
+          <TextBlock Text="{l10n:Loc ChatSelectChannelHint.Text}"
+                     FontSize="13.5"
+                     TextWrapping="Wrap"
+                     TextAlignment="Center"
+                     Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+        </StackPanel>
+
+        <!-- 消息加载中 -->
+        <StackPanel x:Name="PostsLoadingPanel"
+                    IsVisible="False"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Spacing="10">
+          <ProgressBar IsIndeterminate="True" Width="170" Height="4" />
+          <TextBlock Text="{l10n:Loc ChatLoadingMessages}"
+                     FontSize="13"
+                     HorizontalAlignment="Center"
+                     Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+        </StackPanel>
+
+        <!-- 消息加载错误 -->
+        <StackPanel x:Name="PostsErrorPanel"
+                    IsVisible="False"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Spacing="12"
+                    MaxWidth="400">
+          <PathIcon Width="28" Height="28" Foreground="{DynamicResource LanStashDangerBrush}" Data="{x:Static icons:MacIcons.Error}" />
+          <TextBlock x:Name="PostsErrorText"
+                     FontSize="13"
+                     TextWrapping="Wrap"
+                     TextAlignment="Center"
+                     Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+          <Button Classes="mac-primary"
+                  HorizontalAlignment="Center"
+                  Content="{l10n:Loc ActionRetry}"
+                  Click="RefreshMessagesButton_Click"
+                  AutomationProperties.AutomationId="ChatPostsErrorRetryButton" />
+        </StackPanel>
+
+        <!-- 空会话消息提示 -->
+        <StackPanel x:Name="PostsEmptyPanel"
+                    IsVisible="False"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Spacing="8"
+                    MaxWidth="360">
+          <PathIcon Width="28" Height="28" Foreground="{DynamicResource LanStashMutedTextBrush}" Data="{x:Static icons:MacIcons.Chat}" />
+          <TextBlock Text="{l10n:Loc ChatNoMessagesYet}"
+                     FontSize="13.5"
+                     TextWrapping="Wrap"
+                     TextAlignment="Center"
+                     Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+        </StackPanel>
+
+        <!-- 正常消息流（非 ListBox，彻底去除难看的整行选中框） -->
+        <ScrollViewer x:Name="MessagesScrollViewer"
+                      IsVisible="False"
+                      Padding="18,12,18,16"
+                      VerticalScrollBarVisibility="Auto"
+                      ScrollChanged="MessagesScrollViewer_ScrollChanged"
+                      AutomationProperties.AutomationId="ChatMessagesScrollViewer">
+          <StackPanel Spacing="6">
+            <Button x:Name="LoadOlderButton"
+                    Classes="mac-pill"
+                    IsVisible="False"
+                    HorizontalAlignment="Center"
+                    Margin="0,0,0,8"
+                    Click="LoadOlderButton_Click"
+                    AutomationProperties.AutomationId="ChatLoadOlderButton">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.ArrowUp}" />
+                <TextBlock Text="{l10n:Loc ChatLoadOlderMessages}" FontSize="12" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <ItemsControl x:Name="PostsItemsControl" AutomationProperties.AutomationId="ChatPostsList">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel Margin="0,4" Spacing="6">
+                    <!-- 日期/时间分隔线 -->
+                    <Border IsVisible="{Binding ShowTimeDivider}"
+                            HorizontalAlignment="Center"
+                            CornerRadius="10"
+                            Padding="10,3"
+                            Margin="0,6,0,2"
+                            Background="{DynamicResource LanStashCardBrush}">
+                      <TextBlock Text="{Binding TimeDividerText}"
+                                 FontSize="11"
+                                 Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                    </Border>
+
+                    <!-- 消息主体行（含可选多选复选框） -->
+                    <Border Classes="chat-message-row" Background="Transparent" Padding="2,2">
+                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                        <CheckBox Grid.Column="0"
+                                  IsVisible="{Binding IsSelectionMode}"
+                                  IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                  VerticalAlignment="Center"
+                                  Click="MessageSelectionCheck_Click" />
+
+                        <StackPanel Grid.Column="1"
+                                    HorizontalAlignment="{Binding BubbleAlignment}"
+                                    MaxWidth="580"
+                                    Spacing="4">
+                          <!-- 发送者头部信息 -->
+                          <StackPanel Orientation="Horizontal"
+                                      HorizontalAlignment="{Binding BubbleAlignment}"
+                                      Spacing="6">
+                            <Border Width="22"
+                                    Height="22"
+                                    CornerRadius="11"
+                                    Classes="chat-avatar"
+                                    Classes.av0="{Binding AvatarSlot0}"
+                                    Classes.av1="{Binding AvatarSlot1}"
+                                    Classes.av2="{Binding AvatarSlot2}"
+                                    Classes.av3="{Binding AvatarSlot3}"
+                                    Classes.av4="{Binding AvatarSlot4}"
+                                    Classes.av5="{Binding AvatarSlot5}">
+                              <TextBlock Text="{Binding SenderInitials}"
+                                         Foreground="White"
+                                         FontWeight="SemiBold"
+                                         FontSize="10"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center" />
+                            </Border>
+
+                            <TextBlock Text="{Binding SenderName}"
+                                       FontWeight="SemiBold"
+                                       FontSize="12"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+
+                            <TextBlock Text="{Binding FormattedTime}"
+                                       FontSize="11"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource LanStashMutedTextBrush}" />
+
+                            <TextBlock Text="{l10n:Loc ChatMessageEditedTag}"
+                                       IsVisible="{Binding IsEdited}"
+                                       FontSize="11"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource LanStashMutedTextBrush}" />
+
+                            <PathIcon Width="11"
+                                      Height="11"
+                                      IsVisible="{Binding IsPinned}"
+                                      VerticalAlignment="Center"
+                                      Foreground="{DynamicResource LanStashAccentTextBrush}"
+                                      Data="{x:Static icons:MacIcons.Pin}"
+                                      ToolTip.Tip="{l10n:Loc ChatMessagePinnedBadge}" />
+
+                            <PathIcon Width="11"
+                                      Height="11"
+                                      IsVisible="{Binding HasReminder}"
+                                      VerticalAlignment="Center"
+                                      Foreground="{DynamicResource LanStashWarningBrush}"
+                                      Data="{x:Static icons:MacIcons.Clock}"
+                                      ToolTip.Tip="{l10n:Loc ChatMessageReminderBadge}" />
+                          </StackPanel>
+
+                          <!-- 气泡卡片（附完整右键上下文菜单；独立投票/语音/媒体卡片去除外层蓝色气泡壳） -->
+                          <Border Classes="chat-bubble"
+                                  Classes.mine="{Binding IsMine}"
+                                  Classes.rich-card="{Binding IsStandaloneRichCard}"
+                                  HorizontalAlignment="{Binding BubbleAlignment}">
+                            <Border.ContextMenu>
+                              <ContextMenu>
+                                <MenuItem Header="{l10n:Loc ActionCopy}"
+                                          IsVisible="{Binding CanCopy}"
+                                          Tag="{Binding}"
+                                          Click="MessageContextCopy_Click" />
+                                <MenuItem Header="{l10n:Loc ChatActionReplyThread}"
+                                          Tag="{Binding}"
+                                          Click="MessageContextThread_Click" />
+                                <MenuItem Header="{l10n:Loc ChatActionReact}"
+                                          Tag="{Binding}"
+                                          Click="MessageContextReact_Click" />
+                                <MenuItem Header="{l10n:Loc ChatActionForward}"
+                                          Tag="{Binding}"
+                                          Click="MessageContextForward_Click" />
+                                <MenuItem Header="{Binding PinMenuLabel}"
+                                          Tag="{Binding}"
+                                          Click="MessageContextPin_Click" />
+                                <MenuItem Header="{l10n:Loc ChatActionEditMessage}"
+                                          IsVisible="{Binding CanEdit}"
+                                          Tag="{Binding}"
+                                          Click="MessageContextEdit_Click" />
+                                <MenuItem Header="{l10n:Loc ChatActionSetReminder}"
+                                          Tag="{Binding}"
+                                          Click="MessageContextReminder_Click" />
+                                <MenuItem Header="{l10n:Loc ChatActionMultiSelect}"
+                                          Tag="{Binding}"
+                                          Click="MessageContextMultiSelect_Click" />
+                                <Separator />
+                                <MenuItem Header="{l10n:Loc ActionDelete}"
+                                          Tag="{Binding}"
+                                          Click="MessageContextDelete_Click" />
+                              </ContextMenu>
+                            </Border.ContextMenu>
+
+                            <StackPanel Spacing="8">
+                              <!-- 文本正文（投票消息若正文与投票标题重复则仅在投票卡内渲染一次） -->
+                              <SelectableTextBlock Classes="chat-msg-text"
+                                                   IsVisible="{Binding ShowOuterMessageText}"
+                                                   Text="{Binding Message}"
+                                                   TextWrapping="Wrap"
+                                                   FontSize="13.5"
+                                                   LineHeight="20" />
+
+                              <!-- 结构化附件列表（图片缩略图 / 语音波形 / 文件卡片） -->
+                              <ItemsControl IsVisible="{Binding HasAttachments}"
+                                            ItemsSource="{Binding Attachments}">
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate>
+                                    <StackPanel Margin="0,2" Spacing="4">
+                                      <!-- 1. 图像附件（含 .jfif，点击打开灯箱） -->
+                                      <Border IsVisible="{Binding IsImage}"
+                                              Classes="chat-inner-card"
+                                              Padding="6">
+                                        <StackPanel Spacing="6">
+                                          <Button Background="Transparent"
+                                                  BorderThickness="0"
+                                                  Padding="0"
+                                                  Cursor="Hand"
+                                                  Tag="{Binding}"
+                                                  Click="AttachmentImagePreview_Click"
+                                                  ToolTip.Tip="{l10n:Loc ChatImageClickToPreviewTooltip}"
+                                                  AutomationProperties.Name="{l10n:Loc ChatImageClickToPreviewTooltip}">
+                                            <Grid MinWidth="160" MinHeight="96">
+                                              <Image Source="{Binding Thumbnail}"
+                                                     IsVisible="{Binding HasThumbnail}"
+                                                     MaxWidth="260"
+                                                     MaxHeight="200"
+                                                     Stretch="Uniform" />
+                                              <StackPanel IsVisible="{Binding ShowImagePlaceholder}"
+                                                          HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center"
+                                                          Spacing="6"
+                                                          Margin="18,14">
+                                                <PathIcon Width="22" Height="22" Foreground="{DynamicResource LanStashMutedTextBrush}" Data="{x:Static icons:MacIcons.Photo}" />
+                                                <TextBlock Text="{Binding FileName}"
+                                                           FontSize="11.5"
+                                                           MaxWidth="180"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                                              </StackPanel>
+                                            </Grid>
+                                          </Button>
+
+                                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                            <TextBlock Grid.Column="0"
+                                                       Text="{Binding FileName}"
+                                                       FontSize="11.5"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                                            <Button Grid.Column="1"
+                                                    Classes="mac-ghost"
+                                                    Padding="6,2"
+                                                    Tag="{Binding}"
+                                                    Click="AttachmentDownload_Click"
+                                                    ToolTip.Tip="{l10n:Loc ChatAttachmentSaveButton}"
+                                                    AutomationProperties.Name="{l10n:Loc ChatAttachmentSaveButton}">
+                                              <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Download}" />
+                                            </Button>
+                                          </Grid>
+                                        </StackPanel>
+                                      </Border>
+
+                                      <!-- 2. 语音 / 音频波形附件 -->
+                                      <Border IsVisible="{Binding IsAudio}"
+                                              Classes="chat-inner-card"
+                                              MinWidth="240">
+                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                          <Border Grid.Column="0"
+                                                  Width="32"
+                                                  Height="32"
+                                                  CornerRadius="16"
+                                                  Background="{DynamicResource LanStashAccentSoftBrush}">
+                                            <PathIcon Width="14"
+                                                      Height="14"
+                                                      Foreground="{DynamicResource LanStashAccentTextBrush}"
+                                                      Data="{x:Static icons:MacIcons.Audio}" />
+                                          </Border>
+
+                                          <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                            <ItemsControl ItemsSource="{Binding WaveformBars}">
+                                              <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                  <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center" />
+                                                </ItemsPanelTemplate>
+                                              </ItemsControl.ItemsPanel>
+                                              <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                  <Border Width="3"
+                                                          Height="{Binding BarHeight}"
+                                                          CornerRadius="1.5"
+                                                          VerticalAlignment="Center"
+                                                          Background="{DynamicResource LanStashAccentTextBrush}" />
+                                                </DataTemplate>
+                                              </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+
+                                            <TextBlock Text="{Binding FileName}"
+                                                       FontSize="12"
+                                                       FontWeight="Medium"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                                            <TextBlock Text="{Binding AudioMetaLine}"
+                                                       FontSize="11"
+                                                       Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                                          </StackPanel>
+
+                                          <Button Grid.Column="2"
+                                                  Classes="mac-icon-btn"
+                                                  VerticalAlignment="Center"
+                                                  Tag="{Binding}"
+                                                  Click="AttachmentDownload_Click"
+                                                  ToolTip.Tip="{l10n:Loc ChatAttachmentSaveButton}"
+                                                  AutomationProperties.Name="{l10n:Loc ChatAttachmentSaveButton}">
+                                            <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Download}" />
+                                          </Button>
+                                        </Grid>
+                                      </Border>
+
+                                      <!-- 3. 通用文件 / 视频附件卡片 -->
+                                      <Border IsVisible="{Binding IsGenericFile}"
+                                              Classes="chat-inner-card"
+                                              MinWidth="230">
+                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                          <Border Grid.Column="0"
+                                                  Width="34"
+                                                  Height="34"
+                                                  CornerRadius="8"
+                                                  Background="{DynamicResource LanStashCardBrush}">
+                                            <Grid>
+                                              <PathIcon Width="16" Height="16" IsVisible="{Binding IsVideo}" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Video}" />
+                                              <PathIcon Width="16" Height="16" IsVisible="{Binding IsFileOnly}" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.File}" />
+                                            </Grid>
+                                          </Border>
+
+                                          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock Text="{Binding FileName}"
+                                                       FontSize="12.5"
+                                                       FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                                            <TextBlock Text="{Binding FormattedSize}"
+                                                       FontSize="11"
+                                                       Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                                          </StackPanel>
+
+                                          <Button Grid.Column="2"
+                                                  Classes="mac-icon-btn"
+                                                  VerticalAlignment="Center"
+                                                  Tag="{Binding}"
+                                                  Click="AttachmentDownload_Click"
+                                                  ToolTip.Tip="{l10n:Loc ChatAttachmentSaveButton}"
+                                                  AutomationProperties.Name="{l10n:Loc ChatAttachmentSaveButton}">
+                                            <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Download}" />
+                                          </Button>
+                                        </Grid>
+                                      </Border>
+                                    </StackPanel>
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+
+                              <!-- 内嵌投票卡片 -->
+                              <Border IsVisible="{Binding HasPoll}"
+                                      Classes="chat-inner-card"
+                                      MinWidth="270"
+                                      Padding="12,10">
+                                <StackPanel Spacing="8" DataContext="{Binding Poll}">
+                                  <StackPanel Spacing="2">
+                                    <TextBlock Text="{Binding Question}"
+                                               FontSize="13.5"
+                                               FontWeight="SemiBold"
+                                               TextWrapping="Wrap"
+                                               Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                                    <TextBlock Text="{Binding MetaSummary}"
+                                               FontSize="11"
+                                               Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                                  </StackPanel>
+
+                                  <ItemsControl ItemsSource="{Binding Choices}">
+                                    <ItemsControl.ItemTemplate>
+                                      <DataTemplate>
+                                        <Button Classes="chat-poll-choice"
+                                                Classes.voted="{Binding SelectedByMe}"
+                                                IsEnabled="{Binding CanVote}"
+                                                Margin="0,3"
+                                                Tag="{Binding}"
+                                                Click="PollChoiceVote_Click">
+                                          <StackPanel Spacing="4">
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                <PathIcon Width="12"
+                                                          Height="12"
+                                                          IsVisible="{Binding SelectedByMe}"
+                                                          Foreground="{DynamicResource LanStashAccentTextBrush}"
+                                                          Data="{x:Static icons:MacIcons.Check}" />
+                                                <TextBlock Text="{Binding Text}"
+                                                           FontSize="12.5"
+                                                           TextWrapping="Wrap"
+                                                           Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                                              </StackPanel>
+                                              <TextBlock Grid.Column="1"
+                                                         Text="{Binding VoteSummary}"
+                                                         FontSize="11"
+                                                         VerticalAlignment="Center"
+                                                         Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                                            </Grid>
+                                            <ProgressBar Value="{Binding Percentage}" Minimum="0" Maximum="100" Height="4" />
+                                          </StackPanel>
+                                        </Button>
+                                      </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                  </ItemsControl>
+                                </StackPanel>
+                              </Border>
+                            </StackPanel>
+                          </Border>
+
+                          <!-- 表情回应胶囊 + 线程回复入口 + 悬停快捷操作栏 -->
+                          <WrapPanel Orientation="Horizontal"
+                                     HorizontalAlignment="{Binding BubbleAlignment}">
+                            <ItemsControl IsVisible="{Binding HasReactions}"
+                                          ItemsSource="{Binding Reactions}"
+                                          Margin="0,0,6,0">
+                              <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                  <WrapPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                              </ItemsControl.ItemsPanel>
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                  <Button Classes="chat-reaction-chip"
+                                          Classes.selected="{Binding SelectedByMe}"
+                                          Content="{Binding DisplayText}"
+                                          Margin="0,2,4,2"
+                                          Tag="{Binding}"
+                                          Click="ReactionChip_Click" />
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <Button IsVisible="{Binding HasThreadReplies}"
+                                    Classes="mac-pill"
+                                    Margin="0,2,6,2"
+                                    Padding="9,2"
+                                    MinHeight="24"
+                                    Content="{Binding ThreadReplyLabel}"
+                                    Tag="{Binding}"
+                                    Click="MessageThreadPill_Click" />
+
+                            <StackPanel Classes="chat-hover-actions"
+                                        Orientation="Horizontal"
+                                        Spacing="2"
+                                        VerticalAlignment="Center">
+                              <Button Classes="mac-ghost"
+                                      Width="24" Height="24" Padding="0"
+                                      HorizontalContentAlignment="Center"
+                                      VerticalContentAlignment="Center"
+                                      Tag="{Binding}"
+                                      Click="MessageContextThread_Click"
+                                      ToolTip.Tip="{l10n:Loc ChatActionReplyThread}"
+                                      AutomationProperties.Name="{l10n:Loc ChatActionReplyThread}">
+                                <PathIcon Width="11" Height="11" Data="{x:Static icons:MacIcons.Chat}" />
+                              </Button>
+
+                              <Button Classes="mac-ghost"
+                                      Width="24" Height="24" Padding="0"
+                                      HorizontalContentAlignment="Center"
+                                      VerticalContentAlignment="Center"
+                                      Tag="{Binding}"
+                                      Click="MessageContextReact_Click"
+                                      ToolTip.Tip="{l10n:Loc ChatActionReact}"
+                                      AutomationProperties.Name="{l10n:Loc ChatActionReact}">
+                                <PathIcon Width="11" Height="11" Data="{x:Static icons:MacIcons.Star}" />
+                              </Button>
+
+                              <Button Classes="mac-ghost"
+                                      Width="24" Height="24" Padding="0"
+                                      HorizontalContentAlignment="Center"
+                                      VerticalContentAlignment="Center"
+                                      Tag="{Binding}"
+                                      Click="MessageContextForward_Click"
+                                      ToolTip.Tip="{l10n:Loc ChatActionForward}"
+                                      AutomationProperties.Name="{l10n:Loc ChatActionForward}">
+                                <PathIcon Width="11" Height="11" Data="{x:Static icons:MacIcons.Forward}" />
+                              </Button>
+
+                              <Button Classes="mac-ghost"
+                                      Width="24" Height="24" Padding="0"
+                                      HorizontalContentAlignment="Center"
+                                      VerticalContentAlignment="Center"
+                                      Tag="{Binding}"
+                                      Click="MessageContextPin_Click"
+                                      ToolTip.Tip="{Binding PinMenuLabel}"
+                                      AutomationProperties.Name="{Binding PinMenuLabel}">
+                                <PathIcon Width="11" Height="11" Data="{x:Static icons:MacIcons.Pin}" />
+                              </Button>
+                            </StackPanel>
+                          </WrapPanel>
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- 悬浮“回到底部”胶囊按钮 -->
+        <Button x:Name="JumpToBottomButton"
+                IsVisible="False"
+                Classes="mac-primary"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Bottom"
+                Margin="0,0,20,16"
+                CornerRadius="16"
+                Padding="12,6"
+                Click="JumpToBottomButton_Click"
+                ToolTip.Tip="{l10n:Loc ChatJumpToBottom}"
+                AutomationProperties.Name="{l10n:Loc ChatJumpToBottom}"
+                AutomationProperties.AutomationId="ChatJumpToBottomButton">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <PathIcon Width="12" Height="12" Foreground="White" Data="{x:Static icons:MacIcons.ArrowDown}" />
+            <TextBlock Text="{l10n:Loc ChatJumpToBottom}" Foreground="White" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+
+        <!-- 拖放文件提示遮罩 -->
+        <Border x:Name="DropOverlayBanner"
+                IsVisible="False"
+                IsHitTestVisible="False"
+                Margin="18"
+                CornerRadius="14"
+                Background="{DynamicResource LanStashAccentSoftBrush}"
+                BorderBrush="{DynamicResource LanStashAccentBrush}"
+                BorderThickness="2">
+          <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+            <PathIcon Width="30" Height="30" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Upload}" />
+            <TextBlock Text="{l10n:Loc ChatDropFileHint}"
+                       FontSize="14"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource LanStashAccentTextBrush}" />
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- 富媒体消息输入框（暂存附件胶囊 + 动作工具条 + 多行输入框 + 发送） -->
+      <Border Grid.Row="4"
+              Padding="14,10,14,12"
+              BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+              BorderThickness="0,1,0,0">
+        <StackPanel Spacing="8">
+          <!-- 待发送附件预览胶囊 -->
+          <Border x:Name="StagedAttachmentChip"
+                  IsVisible="False"
+                  Classes="mac-subtle-card"
+                  Padding="10,6"
+                  HorizontalAlignment="Left"
+                  AutomationProperties.AutomationId="ChatStagedAttachmentChip">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <PathIcon Width="14" Height="14" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Paperclip}" />
+              <TextBlock x:Name="StagedAttachmentNameText"
+                         FontSize="12.5"
+                         FontWeight="Medium"
+                         MaxWidth="280"
+                         TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+              <TextBlock x:Name="StagedAttachmentSizeText"
+                         FontSize="11.5"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+              <Button Classes="mac-ghost"
+                      Width="22"
+                      Height="22"
+                      Padding="0"
+                      HorizontalContentAlignment="Center"
+                      VerticalContentAlignment="Center"
+                      Click="RemoveStagedAttachmentButton_Click"
+                      ToolTip.Tip="{l10n:Loc ChatRemoveAttachmentTooltip}"
+                      AutomationProperties.Name="{l10n:Loc ChatRemoveAttachmentTooltip}"
+                      AutomationProperties.AutomationId="ChatRemoveStagedAttachmentButton">
+                <PathIcon Width="10" Height="10" Data="{x:Static icons:MacIcons.Close}" />
+              </Button>
+            </StackPanel>
+          </Border>
+
+          <!-- 动作工具条 -->
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+              <Button x:Name="AttachButton"
+                      Classes="mac-icon-btn"
+                      IsEnabled="False"
+                      Click="AttachButton_Click"
+                      ToolTip.Tip="{l10n:Loc ChatAttachButton.Content}"
+                      AutomationProperties.Name="{l10n:Loc ChatAttachButton.Content}"
+                      AutomationProperties.AutomationId="ChatAttachFileButton">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Paperclip}" />
+              </Button>
+
+              <Button x:Name="EmojiPickerButton"
+                      Classes="mac-icon-btn"
+                      IsEnabled="False"
+                      ToolTip.Tip="{l10n:Loc ChatEmojiPickerTooltip}"
+                      AutomationProperties.Name="{l10n:Loc ChatEmojiPickerTooltip}"
+                      AutomationProperties.AutomationId="ChatEmojiPickerButton">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Star}" />
+                <Button.Flyout>
+                  <Flyout Placement="TopEdgeAlignedLeft">
+                    <StackPanel Width="248" Spacing="6">
+                      <TextBlock Text="{l10n:Loc ChatEmojiPickerTitle}"
+                                 FontSize="12"
+                                 FontWeight="SemiBold"
+                                 Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                      <WrapPanel x:Name="ComposerEmojiPanel" Orientation="Horizontal" />
+                    </StackPanel>
+                  </Flyout>
+                </Button.Flyout>
+              </Button>
+
+              <Button x:Name="CreatePollButton"
+                      Classes="mac-icon-btn"
+                      IsEnabled="False"
+                      Click="CreatePollButton_Click"
+                      ToolTip.Tip="{l10n:Loc ChatCreatePollTitle}"
+                      AutomationProperties.Name="{l10n:Loc ChatCreatePollTitle}"
+                      AutomationProperties.AutomationId="ChatCreatePollButton">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.List}" />
+              </Button>
+
+              <Button x:Name="ScheduleComposerButton"
+                      Classes="mac-icon-btn"
+                      IsEnabled="False"
+                      Click="ScheduleComposerButton_Click"
+                      ToolTip.Tip="{l10n:Loc ChatScheduleCreateTitle}"
+                      AutomationProperties.Name="{l10n:Loc ChatScheduleCreateTitle}"
+                      AutomationProperties.AutomationId="ChatScheduleComposerButton">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Clock}" />
+              </Button>
+            </StackPanel>
+
+            <TextBlock Grid.Column="2"
+                       Text="{l10n:Loc ChatComposerShortcutHint}"
+                       FontSize="11.5"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource LanStashMutedTextBrush}" />
+          </Grid>
+
+          <!-- 多行输入与发送按钮 -->
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBox x:Name="MessageInputBox"
+                     Grid.Column="0"
+                     Classes="mac-input"
+                     IsEnabled="False"
+                     AcceptsReturn="True"
+                     TextWrapping="Wrap"
+                     MinHeight="40"
+                     MaxHeight="120"
+                     PlaceholderText="{l10n:Loc ChatMessageInputBox.PlaceholderText}"
+                     AutomationProperties.AutomationId="ChatMessageInputBox" />
+            <Button x:Name="SendButton"
+                    Grid.Column="1"
+                    Classes="mac-primary"
+                    IsEnabled="False"
+                    MinWidth="88"
+                    VerticalAlignment="Bottom"
+                    HorizontalContentAlignment="Center"
+                    Click="SendButton_Click"
+                    AutomationProperties.AutomationId="ChatSendButton">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <PathIcon Width="13" Height="13" Foreground="White" Data="{x:Static icons:MacIcons.Send}" />
+                <TextBlock Text="{l10n:Loc ChatSendButton.Content}" Foreground="White" FontWeight="SemiBold" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </Grid>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

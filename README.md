@@ -32,7 +32,7 @@
 
 ## 为什么选择岚仓
 
-- **真正五端原生体验**：拒绝套壳网页。Apple 端基于 Swift / SwiftUI，Android 基于 Kotlin / Jetpack Compose，Windows 基于 C# / WinUI 3，各自遵循平台原生交互习惯与浅色／深色双主题设计。
+- **真正五端原生体验**：拒绝套壳网页。Apple 端基于 Swift / SwiftUI，Android 基于 Kotlin / Jetpack Compose，Windows 基于 C# / Avalonia UI + Semi.Avalonia，各自遵循平台原生交互习惯与浅色／深色双主题设计。
 - **多台 NAS 同时在线**：支持 HTTPS 直连与 QuickConnect，自动区分局域网与外网路线；可在多台群晖之间快速切换，甚至直接进行跨 NAS 文件复制与移动。
 - **一站式覆盖高频场景**：从日常文件预览编辑、Synology Photos 照片时间线与相册，到下载管理、Synology Chat、系统监控、套件、Docker 容器与虚拟机管理，一个客户端全部搞定。
 - **默认安全与隐私保护**：优先调用 Synology 官方公开接口，明确标注内部接口；支持自签名证书指纹核对，高风险写操作均具备权限校验、二次确认与防重复提交保护。
@@ -162,7 +162,7 @@
 | **macOS** | Swift 6 / SwiftUI / AppKit | macOS 14+ | [macOS 说明](apple/Apps/DsmMac/README.md) · [Apple 总览](apple/README.md) |
 | **iPhone / iPad** | Swift 6 / SwiftUI | iOS / iPadOS 17+ | [iPhone/iPad 说明](apple/Apps/DsmMobile/README.md) |
 | **Android** | Kotlin / Jetpack Compose | Android | [Android 说明](android/README.md) |
-| **Windows** | C# / WinUI 3 | Windows | [Windows 说明](windows/README.md) |
+| **Windows** | C# / Avalonia UI + Semi.Avalonia | Windows | [Windows 说明](windows/README.md) |
 
 ---
 

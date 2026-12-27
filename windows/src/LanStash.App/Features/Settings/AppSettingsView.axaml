@@ -1,0 +1,881 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l10n="using:LanStash.App.Localization"
+             xmlns:icons="using:LanStash.App.Common"
+             x:Class="LanStash.App.Features.Settings.AppSettingsView">
+  <Grid RowDefinitions="Auto,*">
+    <Border Grid.Row="0"
+            Height="52"
+            Padding="18,0"
+            BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+            BorderThickness="0,0,0,1">
+      <TextBlock Text="{l10n:Loc SettingsPageTitle.Text}"
+                 FontSize="16"
+                 FontWeight="SemiBold"
+                 VerticalAlignment="Center"
+                 Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+    </Border>
+
+    <Grid Grid.Row="1" ColumnDefinitions="214,*">
+      <!-- 左侧 7 分类导航侧边栏（对齐 macOS 1.0.20） -->
+      <Border Grid.Column="0"
+              Padding="10,14"
+              BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+              BorderThickness="0,0,1,0">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Spacing="3">
+            <Button x:Name="NavGeneralBtn" Classes="sidebar-nav active" Tag="General" Click="CategoryBtn_Click" AutomationProperties.AutomationId="SettingsNavGeneral">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Globe}" />
+                <TextBlock Text="{l10n:Loc SettingsCatGeneral}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button x:Name="NavConnectionBtn" Classes="sidebar-nav" Tag="Connection" Click="CategoryBtn_Click" AutomationProperties.AutomationId="SettingsNavConnection">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Server}" />
+                <TextBlock Text="{l10n:Loc SettingsCatConnection}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button x:Name="NavAppearanceBtn" Classes="sidebar-nav" Tag="Appearance" Click="CategoryBtn_Click" AutomationProperties.AutomationId="SettingsNavAppearance">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Sun}" />
+                <TextBlock Text="{l10n:Loc SettingsAppearanceSectionTitle.Text}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button x:Name="NavFeaturesBtn" Classes="sidebar-nav" Tag="Features" Click="CategoryBtn_Click" AutomationProperties.AutomationId="SettingsNavFeatures">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Layers}" />
+                <TextBlock Text="{l10n:Loc SettingsCatFeatures}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button x:Name="NavStorageBtn" Classes="sidebar-nav" Tag="Storage" Click="CategoryBtn_Click" AutomationProperties.AutomationId="SettingsNavStorage">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.HardDrive}" />
+                <TextBlock Text="{l10n:Loc SettingsCatStorage}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button x:Name="NavMountsBtn" Classes="sidebar-nav" Tag="Mounts" Click="CategoryBtn_Click" AutomationProperties.AutomationId="SettingsNavMounts">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Folder}" />
+                <TextBlock Text="{l10n:Loc SettingsCatMounts}" FontSize="12.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+            </Button>
+
+            <Button x:Name="NavSecurityBtn" Classes="sidebar-nav" Tag="Security" Click="CategoryBtn_Click" AutomationProperties.AutomationId="SettingsNavSecurity">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Shield}" />
+                <TextBlock Text="{l10n:Loc SettingsCatSecurity}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+
+      <!-- 右侧分类详情内容（全宽分组设置卡片 + 右侧滚动条安全留白） -->
+      <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+        <StackPanel HorizontalAlignment="Stretch" MaxWidth="980" Margin="24,20,28,24" Spacing="16">
+
+          <!-- 1. 通用设置 -->
+          <StackPanel x:Name="GeneralSection" Spacing="14">
+            <Border Classes="mac-settings-card">
+              <StackPanel Spacing="0">
+                <Border Classes="mac-settings-header">
+                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <PathIcon Width="15" Height="15" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Globe}" />
+                    <TextBlock Text="{l10n:Loc SettingsGeneralCardTitle}" Classes="mac-settings-card-title" />
+                  </StackPanel>
+                </Border>
+
+                <!-- 应用语言 -->
+                <Border Classes="mac-settings-row">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                      <TextBlock Text="{l10n:Loc LanguageTitle.Text}" Classes="mac-settings-row-title" />
+                      <TextBlock Text="{l10n:Loc SettingsLanguageNote.Text}" Classes="mac-settings-row-desc" />
+                    </StackPanel>
+                    <ComboBox x:Name="LanguageCombo"
+                              Grid.Column="1"
+                              Classes="mac-combo"
+                              VerticalAlignment="Center"
+                              SelectionChanged="LanguageCombo_SelectionChanged"
+                              AutomationProperties.AutomationId="SettingsLanguageCombo">
+                      <ComboBoxItem Tag="System" Content="{l10n:Loc LanguageFollowSystem.Content}" />
+                      <ComboBoxItem Tag="English" Content="{l10n:Loc LanguageEnglish.Content}" />
+                      <ComboBoxItem Tag="SimplifiedChinese" Content="{l10n:Loc LanguageSimplifiedChinese.Content}" />
+                    </ComboBox>
+                  </Grid>
+                </Border>
+
+                <!-- 关闭窗口最小化到托盘 -->
+                <Border Classes="mac-settings-row">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                      <TextBlock Text="{l10n:Loc SettingsCloseToTrayLabel}" Classes="mac-settings-row-title" />
+                      <TextBlock Text="{l10n:Loc SettingsCloseToTrayHint}" Classes="mac-settings-row-desc" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="CloseToTrayToggle"
+                                  Grid.Column="1"
+                                  Classes="mac-toggle"
+                                  HorizontalAlignment="Right"
+                                  IsCheckedChanged="CloseToTrayToggle_IsCheckedChanged"
+                                  AutomationProperties.AutomationId="SettingsCloseToTrayToggle" />
+                  </Grid>
+                </Border>
+
+                <!-- 默认下载目录 -->
+                <Border Classes="mac-settings-row last">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                    <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                      <TextBlock Text="{l10n:Loc SettingsDefaultDownloadDirTitle}" Classes="mac-settings-row-title" />
+                      <SelectableTextBlock x:Name="DefaultDownloadDirText"
+                                           FontSize="12"
+                                           TextWrapping="Wrap"
+                                           Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                      <Button Classes="mac-secondary"
+                              Content="{l10n:Loc SettingsPickFolderButton}"
+                              Click="PickDownloadFolderButton_Click"
+                              AutomationProperties.AutomationId="SettingsPickDownloadFolderButton" />
+                      <Button Classes="mac-secondary"
+                              Content="{l10n:Loc SettingsResetDefaultButton}"
+                              Click="ResetDownloadFolderButton_Click"
+                              AutomationProperties.AutomationId="SettingsResetDownloadFolderButton" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </StackPanel>
+            </Border>
+
+            <!-- 社区兼容性报告 -->
+            <Border Classes="mac-settings-card">
+              <StackPanel Spacing="0">
+                <Border Classes="mac-settings-header">
+                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <PathIcon Width="15" Height="15" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Info}" />
+                    <TextBlock Text="{l10n:Loc SettingsGeneralDiagnosticsTitle}" Classes="mac-settings-card-title" />
+                  </StackPanel>
+                </Border>
+                <Border Classes="mac-settings-row last">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                      <TextBlock Text="{l10n:Loc SettingsCompatibilityReportTitle}" Classes="mac-settings-row-title" />
+                      <TextBlock Text="{l10n:Loc SettingsCompatibilityReportDesc}" Classes="mac-settings-row-desc" />
+                    </StackPanel>
+                    <Button Grid.Column="1"
+                            Classes="mac-secondary"
+                            VerticalAlignment="Center"
+                            Content="{l10n:Loc SettingsGenerateReportButton}"
+                            Click="GenerateCompatibilityReportButton_Click"
+                            AutomationProperties.AutomationId="SettingsCompatibilityReportButton" />
+                  </Grid>
+                </Border>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- 2. 已保存连接 -->
+          <StackPanel x:Name="ConnectionSection" IsVisible="False" Spacing="14">
+            <Border x:Name="ConnectionEmptyNotice" Classes="mac-settings-card" IsVisible="False">
+              <Border Classes="mac-settings-row last">
+                <TextBlock Text="{l10n:Loc SettingsNoActiveConnection}"
+                           FontSize="13"
+                           Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+              </Border>
+            </Border>
+
+            <!-- 当前活动连接详情与重命名 -->
+            <Border x:Name="ConnectionDetailsPanel" Classes="mac-settings-card">
+              <StackPanel Spacing="0">
+                <Border Classes="mac-settings-header">
+                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <PathIcon Width="15" Height="15" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Server}" />
+                    <TextBlock Text="{l10n:Loc SettingsConnectionSummaryTitle}" Classes="mac-settings-card-title" />
+                  </StackPanel>
+                </Border>
+
+                <!-- 显示名称编辑行 -->
+                <Border Classes="mac-settings-row">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                    <TextBlock Grid.Column="0"
+                               Text="{l10n:Loc SettingsRenameNasTitle}"
+                               Classes="mac-settings-row-title"
+                               VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                      <TextBox x:Name="RenameNasInputBox"
+                               Classes="mac-input"
+                               Width="260"
+                               PlaceholderText="{l10n:Loc LoginDisplayNameBox.PlaceholderText}"
+                               AutomationProperties.AutomationId="SettingsRenameNasInput" />
+                      <Button x:Name="SaveNasNameButton"
+                              Classes="mac-primary"
+                              Content="{l10n:Loc ActionSave}"
+                              Click="SaveNasNameButton_Click"
+                              AutomationProperties.AutomationId="SettingsRenameNasButton" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+
+                <!-- 当前连接只读键值行 -->
+                <Border Classes="mac-kv-row">
+                  <Grid ColumnDefinitions="160,*" ColumnSpacing="12">
+                    <TextBlock Grid.Column="0" Text="{l10n:Loc SettingsConnectionEndpointLabel}" Classes="mac-kv-label" />
+                    <SelectableTextBlock x:Name="ConnectionEndpointText" Grid.Column="1" Classes="mac-kv-value" />
+                  </Grid>
+                </Border>
+                <Border Classes="mac-kv-row">
+                  <Grid ColumnDefinitions="160,*" ColumnSpacing="12">
+                    <TextBlock Grid.Column="0" Text="{l10n:Loc SettingsConnectionRouteLabel}" Classes="mac-kv-label" />
+                    <TextBlock x:Name="ConnectionRouteText" Grid.Column="1" Classes="mac-kv-value" />
+                  </Grid>
+                </Border>
+                <Border Classes="mac-kv-row">
+                  <Grid ColumnDefinitions="160,*" ColumnSpacing="12">
+                    <TextBlock Grid.Column="0" Text="{l10n:Loc LoginAccountBox.Header}" Classes="mac-kv-label" />
+                    <TextBlock x:Name="ConnectionAccountText" Grid.Column="1" Classes="mac-kv-value" />
+                  </Grid>
+                </Border>
+                <Border Classes="mac-kv-row">
+                  <Grid ColumnDefinitions="160,*" ColumnSpacing="12">
+                    <TextBlock Grid.Column="0" Text="{l10n:Loc SettingsTrusted2faLabel}" Classes="mac-kv-label" />
+                    <TextBlock x:Name="ConnectionTrusted2faText" Grid.Column="1" Classes="mac-kv-value" />
+                  </Grid>
+                </Border>
+
+                <!-- 忘记信任设备操作行 -->
+                <Border Classes="mac-settings-row last">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                      <TextBlock Text="{l10n:Loc SettingsClearTrustedDeviceButton}" Classes="mac-settings-row-title" />
+                      <TextBlock Text="{l10n:Loc SettingsClearTrustedDeviceDesc}" Classes="mac-settings-row-desc" />
+                    </StackPanel>
+                    <Button x:Name="ClearTrustedDeviceButton"
+                            Grid.Column="1"
+                            Classes="mac-danger"
+                            VerticalAlignment="Center"
+                            Content="{l10n:Loc SettingsClearTrustedDeviceButton}"
+                            Click="ClearTrustedDeviceButton_Click"
+                            AutomationProperties.AutomationId="SettingsClearTrustedDeviceButton" />
+                  </Grid>
+                </Border>
+              </StackPanel>
+            </Border>
+
+            <!-- 全部已保存的 NAS 连接配置列表 -->
+            <Border Classes="mac-settings-card">
+              <StackPanel Spacing="0">
+                <Border Classes="mac-settings-header">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                      <PathIcon Width="15" Height="15" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.HardDrive}" />
+                      <TextBlock Text="{l10n:Loc SettingsSavedProfilesTitle}" Classes="mac-settings-card-title" />
+                    </StackPanel>
+                    <TextBlock x:Name="SavedProfilesCountText"
+                               Grid.Column="1"
+                               FontSize="12"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  </Grid>
+                </Border>
+
+                <Border x:Name="SavedProfilesEmptyRow" Classes="mac-settings-row last" IsVisible="False">
+                  <TextBlock Text="{l10n:Loc SettingsSavedProfilesEmpty}" Classes="mac-muted" />
+                </Border>
+
+                <ItemsControl x:Name="SavedProfilesList" AutomationProperties.AutomationId="SettingsSavedProfilesList">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border Classes="mac-settings-row" BorderThickness="{Binding RowBorderThickness}">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                          <Ellipse Grid.Column="0"
+                                   Width="8"
+                                   Height="8"
+                                   VerticalAlignment="Center"
+                                   Fill="{DynamicResource LanStashSuccessBrush}"
+                                   IsVisible="{Binding IsConnected}" />
+                          <Ellipse Grid.Column="0"
+                                   Width="8"
+                                   Height="8"
+                                   VerticalAlignment="Center"
+                                   Fill="{DynamicResource LanStashMutedTextBrush}"
+                                   Opacity="0.55"
+                                   IsVisible="{Binding IsOffline}" />
+
+                          <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding DisplayName}" Classes="mac-settings-row-title" />
+                            <TextBlock Text="{Binding EndpointSummary}" Classes="mac-settings-row-desc" />
+                          </StackPanel>
+
+                          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <Border IsVisible="{Binding HasRouteBadge}"
+                                    CornerRadius="6"
+                                    Padding="8,3"
+                                    Background="{DynamicResource LanStashCardBrush}"
+                                    BorderBrush="{DynamicResource LanStashCardBorderBrush}"
+                                    BorderThickness="1">
+                              <TextBlock Text="{Binding RouteBadge}"
+                                         FontSize="11"
+                                         FontWeight="Medium"
+                                         Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                            </Border>
+
+                            <Border IsVisible="{Binding IsActive}"
+                                    CornerRadius="6"
+                                    Padding="8,3"
+                                    Background="{DynamicResource LanStashAccentSoftBrush}">
+                              <TextBlock Text="{Binding StatusText}"
+                                         FontSize="11"
+                                         FontWeight="SemiBold"
+                                         Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                            </Border>
+
+                            <Border IsVisible="{Binding IsConnectedNotActive}"
+                                    CornerRadius="6"
+                                    Padding="8,3"
+                                    Background="{DynamicResource LanStashSuccessSoftBrush}">
+                              <TextBlock Text="{Binding StatusText}"
+                                         FontSize="11"
+                                         FontWeight="SemiBold"
+                                         Foreground="{DynamicResource LanStashSuccessBrush}" />
+                            </Border>
+
+                            <Border IsVisible="{Binding IsOffline}"
+                                    CornerRadius="6"
+                                    Padding="8,3"
+                                    Background="{DynamicResource LanStashCardBrush}">
+                              <TextBlock Text="{Binding StatusText}"
+                                         FontSize="11"
+                                         FontWeight="Medium"
+                                         Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                            </Border>
+                          </StackPanel>
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- 3. 外观与材质 -->
+          <StackPanel x:Name="AppearanceSection" IsVisible="False" Spacing="14">
+            <Border Classes="mac-settings-card">
+              <StackPanel Spacing="0">
+                <Border Classes="mac-settings-header">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                      <PathIcon Width="15" Height="15" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Sun}" />
+                      <TextBlock Text="{l10n:Loc SettingsAppearanceSectionTitle.Text}" Classes="mac-settings-card-title" />
+                    </StackPanel>
+                    <Button Grid.Column="1"
+                            Classes="mac-secondary"
+                            VerticalAlignment="Center"
+                            Content="{l10n:Loc SettingsAppearanceResetButton.Content}"
+                            Click="ResetAppearanceButton_Click"
+                            AutomationProperties.AutomationId="SettingsAppearanceResetButton" />
+                  </Grid>
+                </Border>
+
+                <!-- 主题模式三选卡片 -->
+                <Border Classes="mac-settings-row">
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="{l10n:Loc SettingsAppearanceModeCombo.Header}" Classes="mac-settings-row-title" />
+                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                      <Button x:Name="ThemeModeSystemBtn" Grid.Column="0" Classes="mac-choice-card" HorizontalAlignment="Stretch" Tag="System" Click="ThemeModeCard_Click" AutomationProperties.AutomationId="SettingsThemeSystemButton">
+                        <StackPanel Spacing="6" HorizontalAlignment="Center">
+                          <PathIcon Width="18" Height="18" Data="{x:Static icons:MacIcons.Monitor}" />
+                          <TextBlock Text="{l10n:Loc AppearanceModeSystem.Content}" FontSize="12.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                      <Button x:Name="ThemeModeFogBtn" Grid.Column="1" Classes="mac-choice-card" HorizontalAlignment="Stretch" Tag="Fog" Click="ThemeModeCard_Click" AutomationProperties.AutomationId="SettingsThemeFogButton">
+                        <StackPanel Spacing="6" HorizontalAlignment="Center">
+                          <PathIcon Width="18" Height="18" Data="{x:Static icons:MacIcons.Sun}" />
+                          <TextBlock Text="{l10n:Loc AppearanceModeFog.Content}" FontSize="12.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                      <Button x:Name="ThemeModeInkBtn" Grid.Column="2" Classes="mac-choice-card" HorizontalAlignment="Stretch" Tag="Ink" Click="ThemeModeCard_Click" AutomationProperties.AutomationId="SettingsThemeInkButton">
+                        <StackPanel Spacing="6" HorizontalAlignment="Center">
+                          <PathIcon Width="18" Height="18" Data="{x:Static icons:MacIcons.Moon}" />
+                          <TextBlock Text="{l10n:Loc AppearanceModeInk.Content}" FontSize="12.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                    </Grid>
+                  </StackPanel>
+                </Border>
+
+                <!-- 窗口材质透明度 -->
+                <Border Classes="mac-settings-row">
+                  <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Grid.Column="0" Text="{l10n:Loc SettingsTransparencyLabel.Text}" Classes="mac-settings-row-title" />
+                      <TextBlock x:Name="TransparencyPercentText" Grid.Column="1" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                    </Grid>
+                    <Slider x:Name="TransparencySlider"
+                            Minimum="0"
+                            Maximum="100"
+                            ValueChanged="TransparencySlider_ValueChanged"
+                            AutomationProperties.AutomationId="SettingsTransparencySlider" />
+                    <Border x:Name="ReducedTransparencyNotice" Classes="mac-banner-warning" IsVisible="False">
+                      <TextBlock Text="{l10n:Loc SettingsReducedTransparencyNotice}"
+                                 FontSize="12"
+                                 TextWrapping="Wrap"
+                                 Foreground="{DynamicResource LanStashWarningBrush}" />
+                    </Border>
+                  </StackPanel>
+                </Border>
+
+                <!-- 实时视觉预览卡片 -->
+                <Border Classes="mac-settings-row last">
+                  <Border CornerRadius="12"
+                          Padding="12"
+                          Background="{DynamicResource LanStashGlassTintBrush}"
+                          BorderBrush="{DynamicResource LanStashEdgeBrush}"
+                          BorderThickness="1">
+                    <Border CornerRadius="10"
+                            Padding="14,12"
+                            Background="{DynamicResource LanStashContentBrush}"
+                            BorderBrush="{DynamicResource LanStashCardBorderBrush}"
+                            BorderThickness="1">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <StackPanel Grid.Column="0" Spacing="3">
+                          <TextBlock Text="{l10n:Loc SettingsAppearancePreviewTitle}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                          <TextBlock Text="{l10n:Loc SettingsAppearancePreviewSubtitle}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        </StackPanel>
+                        <Border Grid.Column="1"
+                                VerticalAlignment="Center"
+                                CornerRadius="8"
+                                Padding="12,6"
+                                Background="{DynamicResource LanStashAccentFillBrush}">
+                          <TextBlock Text="{l10n:Loc SettingsAppearancePreviewBadge}" FontSize="12" FontWeight="SemiBold" Foreground="White" />
+                        </Border>
+                      </Grid>
+                    </Border>
+                  </Border>
+                </Border>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- 4. 功能入口开关 -->
+          <StackPanel x:Name="FeaturesSection" IsVisible="False" Spacing="14">
+            <Border Classes="mac-settings-card">
+              <StackPanel Spacing="0">
+                <Border Classes="mac-settings-header">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                      <TextBlock Text="{l10n:Loc SettingsFeaturesTitle}" Classes="mac-settings-card-title" />
+                      <TextBlock Text="{l10n:Loc SettingsFeaturesSubtitle}" Classes="mac-settings-card-subtitle" />
+                    </StackPanel>
+                    <Button x:Name="RefreshCapabilitiesButton"
+                            Grid.Column="1"
+                            Classes="mac-secondary"
+                            VerticalAlignment="Center"
+                            Content="{l10n:Loc SettingsRefreshCapabilitiesButton}"
+                            Click="RefreshCapabilitiesButton_Click"
+                            AutomationProperties.AutomationId="SettingsRefreshCapabilitiesButton" />
+                  </Grid>
+                </Border>
+
+                <ItemsControl x:Name="FeatureTogglesList">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border Classes="mac-settings-row" BorderThickness="{Binding RowBorderThickness}">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                          <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="{Binding Title}" Classes="mac-settings-row-title" />
+                            <TextBlock Text="{Binding StatusSubtitle}" Classes="mac-settings-row-desc" />
+                          </StackPanel>
+                          <ToggleSwitch Grid.Column="1"
+                                        Classes="mac-toggle"
+                                        HorizontalAlignment="Right"
+                                        IsChecked="{Binding IsEnabled}"
+                                        IsEnabled="{Binding IsPermitted}"
+                                        Tag="{Binding ModuleKey}"
+                                        IsCheckedChanged="FeatureModuleToggle_IsCheckedChanged" />
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- 5. 存储与缓存 -->
+          <StackPanel x:Name="StorageSection" IsVisible="False" Spacing="14">
+            <Border Classes="mac-settings-card">
+              <Border Classes="mac-settings-row last">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                  <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="{l10n:Loc SettingsDownloadChunkTitle}" Classes="mac-settings-row-title" />
+                    <TextBlock Text="{l10n:Loc SettingsDownloadChunkDesc}" Classes="mac-settings-row-desc" />
+                  </StackPanel>
+                  <ComboBox x:Name="ChunkSizeCombo"
+                            Grid.Column="1"
+                            Classes="mac-combo"
+                            VerticalAlignment="Center"
+                            SelectionChanged="ChunkSizeCombo_SelectionChanged"
+                            AutomationProperties.AutomationId="SettingsChunkSizeCombo">
+                    <ComboBoxItem Tag="4" Content="{l10n:Loc SettingsChunk4Mb}" />
+                    <ComboBoxItem Tag="8" Content="{l10n:Loc SettingsChunk8Mb}" />
+                    <ComboBoxItem Tag="16" Content="{l10n:Loc SettingsChunk16Mb}" />
+                    <ComboBoxItem Tag="32" Content="{l10n:Loc SettingsChunk32Mb}" />
+                    <ComboBoxItem Tag="64" Content="{l10n:Loc SettingsChunk64Mb}" />
+                  </ComboBox>
+                </Grid>
+              </Border>
+            </Border>
+
+            <Border Classes="mac-settings-card">
+              <StackPanel Spacing="0">
+                <Border Classes="mac-settings-header">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                      <PathIcon Width="15" Height="15" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.HardDrive}" />
+                      <TextBlock Text="{l10n:Loc SettingsStorageBreakdownTitle}" Classes="mac-settings-card-title" />
+                    </StackPanel>
+                    <Button Grid.Column="1"
+                            Classes="mac-secondary"
+                            VerticalAlignment="Center"
+                            Content="{l10n:Loc SettingsRecalculateButton}"
+                            Click="RecalculateStorageButton_Click"
+                            AutomationProperties.AutomationId="SettingsRecalculateStorageButton" />
+                  </Grid>
+                </Border>
+
+                <Border Classes="mac-kv-row">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <TextBlock Grid.Column="0" Text="{l10n:Loc SettingsPreviewCacheSizeLabel}" Classes="mac-kv-label" />
+                    <TextBlock x:Name="PreviewCacheSizeText" Grid.Column="1" Classes="mac-kv-value" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                  </Grid>
+                </Border>
+
+                <Border Classes="mac-kv-row">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <TextBlock Grid.Column="0" Text="{l10n:Loc SettingsTotalAppDataSizeLabel}" Classes="mac-kv-label" />
+                    <TextBlock x:Name="TotalAppDataSizeText" Grid.Column="1" Classes="mac-kv-value" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                  </Grid>
+                </Border>
+
+                <Border Classes="mac-settings-row last">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                      <TextBlock Text="{l10n:Loc SettingsClearPreviewCacheButton}" Classes="mac-settings-row-title" />
+                      <TextBlock Text="{l10n:Loc SettingsClearPreviewCacheDesc}" Classes="mac-settings-row-desc" />
+                    </StackPanel>
+                    <Button x:Name="ClearPreviewCacheButton"
+                            Grid.Column="1"
+                            Classes="mac-danger"
+                            VerticalAlignment="Center"
+                            Content="{l10n:Loc SettingsClearPreviewCacheButton}"
+                            Click="ClearPreviewCacheButton_Click"
+                            AutomationProperties.AutomationId="SettingsClearCacheButton" />
+                  </Grid>
+                </Border>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- 6. 本地磁盘挂载（Cloud Files 与安全 Win32 网络驱动器映射） -->
+          <StackPanel x:Name="MountsSection" IsVisible="False" Spacing="14">
+            <Border Classes="mac-settings-card">
+              <StackPanel Spacing="0">
+                <Border Classes="mac-settings-header">
+                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <PathIcon Width="15" Height="15" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Folder}" />
+                    <TextBlock Text="{l10n:Loc SettingsCloudDriveSectionTitle.Text}" Classes="mac-settings-card-title" />
+                  </StackPanel>
+                </Border>
+                <Border Classes="mac-settings-row last">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                      <TextBlock Text="{l10n:Loc SettingsCloudDriveToggle.Header}" Classes="mac-settings-row-title" />
+                      <TextBlock Text="{l10n:Loc SettingsCloudDriveNote.Text}" Classes="mac-settings-row-desc" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="CloudDriveToggle"
+                                  Grid.Column="1"
+                                  Classes="mac-toggle"
+                                  HorizontalAlignment="Right"
+                                  IsCheckedChanged="CloudDriveToggle_IsCheckedChanged"
+                                  AutomationProperties.AutomationId="SettingsCloudDriveToggle" />
+                  </Grid>
+                </Border>
+              </StackPanel>
+            </Border>
+
+            <!-- Cloud Files 映射权限列表 -->
+            <Border x:Name="CloudMappingsPanel" Classes="mac-settings-card" IsVisible="False">
+              <StackPanel Spacing="0">
+                <Border Classes="mac-settings-header">
+                  <TextBlock Text="{l10n:Loc SettingsCloudMappingsHeader}" Classes="mac-settings-card-title" />
+                </Border>
+
+                <Border x:Name="CloudMappingsEmptyRow" Classes="mac-settings-row last" IsVisible="False">
+                  <TextBlock Text="{l10n:Loc SettingsCloudMappingsEmpty}" Classes="mac-muted" />
+                </Border>
+
+                <ItemsControl x:Name="CloudMappingsList">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border Classes="mac-settings-row" BorderThickness="{Binding RowBorderThickness}">
+                        <StackPanel Spacing="10">
+                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding RemoteFolderPath}" Classes="mac-settings-row-title" />
+                              <TextBlock Text="{Binding LocalSyncRootPath}" Classes="mac-settings-row-desc" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <Button Grid.Column="1"
+                                    Classes="mac-danger"
+                                    VerticalAlignment="Center"
+                                    Tag="{Binding Id}"
+                                    Content="{l10n:Loc DownloadsRemoveButton.Content}"
+                                    Click="RemoveCloudMappingButton_Click" />
+                          </Grid>
+                          <StackPanel Orientation="Horizontal" Spacing="24">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                              <TextBlock Text="{l10n:Loc SettingsCloudAllowEditLabel}"
+                                         FontSize="12"
+                                         VerticalAlignment="Center"
+                                         Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                              <ToggleSwitch Classes="mac-toggle"
+                                            IsChecked="{Binding AllowEditing}"
+                                            Tag="{Binding Id}"
+                                            IsCheckedChanged="CloudMappingAllowEdit_IsCheckedChanged" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                              <TextBlock Text="{l10n:Loc SettingsCloudAllowDeleteLabel}"
+                                         FontSize="12"
+                                         VerticalAlignment="Center"
+                                         Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                              <ToggleSwitch Classes="mac-toggle"
+                                            IsChecked="{Binding AllowDeletion}"
+                                            IsEnabled="{Binding AllowEditing}"
+                                            Tag="{Binding Id}"
+                                            IsCheckedChanged="CloudMappingAllowDelete_IsCheckedChanged" />
+                            </StackPanel>
+                          </StackPanel>
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+
+            <!-- Windows 安全网络驱动器映射（Win32 WNetAddConnection2W + 用户自选盘符） -->
+            <Border x:Name="DriveMountPanel" Classes="mac-settings-card" IsVisible="False">
+              <StackPanel Spacing="0">
+                <Border Classes="mac-settings-header">
+                  <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                      <TextBlock Text="{l10n:Loc CloudDriveSharesTitle.Text}" Classes="mac-settings-card-title" />
+                      <TextBlock x:Name="DriveMountStatusText" Classes="mac-settings-card-subtitle" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <TextBlock Text="{l10n:Loc SettingsDriveLetterLabel}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                      <ComboBox x:Name="DriveLetterCombo"
+                                Width="90"
+                                AutomationProperties.AutomationId="SettingsDriveLetterCombo" />
+                    </StackPanel>
+                    <Button Grid.Column="2" Classes="mac-secondary" VerticalAlignment="Center" Content="{l10n:Loc FilesRefreshButton.Content}" Click="RefreshDrivesButton_Click" />
+                  </Grid>
+                </Border>
+
+                <ItemsControl x:Name="MountedDrivesList">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border Classes="mac-settings-row" BorderThickness="{Binding RowBorderThickness}">
+                        <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+                          <Ellipse Grid.Column="0" Width="8" Height="8" VerticalAlignment="Center" Fill="{DynamicResource LanStashSuccessBrush}" />
+                          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                            <TextBlock Text="{Binding DriveLetter}" Classes="mac-settings-row-title" />
+                            <TextBlock Text="{Binding RemotePath}" Classes="mac-settings-row-desc" TextTrimming="CharacterEllipsis" />
+                          </StackPanel>
+                          <Button Grid.Column="2" Classes="mac-secondary" VerticalAlignment="Center" Tag="{Binding DriveLetter}" Content="{l10n:Loc CloudDriveOpenExplorerButton.Content}" Click="OpenMountedLetterButton_Click" />
+                          <Button Grid.Column="3" Classes="mac-danger" VerticalAlignment="Center" Tag="{Binding DriveLetter}" Content="{l10n:Loc CloudDriveUnmountButton.Content}" Click="UnmountMountedLetterButton_Click" />
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <ItemsControl x:Name="DriveSharesList">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border Classes="mac-settings-row" BorderThickness="{Binding RowBorderThickness}">
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                          <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="{Binding ShareName}" Classes="mac-settings-row-title" />
+                            <TextBlock Text="{Binding TargetSummary}" Classes="mac-settings-row-desc" />
+                          </StackPanel>
+                          <Button Grid.Column="1"
+                                  Classes="mac-secondary"
+                                  VerticalAlignment="Center"
+                                  IsVisible="{Binding IsMounted}"
+                                  Tag="{Binding}"
+                                  Content="{l10n:Loc CloudDriveOpenExplorerButton.Content}"
+                                  Click="OpenDriveButton_Click" />
+                          <Button Grid.Column="2"
+                                  Classes="mac-primary"
+                                  VerticalAlignment="Center"
+                                  IsVisible="{Binding CanMount}"
+                                  Tag="{Binding}"
+                                  Content="{l10n:Loc CloudDriveMountButton.Content}"
+                                  Click="MountShareButton_Click" />
+                          <Button Grid.Column="2"
+                                  Classes="mac-danger"
+                                  VerticalAlignment="Center"
+                                  IsVisible="{Binding IsMounted}"
+                                  Tag="{Binding}"
+                                  Content="{l10n:Loc CloudDriveUnmountButton.Content}"
+                                  Click="UnmountShareButton_Click" />
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- 7. 安全与关于 -->
+          <StackPanel x:Name="SecuritySection" IsVisible="False" Spacing="14">
+            <!-- 受信任的自签名证书 -->
+            <Border Classes="mac-settings-card">
+              <StackPanel Spacing="0">
+                <Border Classes="mac-settings-header">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                      <PathIcon Width="15" Height="15" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Shield}" />
+                      <TextBlock Text="{l10n:Loc SettingsTrustedCertsTitle}" Classes="mac-settings-card-title" />
+                    </StackPanel>
+                    <Button Grid.Column="1"
+                            Classes="mac-secondary"
+                            VerticalAlignment="Center"
+                            Content="{l10n:Loc FilesRefreshButton.Content}"
+                            Click="RefreshTrustedCertsButton_Click"
+                            AutomationProperties.AutomationId="SettingsRefreshCertsButton" />
+                  </Grid>
+                </Border>
+
+                <Border x:Name="TrustedCertsEmptyRow" Classes="mac-settings-row last" IsVisible="False">
+                  <TextBlock Text="{l10n:Loc SettingsTrustedCertsEmpty}" Classes="mac-muted" />
+                </Border>
+
+                <ItemsControl x:Name="TrustedCertsList" AutomationProperties.AutomationId="SettingsTrustedCertsList">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border Classes="mac-settings-row" BorderThickness="{Binding RowBorderThickness}">
+                        <StackPanel Spacing="6">
+                          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Text="{Binding HostPortKey}" Classes="mac-settings-row-title" VerticalAlignment="Center" />
+                            <Button Grid.Column="1"
+                                    Classes="mac-secondary"
+                                    Tag="{Binding FormattedFingerprint}"
+                                    Content="{l10n:Loc ActionCopy}"
+                                    Click="CopyCertFingerprintButton_Click" />
+                            <Button Grid.Column="2"
+                                    Classes="mac-danger"
+                                    Tag="{Binding HostPortKey}"
+                                    Content="{l10n:Loc SettingsRevokeCertButton}"
+                                    Click="RevokeCertButton_Click" />
+                          </Grid>
+                          <SelectableTextBlock Text="{Binding FormattedFingerprint}"
+                                               FontFamily="Consolas, Cascadia Mono, Courier New"
+                                               FontSize="11.5"
+                                               TextWrapping="Wrap"
+                                               Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+
+            <!-- 快捷键速查表 -->
+            <Border Classes="mac-settings-card">
+              <StackPanel Spacing="0">
+                <Border Classes="mac-settings-header">
+                  <TextBlock Text="{l10n:Loc SettingsShortcutsTitle}" Classes="mac-settings-card-title" />
+                </Border>
+
+                <ItemsControl x:Name="ShortcutsList">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border Classes="mac-kv-row" BorderThickness="{Binding RowBorderThickness}">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                          <TextBlock Grid.Column="0" Text="{Binding Description}" Classes="mac-kv-label" />
+                          <Border Grid.Column="1"
+                                  HorizontalAlignment="Right"
+                                  CornerRadius="6"
+                                  Padding="9,3"
+                                  Background="{DynamicResource LanStashCardBrush}"
+                                  BorderBrush="{DynamicResource LanStashCardBorderBrush}"
+                                  BorderThickness="1">
+                            <TextBlock Text="{Binding Keys}"
+                                       FontFamily="Consolas, Cascadia Mono"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                          </Border>
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+
+            <!-- 关于信息 -->
+            <Border Classes="mac-settings-card">
+              <StackPanel Spacing="0">
+                <Border Classes="mac-settings-header">
+                  <TextBlock Text="{l10n:Loc SettingsAboutTitle}" Classes="mac-settings-card-title" />
+                </Border>
+
+                <Border Classes="mac-kv-row">
+                  <Grid ColumnDefinitions="150,*" ColumnSpacing="12">
+                    <TextBlock Grid.Column="0" Text="{l10n:Loc SettingsAboutAppLabel}" Classes="mac-kv-label" />
+                    <TextBlock x:Name="AboutVersionText" Grid.Column="1" Classes="mac-kv-value" />
+                  </Grid>
+                </Border>
+
+                <Border Classes="mac-kv-row">
+                  <Grid ColumnDefinitions="150,*" ColumnSpacing="12">
+                    <TextBlock Grid.Column="0" Text="{l10n:Loc SettingsAboutRuntimeLabel}" Classes="mac-kv-label" />
+                    <TextBlock x:Name="AboutRuntimeText" Grid.Column="1" Classes="mac-kv-value" />
+                  </Grid>
+                </Border>
+
+                <Border Classes="mac-kv-row last">
+                  <Grid ColumnDefinitions="150,*,Auto" ColumnSpacing="12">
+                    <TextBlock Grid.Column="0" Text="{l10n:Loc SettingsAboutDataDirLabel}" Classes="mac-kv-label" />
+                    <SelectableTextBlock x:Name="AboutDataDirText"
+                                         Grid.Column="1"
+                                         Classes="mac-kv-value"
+                                         FontSize="12"
+                                         VerticalAlignment="Center"
+                                         TextWrapping="Wrap" />
+                    <Button Grid.Column="2"
+                            Classes="mac-secondary"
+                            VerticalAlignment="Center"
+                            Content="{l10n:Loc CloudDriveOpenExplorerButton.Content}"
+                            Click="OpenDataDirButton_Click" />
+                  </Grid>
+                </Border>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+  </Grid>
+</UserControl>

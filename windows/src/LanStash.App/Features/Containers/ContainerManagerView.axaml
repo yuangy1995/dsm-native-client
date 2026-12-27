@@ -1,0 +1,702 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l10n="using:LanStash.App.Localization"
+             xmlns:icons="using:LanStash.App.Common"
+             x:Class="LanStash.App.Features.Containers.ContainerManagerView">
+  <UserControl.Styles>
+    <!-- 空闲 CPU 占位符（—）采用中性灰，仅在有真实数值时切换主题强调色（零冻结画刷） -->
+    <Style Selector="TextBlock.container-cpu-text">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashMutedTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.container-cpu-text.active">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashAccentTextBrush}" />
+    </Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,Auto,Auto,*">
+    <!-- 顶部标题栏 -->
+    <Border Grid.Row="0"
+            Height="52"
+            Padding="18,0"
+            BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+            BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <PathIcon Width="16" Height="16" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Container}" />
+          <TextBlock Text="{l10n:Loc SidebarContainersLabel.Text}"
+                     FontSize="15.5"
+                     FontWeight="SemiBold"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+        </StackPanel>
+
+        <Button x:Name="RefreshButton"
+                Grid.Column="1"
+                Classes="mac-secondary"
+                Click="RefreshButton_Click"
+                AutomationProperties.AutomationId="ContainerRefreshButton">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Refresh}" />
+            <TextBlock Text="{l10n:Loc FilesRefreshButton.Content}" FontSize="12.5" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </Grid>
+    </Border>
+
+    <!-- 6 个交互分区胶囊导航栏 -->
+    <Border Grid.Row="1"
+            Padding="18,10"
+            BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+            BorderThickness="0,0,0,1">
+      <WrapPanel Orientation="Horizontal">
+        <Button x:Name="PaneOverviewBtn" Classes="mac-pill-tab active" Margin="0,0,8,4" Tag="Overview" Content="{l10n:Loc ContainerPaneOverview}" Click="PaneTab_Click" AutomationProperties.AutomationId="ContainerPaneOverviewBtn" />
+        <Button x:Name="PaneContainersBtn" Classes="mac-pill-tab" Margin="0,0,8,4" Tag="Containers" Content="{l10n:Loc ContainersPaneContainers.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="ContainerPaneContainersBtn" />
+        <Button x:Name="PaneImagesBtn" Classes="mac-pill-tab" Margin="0,0,8,4" Tag="Images" Content="{l10n:Loc ContainersPaneImages.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="ContainerPaneImagesBtn" />
+        <Button x:Name="PaneNetworksBtn" Classes="mac-pill-tab" Margin="0,0,8,4" Tag="Networks" Content="{l10n:Loc ContainersPaneNetworks.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="ContainerPaneNetworksBtn" />
+        <Button x:Name="PaneProjectsBtn" Classes="mac-pill-tab" Margin="0,0,8,4" Tag="Projects" Content="{l10n:Loc ContainersPaneProjects.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="ContainerPaneProjectsBtn" />
+        <Button x:Name="PaneEventsBtn" Classes="mac-pill-tab" Margin="0,0,0,4" Tag="Events" Content="{l10n:Loc ContainerPaneEvents}" Click="PaneTab_Click" AutomationProperties.AutomationId="ContainerPaneEventsBtn" />
+      </WrapPanel>
+    </Border>
+
+    <!-- 上下文敏感操作栏（按当前分区动态显示，避免跨页灰置占位） -->
+    <Border x:Name="ContextToolbarHost"
+            Grid.Row="2"
+            IsVisible="False"
+            Padding="18,10"
+            BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+            BorderThickness="0,0,0,1">
+      <Grid>
+        <!-- 容器页工具栏：搜索 + 状态筛选 + 启停重启/日志/详情/删除 -->
+        <Grid x:Name="ContainersToolbar" IsVisible="False" RowDefinitions="Auto,Auto" RowSpacing="8">
+          <Grid Grid.Row="0" ColumnDefinitions="240,*,Auto" ColumnSpacing="10">
+            <TextBox x:Name="ContainerSearchBox"
+                     Grid.Column="0"
+                     Classes="mac-search"
+                     PlaceholderText="{l10n:Loc ContainerSearchPlaceholder}"
+                     TextChanged="ContainerSearchBox_TextChanged"
+                     AutomationProperties.AutomationId="ContainerSearchBox" />
+
+            <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+              <Button x:Name="FilterAllBtn" Classes="mac-pill active" Margin="0,0,6,2" Tag="All" Content="{l10n:Loc ContainerFilterAll}" Click="ContainerFilter_Click" AutomationProperties.AutomationId="ContainerFilterAllBtn" />
+              <Button x:Name="FilterRunningBtn" Classes="mac-pill" Margin="0,0,6,2" Tag="Running" Content="{l10n:Loc StatusRunning}" Click="ContainerFilter_Click" AutomationProperties.AutomationId="ContainerFilterRunningBtn" />
+              <Button x:Name="FilterStoppedBtn" Classes="mac-pill" Margin="0,0,6,2" Tag="Stopped" Content="{l10n:Loc StatusStopped}" Click="ContainerFilter_Click" AutomationProperties.AutomationId="ContainerFilterStoppedBtn" />
+              <Button x:Name="FilterOtherBtn" Classes="mac-pill" Margin="0,0,0,2" Tag="Other" Content="{l10n:Loc ContainerFilterOther}" Click="ContainerFilter_Click" AutomationProperties.AutomationId="ContainerFilterOtherBtn" />
+            </WrapPanel>
+          </Grid>
+
+          <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+            <WrapPanel Grid.Column="0" Orientation="Horizontal">
+              <Button x:Name="StartButton" Classes="mac-secondary" Margin="0,0,6,0" IsEnabled="False" Click="StartButton_Click" AutomationProperties.AutomationId="ContainerStartButton">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Play}" />
+                  <TextBlock Text="{l10n:Loc ContainersStartButton.Content}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button x:Name="StopButton" Classes="mac-secondary" Margin="0,0,6,0" IsEnabled="False" Click="StopButton_Click" AutomationProperties.AutomationId="ContainerStopButton">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Stop}" />
+                  <TextBlock Text="{l10n:Loc ContainersStopButton.Content}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button x:Name="RestartButton" Classes="mac-secondary" Margin="0,0,6,0" IsEnabled="False" Click="RestartButton_Click" AutomationProperties.AutomationId="ContainerRestartButton">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Refresh}" />
+                  <TextBlock Text="{l10n:Loc ContainersRestartButton.Content}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button x:Name="LogsButton" Classes="mac-secondary" Margin="0,0,6,0" IsEnabled="False" Click="LogsButton_Click" AutomationProperties.AutomationId="ContainerLogsButton">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Log}" />
+                  <TextBlock Text="{l10n:Loc ContainerActionLogs}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button x:Name="DetailsButton" Classes="mac-secondary" Margin="0,0,6,0" IsEnabled="False" Click="DetailsButton_Click" AutomationProperties.AutomationId="ContainerDetailsButton">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Info}" />
+                  <TextBlock Text="{l10n:Loc ContainerActionDetails}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </WrapPanel>
+
+            <Button x:Name="DeleteButton"
+                    Grid.Column="2"
+                    Classes="mac-danger"
+                    IsEnabled="False"
+                    Content="{l10n:Loc ActionDeleteButton.Content}"
+                    Click="DeleteButton_Click"
+                    AutomationProperties.AutomationId="ContainerDeleteButton" />
+          </Grid>
+        </Grid>
+
+        <!-- 映像页工具栏：搜索 + 拉取映像 + 删除映像 -->
+        <Grid x:Name="ImagesToolbar" IsVisible="False" ColumnDefinitions="260,*,Auto" ColumnSpacing="10">
+          <TextBox x:Name="ImageSearchBox"
+                   Grid.Column="0"
+                   Classes="mac-search"
+                   PlaceholderText="{l10n:Loc ContainerImageSearchPlaceholder}"
+                   TextChanged="ImageSearchBox_TextChanged"
+                   AutomationProperties.AutomationId="ContainerImageSearchBox" />
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+            <Button x:Name="PullImageButton" Classes="mac-primary" Click="PullImageButton_Click" AutomationProperties.AutomationId="ContainerPullImageButton">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Download}" />
+                <TextBlock Text="{l10n:Loc ContainerActionPullImage}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="DeleteImageButton" Classes="mac-danger" IsEnabled="False" Content="{l10n:Loc ActionDeleteButton.Content}" Click="DeleteImageButton_Click" AutomationProperties.AutomationId="ContainerDeleteImageButton" />
+          </StackPanel>
+        </Grid>
+
+        <!-- 网络页工具栏：创建网络 + 删除网络 -->
+        <Grid x:Name="NetworksToolbar" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <TextBlock Grid.Column="0"
+                     Text="{l10n:Loc ContainerNetworksToolbarHint}"
+                     FontSize="12.5"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+            <Button x:Name="CreateNetworkButton" Classes="mac-primary" Click="CreateNetworkButton_Click" AutomationProperties.AutomationId="ContainerCreateNetworkButton">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Plus}" />
+                <TextBlock Text="{l10n:Loc ContainerActionCreateNetwork}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="DeleteNetworkButton" Classes="mac-danger" IsEnabled="False" Content="{l10n:Loc ActionDeleteButton.Content}" Click="DeleteNetworkButton_Click" AutomationProperties.AutomationId="ContainerDeleteNetworkButton" />
+          </StackPanel>
+        </Grid>
+
+        <!-- 事件日志工具栏：关键词搜索 + 级别筛选 -->
+        <Grid x:Name="EventsToolbar" IsVisible="False" ColumnDefinitions="260,*,Auto" ColumnSpacing="10">
+          <TextBox x:Name="EventsSearchBox"
+                   Grid.Column="0"
+                   Classes="mac-search"
+                   PlaceholderText="{l10n:Loc ContainerEventsSearchPlaceholder}"
+                   TextChanged="EventsSearchBox_TextChanged"
+                   AutomationProperties.AutomationId="ContainerEventsSearchBox" />
+          <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button x:Name="EventFilterAllBtn" Classes="mac-pill active" Margin="0,0,6,2" Tag="All" Content="{l10n:Loc ContainerFilterAll}" Click="EventFilter_Click" AutomationProperties.AutomationId="ContainerEventFilterAllBtn" />
+            <Button x:Name="EventFilterInfoBtn" Classes="mac-pill" Margin="0,0,6,2" Tag="Info" Content="{l10n:Loc ContainerSeverityInfo}" Click="EventFilter_Click" AutomationProperties.AutomationId="ContainerEventFilterInfoBtn" />
+            <Button x:Name="EventFilterWarnBtn" Classes="mac-pill" Margin="0,0,6,2" Tag="Warning" Content="{l10n:Loc ContainerSeverityWarning}" Click="EventFilter_Click" AutomationProperties.AutomationId="ContainerEventFilterWarnBtn" />
+            <Button x:Name="EventFilterErrBtn" Classes="mac-pill" Margin="0,0,0,2" Tag="Error" Content="{l10n:Loc ContainerSeverityError}" Click="EventFilter_Click" AutomationProperties.AutomationId="ContainerEventFilterErrBtn" />
+          </WrapPanel>
+        </Grid>
+      </Grid>
+    </Border>
+
+    <!-- 主内容区（完整覆盖 加载 / 错误 / 空内容 / 筛选空 / 6 个正常分区） -->
+    <Grid Grid.Row="3" Margin="18,12">
+      <!-- 状态 1：加载中 -->
+      <StackPanel x:Name="LoadingPanel" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+        <ProgressBar IsIndeterminate="True" Width="180" Height="4" />
+        <TextBlock Text="{l10n:Loc ContainerLoadingState}" FontSize="13" HorizontalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+      </StackPanel>
+
+      <!-- 状态 2：错误态（提供重试入口） -->
+      <StackPanel x:Name="ErrorPanel" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" MaxWidth="440">
+        <PathIcon Width="28" Height="28" Foreground="{DynamicResource LanStashDangerBrush}" Data="{x:Static icons:MacIcons.Error}" />
+        <TextBlock x:Name="ErrorText" FontSize="13.5" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+        <Button Classes="mac-primary" HorizontalAlignment="Center" Content="{l10n:Loc ActionRetry}" Click="RefreshButton_Click" AutomationProperties.AutomationId="ContainerErrorRetryButton" />
+      </StackPanel>
+
+      <!-- 状态 3：空内容态 -->
+      <StackPanel x:Name="EmptyStatePanel" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="420">
+        <PathIcon Width="30" Height="30" Foreground="{DynamicResource LanStashMutedTextBrush}" Data="{x:Static icons:MacIcons.Container}" />
+        <TextBlock x:Name="EmptyStateText" Text="{l10n:Loc ContainersEmptyState}" FontSize="13.5" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+        <Button x:Name="EmptyActionButton" IsVisible="False" Classes="mac-primary" HorizontalAlignment="Center" Click="EmptyActionButton_Click" AutomationProperties.AutomationId="ContainerEmptyActionButton" />
+      </StackPanel>
+
+      <!-- 状态 4：筛选后为空态 -->
+      <StackPanel x:Name="FilteredEmptyPanel" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" MaxWidth="420">
+        <PathIcon Width="28" Height="28" Foreground="{DynamicResource LanStashMutedTextBrush}" Data="{x:Static icons:MacIcons.Filter}" />
+        <TextBlock Text="{l10n:Loc ContainerFilteredEmptyState}" FontSize="13.5" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+        <Button Classes="mac-secondary" HorizontalAlignment="Center" Content="{l10n:Loc ContainerResetFilterButton}" Click="ResetFilterButton_Click" AutomationProperties.AutomationId="ContainerResetFilterButton" />
+      </StackPanel>
+
+      <!-- 1. 总览面板（4 张 KPI 卡片 + 快捷跳转） -->
+      <ScrollViewer x:Name="OverviewPanel" IsVisible="False" VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="16" Margin="0,0,14,12">
+          <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="12">
+            <Border Grid.Column="0" Classes="mac-card" Padding="16">
+              <StackPanel Spacing="10">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <PathIcon Width="16" Height="16" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Container}" />
+                  <TextBlock Text="{l10n:Loc ContainersPaneContainers.Content}" FontSize="12.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock x:Name="OverviewContainersCountText" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                <TextBlock x:Name="OverviewContainersSubText" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextWrapping="Wrap" />
+                <Button Classes="mac-secondary" HorizontalAlignment="Left" Tag="Containers" Content="{l10n:Loc ContainerJumpOpen}" Click="QuickJump_Click" AutomationProperties.AutomationId="ContainerOverviewJumpContainers" />
+              </StackPanel>
+            </Border>
+
+            <Border Grid.Column="1" Classes="mac-card" Padding="16">
+              <StackPanel Spacing="10">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <PathIcon Width="16" Height="16" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Layers}" />
+                  <TextBlock Text="{l10n:Loc ContainersPaneImages.Content}" FontSize="12.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock x:Name="OverviewImagesCountText" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                <TextBlock x:Name="OverviewImagesSubText" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextWrapping="Wrap" />
+                <Button Classes="mac-secondary" HorizontalAlignment="Left" Tag="Images" Content="{l10n:Loc ContainerJumpOpen}" Click="QuickJump_Click" AutomationProperties.AutomationId="ContainerOverviewJumpImages" />
+              </StackPanel>
+            </Border>
+
+            <Border Grid.Column="2" Classes="mac-card" Padding="16">
+              <StackPanel Spacing="10">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <PathIcon Width="16" Height="16" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Globe}" />
+                  <TextBlock Text="{l10n:Loc ContainersPaneNetworks.Content}" FontSize="12.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock x:Name="OverviewNetworksCountText" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                <TextBlock x:Name="OverviewNetworksSubText" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextWrapping="Wrap" />
+                <Button Classes="mac-secondary" HorizontalAlignment="Left" Tag="Networks" Content="{l10n:Loc ContainerJumpOpen}" Click="QuickJump_Click" AutomationProperties.AutomationId="ContainerOverviewJumpNetworks" />
+              </StackPanel>
+            </Border>
+
+            <Border Grid.Column="3" Classes="mac-card" Padding="16">
+              <StackPanel Spacing="10">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <PathIcon Width="16" Height="16" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Folder}" />
+                  <TextBlock Text="{l10n:Loc ContainersPaneProjects.Content}" FontSize="12.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock x:Name="OverviewProjectsCountText" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                <TextBlock x:Name="OverviewProjectsSubText" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextWrapping="Wrap" />
+                <Button Classes="mac-secondary" HorizontalAlignment="Left" Tag="Projects" Content="{l10n:Loc ContainerJumpOpen}" Click="QuickJump_Click" AutomationProperties.AutomationId="ContainerOverviewJumpProjects" />
+              </StackPanel>
+            </Border>
+          </Grid>
+
+          <!-- 运行中容器快捷表（名称 / 映像 / 运行时长 / CPU / 内存 / 端口 / 快捷操作） -->
+          <Border Classes="mac-card" Padding="16">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <TextBlock Grid.Column="0"
+                           Text="{l10n:Loc ContainerOverviewRunningTitle}"
+                           FontSize="14"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                <Button Grid.Column="1"
+                        Classes="mac-ghost"
+                        Tag="Containers"
+                        Content="{l10n:Loc ContainerJumpOpen}"
+                        Click="QuickJump_Click"
+                        AutomationProperties.AutomationId="ContainerOverviewRunningJumpBtn" />
+              </Grid>
+
+              <TextBlock x:Name="OverviewRunningEmptyText"
+                         Text="{l10n:Loc ContainerOverviewRunningEmpty}"
+                         FontSize="12.5"
+                         IsVisible="False"
+                         Foreground="{DynamicResource LanStashMutedTextBrush}" />
+
+              <StackPanel x:Name="OverviewRunningTableContainer" Spacing="4">
+                <Border Padding="8,4"
+                        BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+                        BorderThickness="0,0,0,1">
+                  <Grid ColumnDefinitions="1.2*,1.1*,168,68,112,132,104" ColumnSpacing="12">
+                    <TextBlock Grid.Column="0" Text="{l10n:Loc ContainerColName}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    <TextBlock Grid.Column="1" Text="{l10n:Loc ContainerColImage}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    <TextBlock Grid.Column="2" Text="{l10n:Loc ContainerColUptime}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    <TextBlock Grid.Column="3" Text="{l10n:Loc ContainerColCpu}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Right" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    <TextBlock Grid.Column="4" Text="{l10n:Loc ContainerColMemory}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Right" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    <TextBlock Grid.Column="5" Margin="8,0,0,0" Text="{l10n:Loc ContainerColPorts}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    <TextBlock Grid.Column="6" Text="{l10n:Loc ContainerColActions}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Right" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  </Grid>
+                </Border>
+
+                <ItemsControl x:Name="OverviewRunningContainersList" AutomationProperties.AutomationId="ContainerOverviewRunningList">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border Classes="mac-zebra-row" Padding="8,6">
+                        <Grid ColumnDefinitions="1.2*,1.1*,168,68,112,132,104" ColumnSpacing="12">
+                          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <Ellipse Width="7" Height="7" Fill="{DynamicResource LanStashSuccessBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                          </StackPanel>
+                          <TextBlock Grid.Column="1" Text="{Binding Image}" ToolTip.Tip="{Binding Image}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                          <TextBlock Grid.Column="2" Text="{Binding UptimeDisplay}" ToolTip.Tip="{Binding UptimeDisplay}" FontSize="11.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                          <TextBlock Grid.Column="3" Text="{Binding CpuText}" FontSize="12" FontWeight="Medium" HorizontalAlignment="Right" VerticalAlignment="Center" Classes="container-cpu-text" Classes.active="{Binding HasCpuStats}" />
+                          <TextBlock Grid.Column="4" Text="{Binding MemoryText}" ToolTip.Tip="{Binding MemoryTooltip}" FontSize="11.5" HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                          <TextBlock Grid.Column="5" Margin="8,0,0,0" Text="{Binding PortsSummary}" ToolTip.Tip="{Binding PortsSummary}" FontSize="11.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                          <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Button Classes="mac-icon-btn"
+                                    Width="28" Height="28"
+                                    Tag="{Binding Item}"
+                                    Click="RowStopButton_Click"
+                                    ToolTip.Tip="{l10n:Loc ContainersStopButton.Content}"
+                                    AutomationProperties.Name="{l10n:Loc ContainersStopButton.Content}"
+                                    AutomationProperties.AutomationId="ContainerOverviewQuickStopButton">
+                              <PathIcon Width="11" Height="11" Data="{x:Static icons:MacIcons.Stop}" />
+                            </Button>
+                            <Button Classes="mac-icon-btn"
+                                    Width="28" Height="28"
+                                    Tag="{Binding Item}"
+                                    Click="RowRestartButton_Click"
+                                    ToolTip.Tip="{l10n:Loc ContainersRestartButton.Content}"
+                                    AutomationProperties.Name="{l10n:Loc ContainersRestartButton.Content}"
+                                    AutomationProperties.AutomationId="ContainerOverviewQuickRestartButton">
+                              <PathIcon Width="11" Height="11" Data="{x:Static icons:MacIcons.Refresh}" />
+                            </Button>
+                            <Button Classes="mac-icon-btn"
+                                    Width="28" Height="28"
+                                    Tag="{Binding Item}"
+                                    Click="RowLogsButton_Click"
+                                    ToolTip.Tip="{l10n:Loc ContainerActionLogs}"
+                                    AutomationProperties.Name="{l10n:Loc ContainerActionLogs}"
+                                    AutomationProperties.AutomationId="ContainerOverviewQuickLogsButton">
+                              <PathIcon Width="11" Height="11" Data="{x:Static icons:MacIcons.Log}" />
+                            </Button>
+                          </StackPanel>
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- 最近 5 条套件事件日志 -->
+          <Border Classes="mac-card" Padding="16">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <TextBlock Grid.Column="0"
+                           Text="{l10n:Loc ContainerOverviewRecentEventsTitle}"
+                           FontSize="14"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                <Button Grid.Column="1"
+                        Classes="mac-ghost"
+                        Tag="Events"
+                        Content="{l10n:Loc ContainerOverviewViewAllEvents}"
+                        Click="QuickJump_Click"
+                        AutomationProperties.AutomationId="ContainerOverviewRecentEventsJumpBtn" />
+              </Grid>
+
+              <TextBlock x:Name="OverviewRecentEventsEmptyText"
+                         Text="{l10n:Loc ContainerOverviewRecentEventsEmpty}"
+                         FontSize="12.5"
+                         IsVisible="False"
+                         Foreground="{DynamicResource LanStashMutedTextBrush}" />
+
+              <ItemsControl x:Name="OverviewRecentEventsList" AutomationProperties.AutomationId="ContainerOverviewRecentEventsList">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Classes="mac-zebra-row" Padding="8,6">
+                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                        <Grid Grid.Column="0" VerticalAlignment="Center">
+                          <Border CornerRadius="5" Padding="6,2" Background="{DynamicResource LanStashDangerSoftBrush}" IsVisible="{Binding IsError}">
+                            <TextBlock Text="{Binding SeverityLabel}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashDangerBrush}" />
+                          </Border>
+                          <Border CornerRadius="5" Padding="6,2" Background="{DynamicResource LanStashWarningSoftBrush}" IsVisible="{Binding IsWarning}">
+                            <TextBlock Text="{Binding SeverityLabel}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashWarningBrush}" />
+                          </Border>
+                          <Border CornerRadius="5" Padding="6,2" Background="{DynamicResource LanStashAccentSoftBrush}" IsVisible="{Binding IsInfo}">
+                            <TextBlock Text="{Binding SeverityLabel}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                          </Border>
+                        </Grid>
+                        <TextBlock Grid.Column="1" Text="{Binding Message}" FontSize="12.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                        <TextBlock Grid.Column="2" Text="{Binding MetaSummary}" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <Border Classes="mac-card" Padding="16">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <StackPanel Grid.Column="0" Spacing="4">
+                <TextBlock Text="{l10n:Loc ContainerOverviewQuickActionsTitle}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                <TextBlock Text="{l10n:Loc ContainerOverviewQuickActionsSubtitle}" FontSize="12.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextWrapping="Wrap" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button Classes="mac-primary" Content="{l10n:Loc ContainerActionPullImage}" Click="PullImageButton_Click" AutomationProperties.AutomationId="ContainerOverviewPullButton" />
+                <Button Classes="mac-secondary" Content="{l10n:Loc ContainerActionCreateNetwork}" Click="CreateNetworkButton_Click" AutomationProperties.AutomationId="ContainerOverviewCreateNetButton" />
+                <Button Classes="mac-secondary" Tag="Events" Content="{l10n:Loc ContainerPaneEvents}" Click="QuickJump_Click" AutomationProperties.AutomationId="ContainerOverviewJumpEvents" />
+              </StackPanel>
+            </Grid>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- 2. 容器列表（完整右键菜单 + 主题响应状态点） -->
+      <ListBox x:Name="ContainersList"
+               IsVisible="False"
+               Background="Transparent"
+               SelectionChanged="ContainersList_SelectionChanged"
+               AutomationProperties.AutomationId="ContainerListBox">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="mac-card" Padding="14,11" Margin="0,4">
+              <Border.ContextMenu>
+                <ContextMenu>
+                  <MenuItem Header="{l10n:Loc ContainersStartButton.Content}" IsEnabled="{Binding CanStart}" Tag="{Binding Item}" Click="ContextStart_Click" />
+                  <MenuItem Header="{l10n:Loc ContainersStopButton.Content}" IsEnabled="{Binding CanStop}" Tag="{Binding Item}" Click="ContextStop_Click" />
+                  <MenuItem Header="{l10n:Loc ContainersRestartButton.Content}" Tag="{Binding Item}" Click="ContextRestart_Click" />
+                  <Separator />
+                  <MenuItem Header="{l10n:Loc ContainerActionLogs}" Tag="{Binding Item}" Click="ContextLogs_Click" />
+                  <MenuItem Header="{l10n:Loc ContainerActionDetails}" Tag="{Binding Item}" Click="ContextDetails_Click" />
+                  <Separator />
+                  <MenuItem Header="{l10n:Loc ActionDeleteButton.Content}" Tag="{Binding Item}" Click="ContextDelete_Click" />
+                </ContextMenu>
+              </Border.ContextMenu>
+              <Grid ColumnDefinitions="Auto,*,72,110,Auto,Auto" ColumnSpacing="12">
+                <!-- 使用 DynamicResource 与布尔可见性切换，杜绝冻结画刷 -->
+                <Grid Grid.Column="0" Width="10" Height="10" VerticalAlignment="Center">
+                  <Ellipse Width="9" Height="9" Fill="{DynamicResource LanStashSuccessBrush}" IsVisible="{Binding IsRunning}" />
+                  <Ellipse Width="9" Height="9" Fill="{DynamicResource LanStashWarningBrush}" IsVisible="{Binding IsPausedOrRestarting}" />
+                  <Ellipse Width="9" Height="9" Fill="{DynamicResource LanStashMutedTextBrush}" IsVisible="{Binding IsStopped}" />
+                  <Ellipse Width="9" Height="9" Fill="{DynamicResource LanStashDangerBrush}" IsVisible="{Binding IsOtherState}" />
+                </Grid>
+
+                <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                  <WrapPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashPrimaryTextBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <Border CornerRadius="5" Padding="6,1" Margin="0,0,6,0" Background="{DynamicResource LanStashWarningSoftBrush}" IsVisible="{Binding IsPackageManaged}">
+                      <TextBlock Text="{l10n:Loc ContainerBadgePackage}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashWarningBrush}" />
+                    </Border>
+                    <Border CornerRadius="5" Padding="6,1" Margin="0,0,6,0" Background="{DynamicResource LanStashAccentSoftBrush}" IsVisible="{Binding HasComposeProject}">
+                      <TextBlock Text="{Binding ComposeProjectBadge}" FontSize="10.5" FontWeight="Medium" Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                    </Border>
+                  </WrapPanel>
+                  <TextBlock Text="{Binding Subtitle}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding NetworkAndPortsLine}" IsVisible="{Binding HasNetworkOrPorts}" FontSize="11.5" Foreground="{DynamicResource LanStashMutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+
+                <!-- 实时 CPU %（能力不支持或未运行时静默显示中性灰“—”） -->
+                <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" Spacing="1">
+                  <TextBlock Text="{l10n:Loc ContainerColCpu}" FontSize="10.5" HorizontalAlignment="Right" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                  <TextBlock Text="{Binding CpuText}" FontSize="12.5" FontWeight="SemiBold" HorizontalAlignment="Right" Classes="container-cpu-text" Classes.active="{Binding HasCpuStats}" />
+                </StackPanel>
+
+                <!-- 实时内存占用（Used / Limit） -->
+                <StackPanel Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Right" Spacing="1">
+                  <TextBlock Text="{l10n:Loc ContainerColMemory}" FontSize="10.5" HorizontalAlignment="Right" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                  <TextBlock Text="{Binding MemoryText}" ToolTip.Tip="{Binding MemoryTooltip}" FontSize="12" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <Border CornerRadius="6" Padding="8,3" Background="{DynamicResource LanStashSuccessSoftBrush}" IsVisible="{Binding IsRunning}">
+                    <TextBlock Text="{Binding LocalizedState}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashSuccessBrush}" />
+                  </Border>
+                  <Border CornerRadius="6" Padding="8,3" Background="{DynamicResource LanStashWarningSoftBrush}" IsVisible="{Binding IsPausedOrRestarting}">
+                    <TextBlock Text="{Binding LocalizedState}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashWarningBrush}" />
+                  </Border>
+                  <Border CornerRadius="6" Padding="8,3" Background="{DynamicResource LanStashCardBrush}" IsVisible="{Binding IsStopped}">
+                    <TextBlock Text="{Binding LocalizedState}" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  </Border>
+                  <Border CornerRadius="6" Padding="8,3" Background="{DynamicResource LanStashDangerSoftBrush}" IsVisible="{Binding IsOtherState}">
+                    <TextBlock Text="{Binding LocalizedState}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashDangerBrush}" />
+                  </Border>
+                </StackPanel>
+
+                <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                  <Button Classes="mac-icon-btn"
+                          Tag="{Binding Item}"
+                          Click="RowLogsButton_Click"
+                          ToolTip.Tip="{l10n:Loc ContainerActionLogs}"
+                          AutomationProperties.Name="{l10n:Loc ContainerActionLogs}"
+                          AutomationProperties.AutomationId="ContainerRowLogsButton">
+                    <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Log}" />
+                  </Button>
+                  <Button Classes="mac-icon-btn"
+                          Tag="{Binding Item}"
+                          Click="RowDetailsButton_Click"
+                          ToolTip.Tip="{l10n:Loc ContainerActionDetails}"
+                          AutomationProperties.Name="{l10n:Loc ContainerActionDetails}"
+                          AutomationProperties.AutomationId="ContainerRowDetailsButton">
+                    <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Info}" />
+                  </Button>
+                </StackPanel>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+      <!-- 3. 映像列表 -->
+      <ListBox x:Name="ImagesList"
+               IsVisible="False"
+               Background="Transparent"
+               SelectionChanged="ImagesList_SelectionChanged"
+               AutomationProperties.AutomationId="ContainerImagesListBox">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="mac-card" Padding="14,11" Margin="0,4">
+              <Border.ContextMenu>
+                <ContextMenu>
+                  <MenuItem Header="{l10n:Loc ActionDeleteButton.Content}" Tag="{Binding Item}" Click="ContextDeleteImage_Click" />
+                </ContextMenu>
+              </Border.ContextMenu>
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
+                <Border Grid.Column="0" Width="34" Height="34" CornerRadius="8" Background="{DynamicResource LanStashAccentSoftBrush}">
+                  <PathIcon Width="16" Height="16" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Layers}" />
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                  <WrapPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding Repository}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashPrimaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <Border CornerRadius="6" Padding="7,2" Margin="0,0,6,0" Background="{DynamicResource LanStashSuccessSoftBrush}" IsVisible="{Binding IsInUse}">
+                      <TextBlock Text="{Binding UsageBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource LanStashSuccessBrush}" />
+                    </Border>
+                    <Border CornerRadius="6" Padding="7,2" Margin="0,0,6,0" Background="{DynamicResource LanStashCardBrush}" IsVisible="{Binding IsUnused}">
+                      <TextBlock Text="{Binding UsageBadgeText}" FontSize="11" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                    </Border>
+                    <Border CornerRadius="6" Padding="7,2" Background="{DynamicResource LanStashWarningSoftBrush}" IsVisible="{Binding Upgradable}">
+                      <TextBlock Text="{l10n:Loc ContainerImageUpgradableBadge}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource LanStashWarningBrush}" />
+                    </Border>
+                  </WrapPanel>
+                  <TextBlock Text="{Binding TagsSummary}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding MetaLine}" ToolTip.Tip="{Binding DigestTooltip}" IsVisible="{Binding HasMetaLine}" FontSize="11.5" Foreground="{DynamicResource LanStashMutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="{Binding SizeText}" ToolTip.Tip="{Binding DigestTooltip}" FontSize="12.5" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+      <!-- 4. 网络分栏（左侧网络列表 + 右侧选中网络详情面板） -->
+      <Grid x:Name="NetworksSplitGrid" IsVisible="False" ColumnDefinitions="*,340" ColumnSpacing="14">
+        <ListBox x:Name="NetworksList"
+                 Grid.Column="0"
+                 Background="Transparent"
+                 SelectionChanged="NetworksList_SelectionChanged"
+                 AutomationProperties.AutomationId="ContainerNetworksListBox">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <Border Classes="mac-card" Padding="14,11" Margin="0,4">
+                <Border.ContextMenu>
+                  <ContextMenu>
+                    <MenuItem Header="{l10n:Loc ActionDeleteButton.Content}" Tag="{Binding Item}" Click="ContextDeleteNetwork_Click" />
+                  </ContextMenu>
+                </Border.ContextMenu>
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                  <Border Grid.Column="0" Width="34" Height="34" CornerRadius="8" Background="{DynamicResource LanStashCardBrush}">
+                    <PathIcon Width="16" Height="16" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Globe}" />
+                  </Border>
+                  <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                    <TextBlock Text="{Binding Summary}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <Border Grid.Column="2" CornerRadius="6" Padding="8,3" Background="{DynamicResource LanStashCardBrush}" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ContainerCountText}" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  </Border>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+
+        <Border Grid.Column="1" Classes="mac-card" Padding="16,16,6,16">
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="12" Margin="0,0,12,0">
+              <TextBlock Text="{l10n:Loc ContainerNetworkDetailTitle}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+              <TextBlock x:Name="NetworkDetailEmptyText"
+                         Text="{l10n:Loc ContainerNetworkSelectHint}"
+                         FontSize="12.5"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+              <StackPanel x:Name="NetworkDetailContent" IsVisible="False" Spacing="10">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="{l10n:Loc ContainerFieldName}" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  <SelectableTextBlock x:Name="NetDetailNameText" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                </StackPanel>
+                <StackPanel Spacing="2">
+                  <TextBlock Text="{l10n:Loc ContainerFieldDriver}" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  <SelectableTextBlock x:Name="NetDetailDriverText" FontSize="12.5" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                </StackPanel>
+                <StackPanel Spacing="2">
+                  <TextBlock Text="{l10n:Loc ContainerFieldSubnet}" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  <SelectableTextBlock x:Name="NetDetailSubnetText" FontSize="12.5" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                </StackPanel>
+                <StackPanel Spacing="2">
+                  <TextBlock Text="{l10n:Loc ContainerFieldGateway}" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  <SelectableTextBlock x:Name="NetDetailGatewayText" FontSize="12.5" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                </StackPanel>
+                <StackPanel Spacing="2">
+                  <TextBlock Text="{l10n:Loc ContainerFieldIpRange}" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  <SelectableTextBlock x:Name="NetDetailIpRangeText" FontSize="12.5" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                </StackPanel>
+                <StackPanel Spacing="2">
+                  <TextBlock Text="{l10n:Loc ContainerFieldIpv6}" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  <SelectableTextBlock x:Name="NetDetailIpv6Text" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                </StackPanel>
+                <Border Height="1" Background="{DynamicResource LanStashSeparatorBrush}" />
+                <StackPanel Spacing="6">
+                  <TextBlock Text="{l10n:Loc ContainerFieldAttachedContainers}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  <TextBlock x:Name="NetDetailNoContainersText" Text="{l10n:Loc ContainerNetworkNoContainers}" FontSize="12" Foreground="{DynamicResource LanStashMutedTextBrush}" IsVisible="False" />
+                  <ItemsControl x:Name="NetDetailContainersList">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border Classes="mac-subtle-card" Padding="8,5" Margin="0,2">
+                          <TextBlock Text="{Binding}" FontSize="12" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+      </Grid>
+
+      <!-- 5. 项目只读卡片列表 -->
+      <ListBox x:Name="ProjectsList"
+               IsVisible="False"
+               Background="Transparent"
+               AutomationProperties.AutomationId="ContainerProjectsListBox">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="mac-card" Padding="14,11" Margin="0,4">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                <Border Grid.Column="0" Width="34" Height="34" CornerRadius="8" Background="{DynamicResource LanStashCardBrush}">
+                  <PathIcon Width="16" Height="16" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Folder}" />
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                  <TextBlock Text="{Binding PathText}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <Border Grid.Column="2" CornerRadius="6" Padding="8,3" Background="{DynamicResource LanStashCardBrush}" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding StatusText}" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                </Border>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+      <!-- 6. 套件事件日志列表 -->
+      <ListBox x:Name="EventsList"
+               IsVisible="False"
+               Background="Transparent"
+               AutomationProperties.AutomationId="ContainerEventsListBox">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="mac-card" Padding="12,10" Margin="0,3">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                <Grid Grid.Column="0" VerticalAlignment="Top" Margin="0,2,0,0">
+                  <Border CornerRadius="6" Padding="7,2" Background="{DynamicResource LanStashDangerSoftBrush}" IsVisible="{Binding IsError}">
+                    <TextBlock Text="{Binding SeverityLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource LanStashDangerBrush}" />
+                  </Border>
+                  <Border CornerRadius="6" Padding="7,2" Background="{DynamicResource LanStashWarningSoftBrush}" IsVisible="{Binding IsWarning}">
+                    <TextBlock Text="{Binding SeverityLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource LanStashWarningBrush}" />
+                  </Border>
+                  <Border CornerRadius="6" Padding="7,2" Background="{DynamicResource LanStashAccentSoftBrush}" IsVisible="{Binding IsInfo}">
+                    <TextBlock Text="{Binding SeverityLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                  </Border>
+                </Grid>
+                <StackPanel Grid.Column="1" Spacing="3">
+                  <TextBlock Text="{Binding Message}" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                  <TextBlock Text="{Binding MetaSummary}" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                </StackPanel>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Grid>
+  </Grid>
+</UserControl>

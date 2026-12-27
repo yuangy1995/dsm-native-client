@@ -1,0 +1,406 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l10n="using:LanStash.App.Localization"
+             xmlns:icons="using:LanStash.App.Common"
+             x:Class="LanStash.App.Features.Transfers.TransfersView">
+  <Grid RowDefinitions="Auto,Auto,*">
+    <!-- 顶部标题栏 + 双来源切换（本机传输 / NAS 后台任务）+ 清理/刷新操作 -->
+    <Border Grid.Row="0"
+            Padding="18,12"
+            BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+            BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <TextBlock Text="{l10n:Loc TransfersPageTitle.Text}"
+                     FontSize="17"
+                     FontWeight="SemiBold"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button x:Name="AppTransfersTabButton"
+                    Classes="mac-pill-tab active"
+                    Content="{l10n:Loc TransfersTabAppLabel}"
+                    Click="SourceTabButton_Click"
+                    Tag="App"
+                    AutomationProperties.AutomationId="TransfersTabApp" />
+            <Button x:Name="NasTasksTabButton"
+                    Classes="mac-pill-tab"
+                    Content="{l10n:Loc TransfersTabNasLabel}"
+                    Click="SourceTabButton_Click"
+                    Tag="Nas"
+                    AutomationProperties.AutomationId="TransfersTabNas" />
+          </StackPanel>
+        </StackPanel>
+
+        <StackPanel x:Name="AppToolbarActions"
+                    Grid.Column="2"
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    VerticalAlignment="Center">
+          <Button x:Name="ClearCompletedButton"
+                  Classes="mac-secondary"
+                  Content="{l10n:Loc TransfersClearCompletedButton.Content}"
+                  Click="ClearCompletedButton_Click"
+                  AutomationProperties.AutomationId="TransfersClearCompletedButton" />
+        </StackPanel>
+
+        <StackPanel x:Name="NasToolbarActions"
+                    Grid.Column="2"
+                    IsVisible="False"
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    VerticalAlignment="Center">
+          <Button x:Name="RefreshNasTasksButton"
+                  Classes="mac-icon-btn"
+                  Click="RefreshNasTasksButton_Click"
+                  ToolTip.Tip="{l10n:Loc FilesRefreshButton.Content}"
+                  AutomationProperties.AutomationId="TransfersNasRefreshButton"
+                  AutomationProperties.Name="{l10n:Loc FilesRefreshButton.Content}">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Refresh}" />
+          </Button>
+          <Button x:Name="ClearFinishedNasTasksButton"
+                  Classes="mac-secondary"
+                  Content="{l10n:Loc TransfersNasClearFinishedButton}"
+                  Click="ClearFinishedNasTasksButton_Click"
+                  AutomationProperties.AutomationId="TransfersNasClearFinishedButton" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- 筛选胶囊栏（实时显示各分类计数） -->
+    <Border Grid.Row="1"
+            Padding="18,10"
+            BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+            BorderThickness="0,0,0,1">
+      <Grid>
+        <WrapPanel x:Name="AppFilterBar" Orientation="Horizontal">
+          <Button x:Name="FilterAllBtn" Classes="mac-pill active" Margin="0,0,8,4" Tag="All" Click="AppFilterChip_Click" AutomationProperties.AutomationId="TransfersFilterAll" />
+          <Button x:Name="FilterUploadBtn" Classes="mac-pill" Margin="0,0,8,4" Tag="Upload" Click="AppFilterChip_Click" AutomationProperties.AutomationId="TransfersFilterUpload" />
+          <Button x:Name="FilterDownloadBtn" Classes="mac-pill" Margin="0,0,8,4" Tag="Download" Click="AppFilterChip_Click" AutomationProperties.AutomationId="TransfersFilterDownload" />
+          <Button x:Name="FilterFileOpsBtn" Classes="mac-pill" Margin="0,0,8,4" Tag="FileOperation" Click="AppFilterChip_Click" AutomationProperties.AutomationId="TransfersFilterFileOps" />
+          <Button x:Name="FilterCompletedBtn" Classes="mac-pill" Margin="0,0,8,4" Tag="Completed" Click="AppFilterChip_Click" AutomationProperties.AutomationId="TransfersFilterCompleted" />
+          <Button x:Name="FilterFailedBtn" Classes="mac-pill" Margin="0,0,0,4" Tag="Failed" Click="AppFilterChip_Click" AutomationProperties.AutomationId="TransfersFilterFailed" />
+        </WrapPanel>
+
+        <WrapPanel x:Name="NasFilterBar" IsVisible="False" Orientation="Horizontal">
+          <Button x:Name="NasFilterAllBtn" Classes="mac-pill active" Margin="0,0,8,4" Tag="All" Click="NasFilterChip_Click" AutomationProperties.AutomationId="TransfersNasFilterAll" />
+          <Button x:Name="NasFilterActiveBtn" Classes="mac-pill" Margin="0,0,8,4" Tag="Active" Click="NasFilterChip_Click" AutomationProperties.AutomationId="TransfersNasFilterActive" />
+          <Button x:Name="NasFilterFinishedBtn" Classes="mac-pill" Margin="0,0,0,4" Tag="Finished" Click="NasFilterChip_Click" AutomationProperties.AutomationId="TransfersNasFilterFinished" />
+        </WrapPanel>
+      </Grid>
+    </Border>
+
+    <!-- 内容区：完整覆盖 加载 / 空内容 / 筛选空 / 错误 / 正常列表 五态 -->
+    <Grid Grid.Row="2" Margin="16,12">
+      <!-- 状态 1：加载中 -->
+      <StackPanel x:Name="LoadingPanel"
+                  IsVisible="False"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  Spacing="10">
+        <ProgressBar IsIndeterminate="True" Width="180" Height="4" />
+        <TextBlock Text="{l10n:Loc TransfersLoadingState}"
+                   FontSize="13"
+                   HorizontalAlignment="Center"
+                   Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+      </StackPanel>
+
+      <!-- 状态 2：错误态（提供重试入口） -->
+      <StackPanel x:Name="ErrorPanel"
+                  IsVisible="False"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  Spacing="12"
+                  MaxWidth="420">
+        <PathIcon Width="28" Height="28" Foreground="{DynamicResource LanStashDangerBrush}" Data="{x:Static icons:MacIcons.Error}" />
+        <TextBlock x:Name="ErrorStateText"
+                   FontSize="13.5"
+                   TextWrapping="Wrap"
+                   TextAlignment="Center"
+                   Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+        <Button Classes="mac-primary"
+                HorizontalAlignment="Center"
+                Content="{l10n:Loc ActionRetry}"
+                Click="RefreshNasTasksButton_Click"
+                AutomationProperties.AutomationId="TransfersErrorRetryButton" />
+      </StackPanel>
+
+      <!-- 状态 3：空内容态 -->
+      <StackPanel x:Name="EmptyStatePanel"
+                  IsVisible="False"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  Spacing="10"
+                  MaxWidth="400">
+        <PathIcon Width="30" Height="30" Foreground="{DynamicResource LanStashMutedTextBrush}" Data="{x:Static icons:MacIcons.Transfer}" />
+        <TextBlock x:Name="EmptyStateText"
+                   Text="{l10n:Loc TransfersEmptyState.Text}"
+                   TextWrapping="Wrap"
+                   TextAlignment="Center"
+                   FontSize="14"
+                   Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+      </StackPanel>
+
+      <!-- 状态 4：筛选后为空态（提供一键清除筛选） -->
+      <StackPanel x:Name="FilteredEmptyPanel"
+                  IsVisible="False"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  Spacing="12"
+                  MaxWidth="400">
+        <PathIcon Width="28" Height="28" Foreground="{DynamicResource LanStashMutedTextBrush}" Data="{x:Static icons:MacIcons.Filter}" />
+        <TextBlock Text="{l10n:Loc TransfersFilteredEmptyState}"
+                   TextWrapping="Wrap"
+                   TextAlignment="Center"
+                   FontSize="13.5"
+                   Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+        <Button Classes="mac-secondary"
+                HorizontalAlignment="Center"
+                Content="{l10n:Loc TransfersResetFilterButton}"
+                Click="ResetFilterButton_Click"
+                AutomationProperties.AutomationId="TransfersResetFilterButton" />
+      </StackPanel>
+
+      <!-- 状态 5A：本机应用传输列表 -->
+      <ListBox x:Name="AppTasksListView"
+               IsVisible="False"
+               Background="Transparent"
+               AutomationProperties.AutomationId="TransfersAppTasksList">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="mac-card" Padding="14,12" Margin="0,4">
+              <Border.ContextMenu>
+                <ContextMenu>
+                  <MenuItem Header="{l10n:Loc TransfersActionPause}"
+                            IsVisible="{Binding CanPause}"
+                            Tag="{Binding TaskId}"
+                            Click="PauseTaskMenuItem_Click" />
+                  <MenuItem Header="{l10n:Loc TransfersActionResume}"
+                            IsVisible="{Binding CanResume}"
+                            Tag="{Binding TaskId}"
+                            Click="ResumeTaskMenuItem_Click" />
+                  <MenuItem Header="{l10n:Loc ActionRetry}"
+                            IsVisible="{Binding CanRetry}"
+                            Tag="{Binding TaskId}"
+                            Click="RetryTaskMenuItem_Click" />
+                  <MenuItem Header="{l10n:Loc ActionCancel}"
+                            IsVisible="{Binding CanCancel}"
+                            Tag="{Binding TaskId}"
+                            Click="CancelTaskMenuItem_Click" />
+                  <MenuItem Header="{l10n:Loc TransfersActionShowInExplorer}"
+                            IsVisible="{Binding CanShowInExplorer}"
+                            Tag="{Binding LocalTargetPath}"
+                            Click="ShowInExplorerMenuItem_Click" />
+                  <Separator />
+                  <MenuItem Header="{l10n:Loc TransfersActionRemoveRecord}"
+                            Tag="{Binding TaskId}"
+                            Click="RemoveTaskMenuItem_Click" />
+                </ContextMenu>
+              </Border.ContextMenu>
+
+              <StackPanel Spacing="7">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+                  <Border Grid.Column="0"
+                          Width="32"
+                          Height="32"
+                          CornerRadius="8"
+                          Background="{DynamicResource LanStashCardBrush}"
+                          VerticalAlignment="Center">
+                    <PathIcon Width="15"
+                              Height="15"
+                              Foreground="{DynamicResource LanStashAccentTextBrush}"
+                              Data="{Binding CategoryIcon}" />
+                  </Border>
+
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="{Binding DisplayName}"
+                               FontSize="13.5"
+                               FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                    <TextBlock Text="{Binding RouteDetail}"
+                               FontSize="11.5"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  </StackPanel>
+
+                  <!-- 状态标签（动态绑定语义画刷，切主题无残留） -->
+                  <Border Grid.Column="2"
+                          VerticalAlignment="Center"
+                          CornerRadius="6"
+                          Padding="8,3"
+                          Background="{DynamicResource LanStashCardBrush}">
+                    <Grid>
+                      <TextBlock Text="{Binding StateLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashAccentTextBrush}" IsVisible="{Binding IsRunning}" />
+                      <TextBlock Text="{Binding StateLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashWarningBrush}" IsVisible="{Binding IsPausedOrQueued}" />
+                      <TextBlock Text="{Binding StateLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashSuccessBrush}" IsVisible="{Binding IsSucceeded}" />
+                      <TextBlock Text="{Binding StateLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashDangerBrush}" IsVisible="{Binding IsFailed}" />
+                      <TextBlock Text="{Binding StateLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashMutedTextBrush}" IsVisible="{Binding IsCancelled}" />
+                    </Grid>
+                  </Border>
+
+                  <!-- 行内快捷操作按钮组 -->
+                  <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <Button Classes="mac-icon-btn"
+                            Width="28" Height="28"
+                            IsVisible="{Binding CanPause}"
+                            Tag="{Binding TaskId}"
+                            Click="PauseTaskButton_Click"
+                            ToolTip.Tip="{l10n:Loc TransfersActionPause}"
+                            AutomationProperties.Name="{l10n:Loc TransfersActionPause}">
+                      <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Pause}" />
+                    </Button>
+                    <Button Classes="mac-icon-btn"
+                            Width="28" Height="28"
+                            IsVisible="{Binding CanResume}"
+                            Tag="{Binding TaskId}"
+                            Click="ResumeTaskButton_Click"
+                            ToolTip.Tip="{l10n:Loc TransfersActionResume}"
+                            AutomationProperties.Name="{l10n:Loc TransfersActionResume}">
+                      <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Play}" />
+                    </Button>
+                    <Button Classes="mac-icon-btn"
+                            Width="28" Height="28"
+                            IsVisible="{Binding CanRetry}"
+                            Tag="{Binding TaskId}"
+                            Click="RetryTaskButton_Click"
+                            ToolTip.Tip="{l10n:Loc ActionRetry}"
+                            AutomationProperties.Name="{l10n:Loc ActionRetry}">
+                      <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Retry}" />
+                    </Button>
+                    <Button Classes="mac-icon-btn"
+                            Width="28" Height="28"
+                            IsVisible="{Binding CanShowInExplorer}"
+                            Tag="{Binding LocalTargetPath}"
+                            Click="ShowInExplorerButton_Click"
+                            ToolTip.Tip="{l10n:Loc TransfersActionShowInExplorer}"
+                            AutomationProperties.Name="{l10n:Loc TransfersActionShowInExplorer}">
+                      <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.FolderOpen}" />
+                    </Button>
+                    <Button Classes="mac-icon-btn"
+                            Width="28" Height="28"
+                            IsVisible="{Binding CanCancel}"
+                            Tag="{Binding TaskId}"
+                            Click="CancelTaskButton_Click"
+                            ToolTip.Tip="{l10n:Loc ActionCancel}"
+                            AutomationProperties.Name="{l10n:Loc ActionCancel}">
+                      <PathIcon Width="12" Height="12" Foreground="{DynamicResource LanStashDangerBrush}" Data="{x:Static icons:MacIcons.Stop}" />
+                    </Button>
+                    <Button Classes="mac-icon-btn"
+                            Width="28" Height="28"
+                            IsVisible="{Binding IsTerminal}"
+                            Tag="{Binding TaskId}"
+                            Click="RemoveTaskButton_Click"
+                            ToolTip.Tip="{l10n:Loc TransfersActionRemoveRecord}"
+                            AutomationProperties.Name="{l10n:Loc TransfersActionRemoveRecord}">
+                      <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Close}" />
+                    </Button>
+                  </StackPanel>
+                </Grid>
+
+                <ProgressBar Value="{Binding ProgressPercent}" Minimum="0" Maximum="100" Height="5" />
+
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <TextBlock Grid.Column="0"
+                             Text="{Binding ProgressDetail}"
+                             FontSize="11.5"
+                             Foreground="{DynamicResource LanStashSecondaryTextBrush}"
+                             TextTrimming="CharacterEllipsis" />
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding PercentText}"
+                             FontSize="11.5"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                </Grid>
+
+                <Border Classes="mac-banner-danger" Padding="10,6" IsVisible="{Binding HasError}">
+                  <TextBlock Text="{Binding ErrorMessage}"
+                             FontSize="11.5"
+                             TextWrapping="Wrap"
+                             Foreground="{DynamicResource LanStashDangerBrush}" />
+                </Border>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+      <!-- 状态 5B：NAS 后台任务列表 -->
+      <ListBox x:Name="NasTasksListView"
+               IsVisible="False"
+               Background="Transparent"
+               AutomationProperties.AutomationId="TransfersNasTasksList">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="mac-card" Padding="14,12" Margin="0,4">
+              <Border.ContextMenu>
+                <ContextMenu>
+                  <MenuItem Header="{l10n:Loc TransfersNasStopTaskAction}"
+                            IsEnabled="{Binding CanStop}"
+                            Tag="{Binding TaskId}"
+                            Click="StopNasTaskMenuItem_Click" />
+                </ContextMenu>
+              </Border.ContextMenu>
+
+              <StackPanel Spacing="7">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+                  <Border Grid.Column="0"
+                          Width="32"
+                          Height="32"
+                          CornerRadius="8"
+                          Background="{DynamicResource LanStashCardBrush}"
+                          VerticalAlignment="Center">
+                    <PathIcon Width="15"
+                              Height="15"
+                              Foreground="{DynamicResource LanStashAccentTextBrush}"
+                              Data="{x:Static icons:MacIcons.Server}" />
+                  </Border>
+
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="{Binding OperationLabel}"
+                               FontSize="13.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                    <TextBlock Text="{Binding PathSummary}"
+                               FontSize="11.5"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  </StackPanel>
+
+                  <Border Grid.Column="2"
+                          VerticalAlignment="Center"
+                          CornerRadius="6"
+                          Padding="8,3"
+                          Background="{DynamicResource LanStashCardBrush}">
+                    <Grid>
+                      <TextBlock Text="{Binding StatusLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashAccentTextBrush}" IsVisible="{Binding IsActive}" />
+                      <TextBlock Text="{Binding StatusLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashSuccessBrush}" IsVisible="{Binding IsFinished}" />
+                    </Grid>
+                  </Border>
+
+                  <Button Grid.Column="3"
+                          Classes="mac-danger"
+                          Padding="10,4"
+                          MinHeight="28"
+                          IsVisible="{Binding CanStop}"
+                          Tag="{Binding TaskId}"
+                          Content="{l10n:Loc TransfersNasStopTaskAction}"
+                          Click="StopNasTaskButton_Click" />
+                </Grid>
+
+                <ProgressBar Value="{Binding ProgressPercent}" Minimum="0" Maximum="100" Height="5" />
+
+                <TextBlock Text="{Binding PercentText}"
+                           HorizontalAlignment="Right"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Grid>
+  </Grid>
+</UserControl>

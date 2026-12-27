@@ -158,17 +158,18 @@ def scan_visible_literal_calls(validation: Validation) -> None:
             )
 
     xaml_attribute = re.compile(
-        r'(?:Text|Content|Header|Label|PlaceholderText|Title|AutomationProperties\.Name)="([^"{][^"]*)"'
+        r'(?:Text|Content|Header|Label|PlaceholderText|Watermark|Title|AutomationProperties\.Name)="([^"{][^"]*)"'
     )
-    for path in (ROOT / "windows/src/LanStash.App").rglob("*.xaml"):
-        if not path.is_file() or any(part in {"bin", "obj"} for part in path.parts):
-            continue
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            match = xaml_attribute.search(line)
-            if match:
-                validation.errors.append(
-                    f"{path.relative_to(ROOT)}:{number} 存在未资源化的 Windows 可见文案：{match.group(1)}"
-                )
+    for pattern in ("*.xaml", "*.axaml"):
+        for path in (ROOT / "windows/src/LanStash.App").rglob(pattern):
+            if not path.is_file() or any(part in {"bin", "obj"} for part in path.parts):
+                continue
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                match = xaml_attribute.search(line)
+                if match:
+                    validation.errors.append(
+                        f"{path.relative_to(ROOT)}:{number} 存在未资源化的 Windows 可见文案：{match.group(1)}"
+                    )
 
 
 def scan_apple_app_locale_bypasses(validation: Validation) -> None:
@@ -218,6 +219,17 @@ def validate_windows_xuid_references(keys: set[str], validation: Validation) -> 
                 validation.require(
                     any(key.startswith(f"{uid}.") for key in keys),
                     f"{path.relative_to(ROOT)} 的 x:Uid={uid} 没有对应 Windows 资源",
+                )
+
+    loc_pattern = re.compile(r"\{l10n:Loc\s+([^}\s]+)\}")
+    for path in (ROOT / "windows/src/LanStash.App").rglob("*.axaml"):
+        if not path.is_file() or any(part in {"bin", "obj"} for part in path.parts):
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            for key in loc_pattern.findall(line):
+                validation.require(
+                    key in keys,
+                    f"{path.relative_to(ROOT)}:{number} 引用了不存在的 Windows 资源 {key}",
                 )
 
 
@@ -301,7 +313,7 @@ def main() -> None:
     )
     scan_han_literals(
         [ROOT / "windows/src"],
-        {".cs", ".xaml"},
+        {".cs", ".xaml", ".axaml"},
         CS_STRING,
         validation,
     )

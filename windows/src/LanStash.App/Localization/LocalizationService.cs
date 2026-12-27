@@ -1,242 +1,183 @@
+using System.ComponentModel;
 using System.Globalization;
-using System.Security;
+using System.Xml.Linq;
 using LanStash.Domain;
-using Microsoft.Windows.ApplicationModel.Resources;
-using Microsoft.Windows.Globalization;
-using Windows.System.UserProfile;
+using LanStash.Domain.Common;
+using LanStash.Domain.Storage;
 
 namespace LanStash.App.Localization;
 
-public sealed record LanguageChoice(AppLanguageSelection Value, string DisplayName);
-
-internal interface ILanguagePreferenceStore
+/// <summary>
+/// Windows 应用语言初始化、持久化与双语资源读取入口（直接读取 .resw，支持运行期实时切换语言与 --data-dir 隔离）。
+/// </summary>
+public sealed class LocalizationService : INotifyPropertyChanged
 {
-    AppLanguageSelection? Load();
-    bool Save(AppLanguageSelection selection);
-}
+    public static LocalizationService Current { get; } = new();
 
-internal interface ILocalizationPlatform
-{
-    string? SystemLanguage { get; }
-    void ApplyLanguage(string language);
-    string? GetString(string key);
-}
-
-internal sealed class WinUiLocalizationPlatform : ILocalizationPlatform
-{
-    public string? SystemLanguage => GlobalizationPreferences.Languages.FirstOrDefault();
-
-    public void ApplyLanguage(string language) =>
-        ApplicationLanguages.PrimaryLanguageOverride = language;
-
-    // PRI 将属性分隔点编译为斜杠，但 [using:...] 内的命名空间点属于同一个资源段。
-    public string? GetString(string key) => new ResourceLoader().GetString(ToResourcePath(key));
-
-    internal static string ToResourcePath(string key)
-    {
-        var characters = key.ToCharArray(); var inNamespace = false;
-        for (var index = 0; index < characters.Length; index++)
-        {
-            if (characters[index] == '[') inNamespace = true;
-            else if (characters[index] == ']') inNamespace = false;
-            else if (characters[index] == '.' && !inNamespace) characters[index] = '/';
-        }
-        return new string(characters);
-    }
-}
-
-internal sealed class FileLanguagePreferenceStore(string path) : ILanguagePreferenceStore
-{
-    public AppLanguageSelection? Load()
-    {
-        try
-        {
-            if (!File.Exists(path))
-            {
-                return null;
-            }
-            return Enum.TryParse<AppLanguageSelection>(
-                    File.ReadAllText(path),
-                    ignoreCase: true,
-                    out var saved) &&
-                Enum.IsDefined(saved)
-                ? saved
-                : null;
-        }
-        catch (Exception error) when (IsLocalStorageFailure(error))
-        {
-            return null;
-        }
-    }
-
-    public bool Save(AppLanguageSelection selection)
-    {
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, selection.ToString());
-            return true;
-        }
-        catch (Exception error) when (IsLocalStorageFailure(error))
-        {
-            return false;
-        }
-    }
-
-    private static bool IsLocalStorageFailure(Exception error) =>
-        error is IOException or UnauthorizedAccessException or SecurityException;
-}
-
-public sealed class LocalizationService
-{
-    public static LocalizationService Current { get; private set; } = new();
-
-    private readonly ILanguagePreferenceStore _preferenceStore;
-    private readonly ILocalizationPlatform _platform;
+    private Dictionary<string, string> _englishStrings = new(StringComparer.Ordinal);
+    private Dictionary<string, string> _chineseStrings = new(StringComparer.Ordinal);
+    private Dictionary<string, string> _activeStrings = new(StringComparer.Ordinal);
 
     public event EventHandler? LanguageChanged;
+    public event PropertyChangedEventHandler? PropertyChanged;
+
     public AppLanguageSelection Selection { get; private set; } = AppLanguageSelection.System;
-    public string ResolvedLanguage { get; private set; } = "en-US";
+    public string ResolvedLanguage { get; private set; } = AppLanguageResolver.EnglishLanguageTag;
 
-    private LocalizationService() : this(
-        CreatePreferenceStore(),
-        new WinUiLocalizationPlatform())
-    {
-    }
+    public string this[string key] => GetString(key);
 
-    private static ILanguagePreferenceStore CreatePreferenceStore()
-    {
-#if LANSTASH_UI_SMOKE
-        return new SmokeLanguageStore();
-#else
-        return new FileLanguagePreferenceStore(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LanStash", "language.txt"));
-#endif
-    }
-#if LANSTASH_UI_SMOKE
-    private sealed class SmokeLanguageStore : ILanguagePreferenceStore
-    {
-        private AppLanguageSelection? _value;
-        public AppLanguageSelection? Load() => _value;
-        public bool Save(AppLanguageSelection value) { _value = value; return true; }
-    }
-#endif
+    private static string PreferenceFilePath => AppPaths.LanguagePreferencePath;
 
-    internal LocalizationService(
-        ILanguagePreferenceStore preferenceStore,
-        ILocalizationPlatform platform)
+    private LocalizationService()
     {
-        _preferenceStore = preferenceStore;
-        _platform = platform;
     }
 
     public void Initialize()
     {
-        try
-        {
-            var saved = _preferenceStore.Load();
-            Selection = saved is { } value && Enum.IsDefined(value)
-                ? value
-                : AppLanguageSelection.System;
-        }
-        catch (Exception error) when (IsLocalStorageFailure(error))
-        {
-            Selection = AppLanguageSelection.System;
-        }
-        // 合成宿主仅在内存中覆盖语言，不修改用户偏好文件。
-#if LANSTASH_UI_SMOKE
-        Selection = Environment.GetEnvironmentVariable("LANSTASH_SMOKE_LANGUAGE") switch
-        {
-            "en-US" => AppLanguageSelection.English,
-            "zh-CN" => AppLanguageSelection.SimplifiedChinese,
-            _ => Selection,
-        };
-#endif
-        ApplySelection();
+        LoadAllResources();
+        Selection = LoadSelection();
+        ApplySelectionInternal(Selection, raiseEvent: false);
     }
 
     public void SetSelection(AppLanguageSelection selection)
     {
-        _ = TrySetSelection(selection);
+        Selection = selection;
+        SaveSelection(selection);
+        ApplySelectionInternal(selection, raiseEvent: true);
     }
 
-    public bool TrySetSelection(AppLanguageSelection selection)
+    public bool HasKey(string key) =>
+        !string.IsNullOrEmpty(key) &&
+        (_activeStrings.ContainsKey(key) || _englishStrings.ContainsKey(key));
+
+    public string GetString(string key)
     {
-        if (Selection == selection)
+        if (string.IsNullOrEmpty(key))
         {
-            return true;
+            return string.Empty;
         }
+
+        if (_activeStrings.TryGetValue(key, out var value) && !string.IsNullOrEmpty(value))
+        {
+            return value;
+        }
+
+        if (_englishStrings.TryGetValue(key, out var fallback) && !string.IsNullOrEmpty(fallback))
+        {
+            return fallback;
+        }
+
+        return key;
+    }
+
+    public string Format(string key, params object[] args)
+    {
+        var template = GetString(key);
+        return string.Format(CultureInfo.CurrentUICulture, template, args);
+    }
+
+    public string GetErrorMessage(Exception exception) =>
+        exception is AppErrorException appError
+            ? GetString(appError.SafeMessageKey)
+            : GetString("ErrorUnknown");
+
+    private void LoadAllResources()
+    {
+        var baseDir = AppContext.BaseDirectory;
+        _englishStrings = ReadResw(Path.Combine(baseDir, "Strings", "en-US", "Resources.resw"));
+        _chineseStrings = ReadResw(Path.Combine(baseDir, "Strings", "zh-CN", "Resources.resw"));
+    }
+
+    private static Dictionary<string, string> ReadResw(string path)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!File.Exists(path))
+        {
+            return result;
+        }
+
         try
         {
-            if (!_preferenceStore.Save(selection))
+            var doc = XDocument.Load(path);
+            if (doc.Root is null)
             {
-                return false;
+                return result;
+            }
+
+            foreach (var data in doc.Root.Elements("data"))
+            {
+                var name = data.Attribute("name")?.Value;
+                var value = data.Element("value")?.Value;
+                if (!string.IsNullOrEmpty(name) && value is not null)
+                {
+                    result[name] = value;
+                }
             }
         }
-        catch (Exception error) when (IsLocalStorageFailure(error))
+        catch
         {
-            return false;
+            // 忽略异常，回退到默认空字典。
         }
-        Selection = selection;
-        ApplySelection();
-        LanguageChanged?.Invoke(this, EventArgs.Empty);
-        return true;
+
+        return result;
     }
 
-    public string Get(string key)
+    private void ApplySelectionInternal(AppLanguageSelection selection, bool raiseEvent)
     {
-        var value = _platform.GetString(key);
-        return string.IsNullOrEmpty(value) ? key : value;
+        var systemLanguage = CultureInfo.InstalledUICulture.Name;
+        ResolvedLanguage = AppLanguageResolver.Resolve(selection, systemLanguage);
+        _activeStrings = ResolvedLanguage.StartsWith("zh", StringComparison.OrdinalIgnoreCase)
+            ? _chineseStrings
+            : _englishStrings;
+
+        try
+        {
+            var culture = new CultureInfo(ResolvedLanguage);
+            CultureInfo.CurrentUICulture = culture;
+            CultureInfo.DefaultThreadCurrentUICulture = culture;
+        }
+        catch
+        {
+            // 忽略无效区域设置。
+        }
+
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Item[]"));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+        if (raiseEvent)
+        {
+            LanguageChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
-    internal static void UseForTests(LocalizationService service) => Current = service;
-
-    public string Format(string key, params object[] arguments) =>
-        string.Format(CultureInfo.CurrentCulture, Get(key), arguments);
-
-    public string ResolveUserText(string value) =>
-        value.StartsWith(UserText.ResourcePrefix, StringComparison.Ordinal)
-            ? Get(value[UserText.ResourcePrefix.Length..])
-            : value;
-
-    public string ErrorMessage(DsmException error) =>
-        $"{ResolveUserText(error.Message)} {ResolveUserText(error.Recovery)}";
-
-    public IReadOnlyList<LanguageChoice> Choices() =>
-    [
-        new(AppLanguageSelection.System, Get("LanguageFollowSystem")),
-        new(AppLanguageSelection.English, Get("LanguageEnglish")),
-        new(AppLanguageSelection.SimplifiedChinese, Get("LanguageSimplifiedChinese")),
-    ];
-
-    public string ModuleTitle(AppModule module) => Get(module switch
+    private static AppLanguageSelection LoadSelection()
     {
-        AppModule.Files => "ModuleFiles",
-        AppModule.Photos => "ModulePhotos",
-        AppModule.Chat => "ModuleChat",
-        AppModule.Downloads => "ModuleDownloads",
-        AppModule.Containers => "ModuleContainers",
-        AppModule.VirtualMachines => "ModuleVirtualMachines",
-        AppModule.NasSettings => "ModuleNasSettings",
-        AppModule.Transfers => "ModuleTransfers",
-        AppModule.Settings => "ModuleSettings",
-        _ => throw new ArgumentOutOfRangeException(nameof(module)),
-    });
+        try
+        {
+            var path = PreferenceFilePath;
+            if (File.Exists(path) &&
+                Enum.TryParse<AppLanguageSelection>(File.ReadAllText(path).Trim(), ignoreCase: true, out var saved) &&
+                Enum.IsDefined(saved))
+            {
+                return saved;
+            }
+        }
+        catch
+        {
+            // 读取偏好失败时回退系统语言。
+        }
 
-    private void ApplySelection()
-    {
-        ResolvedLanguage = AppLanguageResolver.Resolve(
-            Selection,
-            _platform.SystemLanguage);
-        _platform.ApplyLanguage(ResolvedLanguage);
-        var culture = CultureInfo.GetCultureInfo(ResolvedLanguage);
-        CultureInfo.CurrentCulture = culture;
-        CultureInfo.CurrentUICulture = culture;
-        CultureInfo.DefaultThreadCurrentCulture = culture;
-        CultureInfo.DefaultThreadCurrentUICulture = culture;
+        return AppLanguageSelection.System;
     }
 
-    private static bool IsLocalStorageFailure(Exception error) =>
-        error is IOException or UnauthorizedAccessException or SecurityException;
-
+    private static void SaveSelection(AppLanguageSelection selection)
+    {
+        try
+        {
+            AtomicTextFile.WriteAllText(PreferenceFilePath, selection.ToString());
+        }
+        catch
+        {
+            // 存储异常不阻断界面切换。
+        }
+    }
 }

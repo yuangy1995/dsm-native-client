@@ -1,11 +1,11 @@
 <!-- doc-role: platform-matrix -->
-<!-- last-reviewed: 2026-12-26 -->
+<!-- last-reviewed: 2026-12-27 -->
 
 # 五端功能状态
 
 本表是功能现状的唯一清单，按当前生产入口、执行器和接口适配核对。**已实现**表示源码中已有用户流程，不表示真实 NAS、设备或发布验收通过；**部分**必须同时说明缺口；**未实现**没有完整入口；**不做**不在当前产品范围。
 
-iPhone 与 iPad 业务范围相同，分别使用单栏（自定义底栏与贴靠“更多”气泡）和适宽分栏（`NavigationSplitView`），按工作区保活一级页面并支持多台 NAS 同时在线、快速并发探测与双向网络路线切换。所有操作仍取决于当前账号、对象权限及实际接口；权限不足不等于客户端未实现。已知错误及设备步骤集中在[当前限制](KNOWN_LIMITATIONS.md)，系统行为见[平台集成](../development/PLATFORM_INTEGRATION.md)，接口细节见[API 目录](../api/README.md)。
+iPhone 与 iPad 业务范围相同，分别使用单栏（自定义底栏与贴靠“更多”气泡）和适宽分栏（`NavigationSplitView`），按工作区保活一级页面并支持多台 NAS 同时在线、快速并发探测与双向网络路线切换。Windows 端基于 Avalonia UI + Semi.Avalonia 重构，对齐 macOS 雾白／墨黑双主题与核心桌面功能闭环。所有操作仍取决于当前账号、对象权限及实际接口；权限不足不等于客户端未实现。已知错误及设备步骤集中在[当前限制](KNOWN_LIMITATIONS.md)，系统行为见[平台集成](../development/PLATFORM_INTEGRATION.md)，接口细节见[API 目录](../api/README.md)。
 
 ## 文件与连接
 
@@ -41,7 +41,7 @@ iPhone 与 iPad 业务范围相同，分别使用单栏（自定义底栏与贴�
 | 设备照片自动备份 | 未实现 | 未实现 | 未实现 | 未实现 | 不做 | 尚无 Photos 套件自动备份实现 |
 | Chat 单聊/私人群聊、文字/单附件、搜索、编辑、线程 | 已实现 | 已实现 | 已实现 | 已实现 | 已实现 | 无回执不凭相似正文认领或自动重发 |
 | Chat 投票、提醒/定时、公告、转发、删除/关闭 | 已实现 | 已实现 | 已实现 | 部分 | 已实现 | Android 已接置顶、编辑、转发、删除与关闭会话，投票与提醒/定时表单待扩展 |
-| Chat 主动录音、试听、发送及音视频播放 | 已实现 | 已实现 | 已实现 | 已实现 | 已实现 | 不自动开启录音；录完支持试听后再确认发送 |
+| Chat 主动录音、试听、发送及音视频播放 | 已实现 | 已实现 | 已实现 | 已实现 | 部分 | 不自动开启录音；录完支持试听后再确认发送；Windows 已支持语音/音视频播放与附件发送，麦克风采集面板待真机联调 |
 | Chat 实时更新、已读与本地通知 | 已实现 | 已实现 | 已实现 | 已实现 | 已实现 | 移动仅前台实时通道（1 MiB 帧上限，触发 HTTP 回读）与已读同步，无远程推送服务 |
 | Chat 加密收发、多附件发送、实时通话 | 未实现 | 不做 | 不做 | 不做 | 不做 | 不以普通消息接口假装支持；不列为待实机项目 |
 
@@ -58,11 +58,11 @@ iPhone 与 iPad 业务范围相同，分别使用单栏（自定义底栏与贴�
 | 容器启停重启/删除、映像搜索下载/删除、网络管理 | 已实现 | 已实现 | 已实现 | 部分 | 已实现 | 兼容 `Registry v1`、单数键 `network`、`data: null` 及 `1202` 拉取终态；Android 已接容器控制/日志与映像搜索，不支持删除映像、拉取标签选择/进度轮询及新建/删除网络 |
 | 容器创建/编辑、Compose 项目部署、终端与完整导入导出 | 未实现 | 未实现 | 未实现 | 未实现 | 未实现 | 当前项目页仅查看状态，静态接口线索不是用户功能 |
 | VMM 清单、电源/删除、基础设置、创建及网络/映像管理 | 已实现 | 部分 | 部分 | 部分 | 已实现 | iOS/iPadOS 已接清单/电源/删除/基础设置/创建/映像删除与网络重命名删除（不支持映像导入与新建网络）；Android 仅接清单/电源/删除/网络与映像只读 |
-| VMM 控制台 | 已实现 | 已实现 | 已实现 | 已实现 | 已实现 | Mac/Windows/iOS/iPadOS 使用隔离 WebKit/WebView2 与原生桥；Android 使用隔离 WebView + 原生 HTTP/WSS 桥与 RFB 快捷键（遵守 32 MiB/4 帧回调后检查与 256 KiB 下行分片），实机键鼠与渲染待真机验收 |
+| VMM 控制台 | 已实现 | 已实现 | 已实现 | 已实现 | 部分 | Mac/iOS/iPadOS 使用隔离 WebKit 与原生桥；Android 使用隔离 WebView + 原生 HTTP/WSS 桥与 RFB 快捷键（遵守 32 MiB/4 帧回调后检查与 256 KiB 下行分片）；Windows 已接运行态核验、控制台地址复制与安全 HTTPS 浏览器打开，隔离 WebView2 内嵌桥待按[平台集成](../development/PLATFORM_INTEGRATION.md#虚拟机控制台)专项联调 |
 | VMM 保护清单、快照/恢复/保留策略 | 部分 | 部分 | 部分 | 部分 | 部分 | 仅部分读取；五端源码已兼容 `protect_ids=[]` 空清单，管理写未实现 |
 | VMM 克隆、迁移及完整虚拟盘/多网卡后期编辑 | 未实现 | 未实现 | 未实现 | 未实现 | 未实现 | 创建参数支持不等于已有 VM 的完整硬件编辑 |
-| 系统文件入口与分享接收 | 已实现 | 已实现 | 已实现 | 部分 | 已实现 | Mac/Windows 提供 Finder File Provider / Cloud Files；iOS/iPadOS 提供系统“文件”扩展与分享扩展；Android 仅支持系统分享接收（`ACTION_SEND` / `ACTION_SEND_MULTIPLE`），无 `DocumentsProvider` |
-| 系统允许的后台传输、分享及任务通知 | 已实现 | 已实现 | 已实现 | 已实现 | 已实现 | iOS/iPadOS 复制类任务支持重启断点续传、蜂窝流量保护与本地通知跳转；Android 提供 `WorkspaceTransferService` 前台传输服务与通知 |
+| 系统文件入口与分享接收 | 已实现 | 已实现 | 已实现 | 部分 | 部分 | Mac 提供 Finder File Provider；Windows 已实现 Cloud Files 显式启用与双授权门禁及本地 SMB/WebDAV 磁盘挂载管理，`cldapi.dll` 同步根注册待真机验收；iOS/iPadOS 提供系统“文件”扩展与分享扩展；Android 仅支持系统分享接收（`ACTION_SEND` / `ACTION_SEND_MULTIPLE`），无 `DocumentsProvider` |
+| 系统允许的后台传输、分享及任务通知 | 已实现 | 已实现 | 已实现 | 已实现 | 部分 | iOS/iPadOS 复制类任务支持重启断点续传、蜂窝流量保护与本地通知跳转；Android 提供 `WorkspaceTransferService` 前台传输服务与通知；Windows 已接统一传输中心与窗口内 Toast 通知，系统托盘与后台 Toast 激活待按需扩展 |
 | Storage Analyzer 历史报告与报告计划配置 | 未实现 | 未实现 | 未实现 | 未实现 | 未实现 | 尚无固化套件契约，主动文件分析不等于套件报告 |
 | DSM 在线补丁下载、安装与进度 | 已实现 | 不做 | 不做 | 不做 | 不做 | Mac 单机 smallupdate，移动端与 Windows 明确不做 |
 | 外接存储弹出、进程终止 | 不做 | 不做 | 不做 | 不做 | 不做 | 五端均支持外接存储只读，不开放破坏性弹出与强杀进程 |
@@ -71,6 +71,6 @@ iPhone 与 iPad 业务范围相同，分别使用单栏（自定义底栏与贴�
 
 ## 默认保护与证据
 
-Windows 生产组合根通过 [DsmRepository](../../windows/src/LanStash.Infrastructure/DsmRepository.cs) 的 `CreateProduction` 对齐 macOS，按 DSM 实际能力与账号权限开放已具备确认与回读保护的写操作（覆盖[Photos 安全模型](../../windows/src/LanStash.Domain/Photos)、[跨 NAS](../../windows/src/LanStash.Infrastructure/Features/Files/CopyMove/DsmRepository.FileCrossNasCopyMove.cs)、[NAS](../../windows/src/LanStash.Infrastructure/Features/NasAdmin)与 VMM）。[Cloud Files](../../windows/src/LanStash.App/CloudDrive/DesktopCloudDriveService.cs) 首次使用需在设置中显式启用并持久保存，再逐映射按需允许编辑与独立允许删除；上述均与 NAS 版本白名单无关。
+Windows 生产组合根通过 [AppRuntimeServices](../../windows/src/LanStash.App/Services/AppRuntimeServices.cs) 统一装配，按 DSM 实际能力与账号权限开放已具备确认与回读保护的写操作，遵循 `MutationResult` 防重放与 `WorkspaceOwnerLease` 会话代次隔离。[CloudDriveCoordinator](../../windows/src/LanStash.Application/Features/Files/CloudDriveCoordinator.cs) 默认关闭，首次使用须显式启用并逐映射分别授权编辑与删除；上述均与 NAS 版本白名单无关。
 
 源码入口与构建方法分别见 [macOS](../../apple/Apps/DsmMac/README.md)、[iPhone/iPad](../../apple/Apps/DsmMobile/README.md)、[Android](../../android/README.md)、[Windows](../../windows/README.md)。各端均有自动化和构建路径；当前提交是否通过以其 Checks 和可复现结果为准，不由另一平台或旧测试次数推定。正式版本与签名结果见[发布说明](../releases/MACOS_GITHUB_RELEASE_ZH.md)；当前源码不自动等于已发布版本。

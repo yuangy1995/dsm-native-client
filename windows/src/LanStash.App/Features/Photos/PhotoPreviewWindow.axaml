@@ -1,0 +1,452 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l10n="using:LanStash.App.Localization"
+        xmlns:icons="using:LanStash.App.Common"
+        x:Class="LanStash.App.Features.Photos.PhotoPreviewWindow"
+        Width="1160"
+        Height="780"
+        MinWidth="720"
+        MinHeight="500"
+        Icon="/Assets/AppIcon.ico"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource LanStashPreviewCanvasBrush}"
+        KeyDown="PhotoPreviewWindow_KeyDown">
+  <Window.Styles>
+    <Style Selector="TextBlock.info-section-title">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource LanStashSecondaryTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.info-key">
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="Foreground" Value="{DynamicResource LanStashMutedTextBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="SelectableTextBlock.info-val">
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Foreground" Value="{DynamicResource LanStashPrimaryTextBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.info-chip">
+      <Setter Property="Background" Value="{DynamicResource LanStashCardSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LanStashCardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="9,3" />
+      <Setter Property="Margin" Value="0,0,6,6" />
+    </Style>
+    <Style Selector="Border.media-type-badge">
+      <Setter Property="Background" Value="{DynamicResource LanStashAccentSoftBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LanStashAccentBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="8,2" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.star-btn">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashMutedTextBrush}" />
+      <Setter Property="FontSize" Value="15" />
+    </Style>
+    <Style Selector="Button.star-btn.filled">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashWarningBrush}" />
+    </Style>
+    <Style Selector="TextBlock.save-status-ok">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashSuccessBrush}" />
+    </Style>
+    <Style Selector="TextBlock.save-status-err">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashDangerBrush}" />
+    </Style>
+  </Window.Styles>
+
+  <Grid RowDefinitions="Auto,*,Auto">
+    <!-- Row 0: 顶部灯箱工具栏 -->
+    <Border Grid.Row="0"
+            Height="52"
+            Padding="14,0"
+            Background="{DynamicResource LanStashContentBrush}"
+            BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+            BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <!-- 顶部媒体类型与规格胶囊（照片 / 视频 · 4K · HEVC / 实况照片） -->
+          <Border x:Name="MediaTypeBadgeBorder" Classes="media-type-badge">
+            <TextBlock x:Name="MediaTypeBadgeText"
+                       FontSize="11"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource LanStashAccentTextBrush}" />
+          </Border>
+          <TextBlock x:Name="TitleText"
+                     FontSize="14"
+                     FontWeight="SemiBold"
+                     VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+          <TextBlock x:Name="MetaText"
+                     FontSize="12"
+                     VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+          <!-- 缩放 / Fit / 预览旋转 / 保存旋转至 NAS -->
+          <Button Classes="mac-icon-btn"
+                  Click="ZoomOutButton_Click"
+                  ToolTip.Tip="{l10n:Loc FilesPreviewZoomOutTooltip}"
+                  AutomationProperties.AutomationId="PhotoPreviewZoomOutButton"
+                  AutomationProperties.Name="{l10n:Loc FilesPreviewZoomOutTooltip}">
+            <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Minus}" />
+          </Button>
+          <TextBlock x:Name="ZoomPercentText"
+                     MinWidth="44"
+                     TextAlignment="Center"
+                     VerticalAlignment="Center"
+                     FontSize="12"
+                     Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+          <Button Classes="mac-icon-btn"
+                  Click="ZoomInButton_Click"
+                  ToolTip.Tip="{l10n:Loc FilesPreviewZoomInTooltip}"
+                  AutomationProperties.AutomationId="PhotoPreviewZoomInButton"
+                  AutomationProperties.Name="{l10n:Loc FilesPreviewZoomInTooltip}">
+            <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Plus}" />
+          </Button>
+          <Button x:Name="FitToggleButton"
+                  Classes="mac-secondary"
+                  Content="{l10n:Loc PreviewActualSizeButton.Content}"
+                  Click="FitToggleButton_Click"
+                  AutomationProperties.AutomationId="PhotoPreviewFitToggleButton" />
+          <Button Classes="mac-icon-btn"
+                  Click="RotateButton_Click"
+                  ToolTip.Tip="{l10n:Loc FilesPreviewRotateTooltip}"
+                  AutomationProperties.AutomationId="PhotoPreviewRotateButton"
+                  AutomationProperties.Name="{l10n:Loc FilesPreviewRotateTooltip}">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Refresh}" />
+          </Button>
+          <Button x:Name="SaveRotateNasButton"
+                  Classes="mac-icon-btn"
+                  IsVisible="False"
+                  Click="SaveRotateNasButton_Click"
+                  ToolTip.Tip="{l10n:Loc PhotosRotateSaveNasTooltip}"
+                  AutomationProperties.AutomationId="PhotoPreviewSaveRotateButton"
+                  AutomationProperties.Name="{l10n:Loc PhotosRotateSaveNasTooltip}">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Edit}" />
+          </Button>
+
+          <Border Width="1" Height="20" Margin="3,0" Background="{DynamicResource LanStashSeparatorBrush}" />
+
+          <!-- 加载原图 / 播放视频或实况 / 下载原图 -->
+          <Button x:Name="LoadOriginalButton"
+                  Classes="mac-secondary"
+                  Content="{l10n:Loc PhotosPreviewLoadOriginalButton}"
+                  Click="LoadOriginalButton_Click"
+                  AutomationProperties.AutomationId="PhotoPreviewLoadOriginalButton" />
+          <Button x:Name="PlayVideoButton"
+                  Classes="mac-primary"
+                  IsVisible="False"
+                  Content="{l10n:Loc PreviewPlayVideoButton.Content}"
+                  Click="PlayVideoButton_Click"
+                  AutomationProperties.AutomationId="PhotoPreviewPlayVideoButton" />
+          <Button Classes="mac-icon-btn"
+                  Click="DownloadOriginalButton_Click"
+                  ToolTip.Tip="{l10n:Loc PhotosBatchDownloadButton}"
+                  AutomationProperties.AutomationId="PhotoPreviewDownloadButton"
+                  AutomationProperties.Name="{l10n:Loc PhotosBatchDownloadButton}">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Download}" />
+          </Button>
+
+          <!-- 幻灯片 / 信息抽屉 / 删除 -->
+          <Button x:Name="SlideshowButton"
+                  Classes="mac-icon-btn"
+                  Click="SlideshowButton_Click"
+                  ToolTip.Tip="{l10n:Loc PhotosPreviewSlideshowTooltip}"
+                  AutomationProperties.AutomationId="PhotoPreviewSlideshowButton"
+                  AutomationProperties.Name="{l10n:Loc PhotosPreviewSlideshowTooltip}">
+            <PathIcon x:Name="SlideshowIcon" Width="14" Height="14" Data="{x:Static icons:MacIcons.Play}" />
+          </Button>
+          <Button x:Name="ToggleInfoDrawerButton"
+                  Classes="mac-icon-btn"
+                  Click="ToggleInfoDrawerButton_Click"
+                  ToolTip.Tip="{l10n:Loc PhotosPreviewInfoDrawerTooltip}"
+                  AutomationProperties.AutomationId="PhotoPreviewInfoDrawerButton"
+                  AutomationProperties.Name="{l10n:Loc PhotosPreviewInfoDrawerTooltip}">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Info}" />
+          </Button>
+          <Button Classes="mac-icon-btn"
+                  Click="DeletePhotoButton_Click"
+                  ToolTip.Tip="{l10n:Loc ActionDelete}"
+                  AutomationProperties.AutomationId="PhotoPreviewDeleteButton"
+                  AutomationProperties.Name="{l10n:Loc ActionDelete}">
+            <PathIcon Width="14" Height="14" Foreground="{DynamicResource LanStashDangerBrush}" Data="{x:Static icons:MacIcons.Trash}" />
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Row 1: 主画布 + 可折叠右侧 DSM Photos 风格分段信息抽屉 -->
+    <Grid x:Name="LightboxMainGrid" Grid.Row="1">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="0" />
+      </Grid.ColumnDefinitions>
+
+      <!-- 左侧缩放平移画布 -->
+      <Grid Grid.Column="0" Margin="14">
+        <ProgressBar x:Name="LoadingBar"
+                     IsIndeterminate="True"
+                     Width="210"
+                     Height="4"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Center" />
+
+        <Border x:Name="ImageViewport"
+                IsVisible="False"
+                ClipToBounds="True"
+                Background="Transparent"
+                PointerWheelChanged="ImageViewport_PointerWheelChanged"
+                PointerPressed="ImageViewport_PointerPressed"
+                PointerMoved="ImageViewport_PointerMoved"
+                PointerReleased="ImageViewport_PointerReleased">
+          <Image x:Name="PreviewImage"
+                 Stretch="Uniform"
+                 HorizontalAlignment="Center"
+                 VerticalAlignment="Center"
+                 RenderTransformOrigin="50%,50%" />
+        </Border>
+
+        <!-- 视频/实况封面上的居中大播放按钮 -->
+        <Button x:Name="CenterPlayButton"
+                IsVisible="False"
+                Width="68"
+                Height="68"
+                CornerRadius="34"
+                Background="{DynamicResource LanStashAccentFillBrush}"
+                BorderThickness="0"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Cursor="Hand"
+                Click="PlayVideoButton_Click"
+                ToolTip.Tip="{l10n:Loc PreviewPlayVideoButton.Content}"
+                AutomationProperties.AutomationId="PhotoPreviewCenterPlayButton"
+                AutomationProperties.Name="{l10n:Loc PreviewPlayVideoButton.Content}">
+          <PathIcon Width="28" Height="28" Foreground="White" Data="{x:Static icons:MacIcons.Play}" />
+        </Button>
+
+        <TextBlock x:Name="StatusText"
+                   IsVisible="False"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   Foreground="{DynamicResource LanStashSecondaryTextBrush}"
+                   FontSize="13.5"
+                   TextWrapping="Wrap" />
+
+        <!-- 左右切换按钮 -->
+        <Button x:Name="PrevButton"
+                Width="40"
+                Height="40"
+                CornerRadius="20"
+                Classes="mac-secondary"
+                Padding="0"
+                HorizontalContentAlignment="Center"
+                VerticalContentAlignment="Center"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Center"
+                Click="PrevButton_Click"
+                ToolTip.Tip="{l10n:Loc FilesPreviewPrevItemTooltip}"
+                AutomationProperties.AutomationId="PhotoPreviewPrevButton"
+                AutomationProperties.Name="{l10n:Loc FilesPreviewPrevItemTooltip}">
+          <PathIcon Width="16" Height="16" Data="{x:Static icons:MacIcons.Back}" />
+        </Button>
+        <Button x:Name="NextButton"
+                Width="40"
+                Height="40"
+                CornerRadius="20"
+                Classes="mac-secondary"
+                Padding="0"
+                HorizontalContentAlignment="Center"
+                VerticalContentAlignment="Center"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Center"
+                Click="NextButton_Click"
+                ToolTip.Tip="{l10n:Loc FilesPreviewNextItemTooltip}"
+                AutomationProperties.AutomationId="PhotoPreviewNextButton"
+                AutomationProperties.Name="{l10n:Loc FilesPreviewNextItemTooltip}">
+          <PathIcon Width="16" Height="16" Data="{x:Static icons:MacIcons.Forward}" />
+        </Button>
+      </Grid>
+
+      <!-- 右侧可折叠信息抽屉（快捷键 I） -->
+      <Border x:Name="InfoDrawerPanel"
+              Grid.Column="1"
+              IsVisible="False"
+              Padding="14,12"
+              Background="{DynamicResource LanStashContentBrush}"
+              BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+              BorderThickness="1,0,0,0">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Spacing="12" Margin="0,0,12,12">
+            <!-- 1. 基本信息（文件名可复制、图库、目录路径、类型、时间、大小、分辨率+MP、方向） -->
+            <StackPanel Spacing="6">
+              <TextBlock Classes="info-section-title" Text="{l10n:Loc PhotosPreviewBasicInfoHeader}" />
+              <Border Classes="mac-subtle-card" Padding="10,8">
+                <StackPanel x:Name="BasicInfoRowsPanel" Spacing="6" />
+              </Border>
+            </StackPanel>
+
+            <!-- 2. 视频信息（仅视频 / 实况显示） -->
+            <StackPanel x:Name="VideoInfoSection" IsVisible="False" Spacing="6">
+              <TextBlock Classes="info-section-title" Text="{l10n:Loc PhotosPreviewVideoInfoHeader}" />
+              <Border Classes="mac-subtle-card" Padding="10,8">
+                <StackPanel x:Name="VideoInfoRowsPanel" Spacing="6" />
+              </Border>
+            </StackPanel>
+
+            <!-- 3. 相机与 EXIF（仅照片存在 EXIF 时显示） -->
+            <StackPanel x:Name="CameraExifSection" IsVisible="False" Spacing="6">
+              <TextBlock Classes="info-section-title" Text="{l10n:Loc PhotosPreviewExifHeader}" />
+              <Border Classes="mac-subtle-card" Padding="10,8">
+                <StackPanel x:Name="ExifRowsPanel" Spacing="6" />
+              </Border>
+            </StackPanel>
+
+            <!-- 4. 地点与经纬度（带一键复制 GPS） -->
+            <StackPanel x:Name="LocationSection" IsVisible="False" Spacing="6">
+              <TextBlock Classes="info-section-title" Text="{l10n:Loc PhotosPreviewLocationHeader}" />
+              <Border Classes="mac-subtle-card" Padding="10,8">
+                <StackPanel x:Name="LocationRowsPanel" Spacing="6" />
+              </Border>
+            </StackPanel>
+
+            <!-- 5. 识别人物（Browse.Item.list_face v6） -->
+            <StackPanel x:Name="PeopleSection" IsVisible="False" Spacing="6">
+              <TextBlock Classes="info-section-title" Text="{l10n:Loc PhotosPreviewPeopleHeader}" />
+              <Border Classes="mac-subtle-card" Padding="10,8">
+                <WrapPanel x:Name="PeopleChipsPanel" Orientation="Horizontal" />
+              </Border>
+            </StackPanel>
+
+            <!-- 6. 标签（胶囊列表 + 行内删除 + 行内新增） -->
+            <StackPanel Spacing="6">
+              <TextBlock Classes="info-section-title" Text="{l10n:Loc PhotosPreviewTagsHeader}" />
+              <Border Classes="mac-subtle-card" Padding="10,8">
+                <StackPanel Spacing="8">
+                  <WrapPanel x:Name="TagsChipsPanel" Orientation="Horizontal" />
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <TextBox x:Name="NewTagInputBox"
+                             Grid.Column="0"
+                             Classes="mac-input"
+                             MinHeight="30"
+                             FontSize="12"
+                             PlaceholderText="{l10n:Loc PhotosInfoAddTagPlaceholder}"
+                             KeyDown="NewTagInputBox_KeyDown"
+                             AutomationProperties.AutomationId="PhotoPreviewNewTagBox" />
+                    <Button x:Name="AddTagButton"
+                            Grid.Column="1"
+                            Classes="mac-secondary"
+                            MinHeight="30"
+                            Padding="10,4"
+                            FontSize="12"
+                            Content="{l10n:Loc PhotosInfoAddTagButton}"
+                            Click="AddTagButton_Click"
+                            AutomationProperties.AutomationId="PhotoPreviewAddTagButton" />
+                  </Grid>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+
+            <!-- 7. 评分编辑（0-5 星 + 清除） -->
+            <StackPanel Spacing="6">
+              <TextBlock Classes="info-section-title" Text="{l10n:Loc PhotosFilterRatingLabel}" />
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <Button x:Name="StarBtn1" Classes="mac-ghost star-btn" Padding="6,4" Tag="1" Click="RatingStar_Click" AutomationProperties.AutomationId="PhotoPreviewStar1" />
+                <Button x:Name="StarBtn2" Classes="mac-ghost star-btn" Padding="6,4" Tag="2" Click="RatingStar_Click" AutomationProperties.AutomationId="PhotoPreviewStar2" />
+                <Button x:Name="StarBtn3" Classes="mac-ghost star-btn" Padding="6,4" Tag="3" Click="RatingStar_Click" AutomationProperties.AutomationId="PhotoPreviewStar3" />
+                <Button x:Name="StarBtn4" Classes="mac-ghost star-btn" Padding="6,4" Tag="4" Click="RatingStar_Click" AutomationProperties.AutomationId="PhotoPreviewStar4" />
+                <Button x:Name="StarBtn5" Classes="mac-ghost star-btn" Padding="6,4" Tag="5" Click="RatingStar_Click" AutomationProperties.AutomationId="PhotoPreviewStar5" />
+                <Button x:Name="StarClearButton"
+                        Classes="mac-ghost"
+                        IsVisible="False"
+                        Width="24"
+                        Height="24"
+                        Padding="0"
+                        VerticalAlignment="Center"
+                        HorizontalContentAlignment="Center"
+                        VerticalContentAlignment="Center"
+                        Tag="0"
+                        Click="RatingStar_Click"
+                        ToolTip.Tip="{l10n:Loc PhotosRatingClear}"
+                        AutomationProperties.Name="{l10n:Loc PhotosRatingClear}"
+                        AutomationProperties.AutomationId="PhotoPreviewStarClear">
+                  <PathIcon Width="11" Height="11" Data="{x:Static icons:MacIcons.Close}" />
+                </Button>
+              </StackPanel>
+            </StackPanel>
+
+            <!-- 8. 描述文本编辑 -->
+            <StackPanel Spacing="6">
+              <TextBlock Classes="info-section-title" Text="{l10n:Loc PhotosDescriptionLabel}" />
+              <TextBox x:Name="DescriptionEditorBox"
+                       Classes="mac-input"
+                       AcceptsReturn="True"
+                       Height="82"
+                       TextWrapping="Wrap"
+                       PlaceholderText="{l10n:Loc PhotosDescriptionPlaceholder}"
+                       AutomationProperties.AutomationId="PhotoPreviewDescriptionBox" />
+            </StackPanel>
+
+            <Button x:Name="SaveMetadataButton"
+                    Classes="mac-primary"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Content="{l10n:Loc ActionSave}"
+                    Click="SaveMetadataButton_Click"
+                    AutomationProperties.AutomationId="PhotoPreviewSaveMetadataButton" />
+
+            <!-- 9. 持久化旋转至 NAS（Browse.Item.set v2 rotate_action） -->
+            <Button x:Name="DrawerRotateNasButton"
+                    IsVisible="False"
+                    Classes="mac-secondary"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Content="{l10n:Loc PhotosRotateSaveNasButton}"
+                    Click="SaveRotateNasButton_Click"
+                    AutomationProperties.AutomationId="PhotoPreviewDrawerRotateButton" />
+
+            <TextBlock x:Name="MetadataSaveStatusText"
+                       IsVisible="False"
+                       FontSize="12"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </Grid>
+
+    <!-- Row 2: 底部序号与幻灯片状态栏 -->
+    <Border Grid.Row="2"
+            Height="34"
+            Padding="16,0"
+            Background="{DynamicResource LanStashContentBrush}"
+            BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+            BorderThickness="0,1,0,0">
+      <Grid ColumnDefinitions="*,Auto,*">
+        <TextBlock x:Name="OriginalModeBadgeText"
+                   Grid.Column="0"
+                   FontSize="11.5"
+                   VerticalAlignment="Center"
+                   Foreground="{DynamicResource LanStashMutedTextBrush}" />
+        <TextBlock x:Name="IndexText"
+                   Grid.Column="1"
+                   FontSize="12"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+        <TextBlock x:Name="SlideshowStatusText"
+                   Grid.Column="2"
+                   FontSize="11.5"
+                   HorizontalAlignment="Right"
+                   VerticalAlignment="Center"
+                   Foreground="{DynamicResource LanStashAccentTextBrush}" />
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

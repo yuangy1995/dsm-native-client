@@ -1,0 +1,1019 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l10n="using:LanStash.App.Localization"
+             xmlns:icons="using:LanStash.App.Common"
+             x:Class="LanStash.App.Features.Photos.PhotosWorkspaceView"
+             DragDrop.AllowDrop="True"
+             KeyDown="PhotosWorkspace_KeyDown">
+  <UserControl.Styles>
+    <Style Selector="Border.photo-tile">
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="2.5" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Background" Value="{DynamicResource LanStashPreviewCanvasBrush}" />
+    </Style>
+    <Style Selector="Border.photo-tile:pointerover">
+      <Setter Property="BorderBrush" Value="{DynamicResource LanStashSelectionBorderBrush}" />
+    </Style>
+    <Style Selector="Border.photo-tile.selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource LanStashAccentFillBrush}" />
+    </Style>
+
+    <!-- 视频居中播放徽章：默认半透明圆环 + 悬停加亮，保证视频与照片一眼区分 -->
+    <Style Selector="Border.video-play-badge">
+      <Setter Property="Opacity" Value="0.88" />
+    </Style>
+    <Style Selector="Border.photo-tile:pointerover Border.video-play-badge">
+      <Setter Property="Opacity" Value="1.0" />
+    </Style>
+
+    <!-- 右上角选中复选徽章：锁定 22×22 正圆，悬停/聚焦/选中态均不纵向拉伸 -->
+    <Style Selector="Button.tile-select-btn">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="Background" Value="#8C000000" />
+      <Setter Property="BorderBrush" Value="#CCFFFFFF" />
+      <Setter Property="BorderThickness" Value="1.5" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="Width" Value="22" />
+      <Setter Property="Height" Value="22" />
+      <Setter Property="MinWidth" Value="22" />
+      <Setter Property="MinHeight" Value="22" />
+      <Setter Property="MaxWidth" Value="22" />
+      <Setter Property="MaxHeight" Value="22" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.tile-select-btn:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#B3000000" />
+      <Setter Property="BorderBrush" Value="White" />
+    </Style>
+    <Style Selector="Border.photo-tile:pointerover Button.tile-select-btn">
+      <Setter Property="Opacity" Value="0.92" />
+    </Style>
+    <Style Selector="Border.photo-tile.selected Button.tile-select-btn">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="Background" Value="{DynamicResource LanStashAccentFillBrush}" />
+      <Setter Property="BorderBrush" Value="White" />
+    </Style>
+    <Style Selector="Border.photo-tile.selected Button.tile-select-btn /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource LanStashAccentFillBrush}" />
+      <Setter Property="BorderBrush" Value="White" />
+    </Style>
+
+    <Style Selector="Button.photos-nav-tab">
+      <Setter Property="Padding" Value="9,5" />
+    </Style>
+
+    <Style Selector="Border.photo-collection-card">
+      <Setter Property="Background" Value="{DynamicResource LanStashCardSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LanStashCardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="10" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.photo-collection-card:pointerover">
+      <Setter Property="Background" Value="{DynamicResource LanStashSelectionBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LanStashAccentBrush}" />
+    </Style>
+    <Style Selector="Button.photo-space-seg">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource LanStashSecondaryTextBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.photo-space-seg.active">
+      <Setter Property="Background" Value="{DynamicResource LanStashContentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource LanStashPrimaryTextBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
+    <!-- Row 0: 顶部主工具栏（4 大交互分区 + 条件空间切换器 + 自适应搜索 + 高级筛选 + 上传 + 新建 + 刷新） -->
+    <Border x:Name="PhotosTopToolbar"
+            Grid.Row="0"
+            MinHeight="52"
+            Padding="12,6"
+            BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+            BorderThickness="0,0,0,1"
+            SizeChanged="PhotosTopToolbar_SizeChanged">
+      <Grid x:Name="PhotosTopToolbarGrid" RowDefinitions="Auto,Auto">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="1*" />
+          <ColumnDefinition Width="1000*" MinWidth="150" MaxWidth="240" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+
+        <!-- 左：4 分区胶囊 + 仅在多空间可用时显示的空间切换器 -->
+        <StackPanel x:Name="PhotosNavPanel"
+                    Grid.Row="0"
+                    Grid.Column="0"
+                    Orientation="Horizontal"
+                    Spacing="4"
+                    VerticalAlignment="Center">
+          <Button x:Name="TabTimelineBtn" Classes="mac-pill-tab photos-nav-tab active" Tag="Timeline" Content="{l10n:Loc PhotosTabTimelineBtn.Content}" Click="TabPill_Click" AutomationProperties.AutomationId="PhotosTabTimeline" />
+          <Button x:Name="TabFoldersBtn" Classes="mac-pill-tab photos-nav-tab" Tag="Folders" Content="{l10n:Loc PhotosTabFoldersBtn.Content}" Click="TabPill_Click" AutomationProperties.AutomationId="PhotosTabFolders" />
+          <Button x:Name="TabAlbumsBtn" Classes="mac-pill-tab photos-nav-tab" Tag="Albums" Content="{l10n:Loc PhotosTabAlbumsBtn.Content}" Click="TabPill_Click" AutomationProperties.AutomationId="PhotosTabAlbums" />
+          <Button x:Name="TabSharingBtn" Classes="mac-pill-tab photos-nav-tab" Tag="Sharing" Content="{l10n:Loc PhotosTabSharingLabel}" Click="TabPill_Click" AutomationProperties.AutomationId="PhotosTabSharing" />
+
+          <!-- 严格按 UI_GUIDELINES_ZH：仅当个人空间与共享空间同时可用时才显示，使用“我的照片 / 共享照片” -->
+          <Border x:Name="SpaceSwitcherPanel"
+                  IsVisible="False"
+                  Margin="4,0,0,0"
+                  Padding="2"
+                  CornerRadius="9"
+                  Background="{DynamicResource LanStashCardBrush}"
+                  BorderBrush="{DynamicResource LanStashCardBorderBrush}"
+                  BorderThickness="1">
+            <StackPanel Orientation="Horizontal" Spacing="2">
+              <Button x:Name="SpacePersonalBtn"
+                      Classes="photo-space-seg active"
+                      Tag="Personal"
+                      Content="{l10n:Loc PhotosSpaceMyPhotos}"
+                      Click="SpaceSwitcher_Click"
+                      AutomationProperties.AutomationId="PhotosSpaceMyPhotosButton" />
+              <Button x:Name="SpaceSharedBtn"
+                      Classes="photo-space-seg"
+                      Tag="Shared"
+                      Content="{l10n:Loc PhotosSpaceSharedPhotos}"
+                      Click="SpaceSwitcher_Click"
+                      AutomationProperties.AutomationId="PhotosSpaceSharedPhotosButton" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- 中右：弹性搜索框（双语 1280px 及 980px 均无溢出裁切） -->
+        <Grid x:Name="SearchBoxHost"
+              Grid.Row="0"
+              Grid.Column="2"
+              Margin="8,0,0,0"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Center">
+          <TextBox x:Name="SearchBox"
+                   Classes="mac-search"
+                   HorizontalAlignment="Stretch"
+                   Padding="10,0,28,0"
+                   PlaceholderText="{l10n:Loc PhotosSearchBox.PlaceholderText}"
+                   KeyDown="SearchBox_KeyDown"
+                   TextChanged="SearchBox_TextChanged"
+                   AutomationProperties.AutomationId="PhotosSearchBox" />
+          <Button x:Name="ClearSearchButton"
+                  IsVisible="False"
+                  Classes="mac-ghost"
+                  Width="22"
+                  Height="22"
+                  MinWidth="22"
+                  MinHeight="22"
+                  Padding="0"
+                  Margin="0,0,4,0"
+                  HorizontalAlignment="Right"
+                  VerticalAlignment="Center"
+                  Click="ClearSearchButton_Click"
+                  ToolTip.Tip="{l10n:Loc FilesClearSearchTooltip}"
+                  AutomationProperties.AutomationId="PhotosClearSearchButton"
+                  AutomationProperties.Name="{l10n:Loc FilesClearSearchTooltip}">
+            <PathIcon Width="10" Height="10" Data="{x:Static icons:MacIcons.Close}" />
+          </Button>
+        </Grid>
+
+        <!-- 右：高级筛选切换 + 上传菜单 + 新建 + 刷新 -->
+        <StackPanel x:Name="PhotosRightActionsPanel"
+                    Grid.Row="0"
+                    Grid.Column="3"
+                    Margin="6,0,0,0"
+                    Orientation="Horizontal"
+                    Spacing="5"
+                    VerticalAlignment="Center">
+          <Button x:Name="ToggleFilterButton"
+                  Classes="mac-icon-btn"
+                  Click="ToggleFilterButton_Click"
+                  ToolTip.Tip="{l10n:Loc PhotosFilterTooltip}"
+                  AutomationProperties.AutomationId="PhotosFilterToggleButton"
+                  AutomationProperties.Name="{l10n:Loc PhotosFilterTooltip}">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Filter}" />
+          </Button>
+
+          <Button x:Name="UploadButton"
+                  Classes="mac-primary"
+                  Padding="9,6"
+                  ToolTip.Tip="{l10n:Loc PhotosUploadTooltip}"
+                  AutomationProperties.AutomationId="PhotosUploadButton">
+            <Button.Flyout>
+              <MenuFlyout Placement="BottomEdgeAlignedRight">
+                <MenuItem Header="{l10n:Loc PhotosUploadFilesMenu}" Click="UploadFilesMenuItem_Click">
+                  <MenuItem.Icon>
+                    <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Photo}" />
+                  </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="{l10n:Loc PhotosUploadFolderMenu}" Click="UploadFolderMenuItem_Click">
+                  <MenuItem.Icon>
+                    <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Folder}" />
+                  </MenuItem.Icon>
+                </MenuItem>
+              </MenuFlyout>
+            </Button.Flyout>
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <PathIcon Width="13" Height="13" Foreground="White" Data="{x:Static icons:MacIcons.Upload}" />
+              <TextBlock Text="{l10n:Loc PhotosUploadButton.Content}" FontSize="12.5" VerticalAlignment="Center" />
+              <PathIcon Width="9" Height="9" Foreground="White" Opacity="0.85" Data="{x:Static icons:MacIcons.ChevronDown}" />
+            </StackPanel>
+          </Button>
+
+          <Button x:Name="CreateContextButton"
+                  Classes="mac-icon-btn"
+                  Click="CreateContextButton_Click"
+                  ToolTip.Tip="{l10n:Loc PhotosCreateAlbumTooltip}"
+                  AutomationProperties.AutomationId="PhotosCreateContextButton"
+                  AutomationProperties.Name="{l10n:Loc PhotosCreateAlbumTooltip}">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Plus}" />
+          </Button>
+
+          <Button Classes="mac-icon-btn"
+                  Click="RefreshButton_Click"
+                  ToolTip.Tip="{l10n:Loc FilesRefreshTooltip}"
+                  AutomationProperties.AutomationId="PhotosRefreshButton"
+                  AutomationProperties.Name="{l10n:Loc FilesRefreshButton.Content}">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Refresh}" />
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Row 1: 常驻顶层媒体类型分段胶囊（全部 / 照片 / 视频 / 实况照片）+ 排序 + 按日/按月分组切换 -->
+    <Border x:Name="MediaTypeBarPanel"
+            Grid.Row="1"
+            Padding="14,6"
+            Background="{DynamicResource LanStashCardSurfaceBrush}"
+            BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+            BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+        <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="TypeAllPill"
+                  Classes="mac-pill active"
+                  Margin="0,2,6,2"
+                  Tag="all"
+                  Content="{l10n:Loc PhotosFilterTypeAll}"
+                  Click="MediaTypePill_Click"
+                  AutomationProperties.AutomationId="PhotosTypeAllPill" />
+          <Button x:Name="TypePhotoPill"
+                  Classes="mac-pill"
+                  Margin="0,2,6,2"
+                  Tag="photo"
+                  Content="{l10n:Loc PhotosFilterTypePhoto}"
+                  Click="MediaTypePill_Click"
+                  AutomationProperties.AutomationId="PhotosTypePhotoPill" />
+          <Button x:Name="TypeVideoPill"
+                  Classes="mac-pill"
+                  Margin="0,2,6,2"
+                  Tag="video"
+                  Content="{l10n:Loc PhotosFilterTypeVideo}"
+                  Click="MediaTypePill_Click"
+                  AutomationProperties.AutomationId="PhotosTypeVideoPill" />
+          <Button x:Name="TypeLivePill"
+                  Classes="mac-pill"
+                  Margin="0,2,6,2"
+                  Tag="live"
+                  Content="{l10n:Loc PhotosFilterTypeLive}"
+                  Click="MediaTypePill_Click"
+                  AutomationProperties.AutomationId="PhotosTypeLivePill" />
+        </WrapPanel>
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <TextBlock Text="{l10n:Loc PhotosSortLabel}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+            <ComboBox x:Name="SortOrderCombo"
+                      Width="148"
+                      FontSize="12"
+                      SelectionChanged="SortOrderCombo_SelectionChanged"
+                      AutomationProperties.AutomationId="PhotosSortCombo">
+              <ComboBoxItem Tag="takentime:desc" Content="{l10n:Loc PhotosSortDateDesc}" />
+              <ComboBoxItem Tag="takentime:asc" Content="{l10n:Loc PhotosSortDateAsc}" />
+              <ComboBoxItem Tag="filename:asc" Content="{l10n:Loc PhotosSortNameAsc}" />
+              <ComboBoxItem Tag="filesize:desc" Content="{l10n:Loc PhotosSortSizeDesc}" />
+            </ComboBox>
+            <Border x:Name="RecentSortBadge"
+                    IsVisible="False"
+                    Padding="10,4"
+                    CornerRadius="8"
+                    Background="{DynamicResource LanStashCardBrush}"
+                    BorderBrush="{DynamicResource LanStashCardBorderBrush}"
+                    BorderThickness="1"
+                    VerticalAlignment="Center"
+                    AutomationProperties.AutomationId="PhotosRecentSortBadge">
+              <TextBlock Text="{l10n:Loc PhotosSortAddedDesc}"
+                         FontSize="12"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+            </Border>
+          </StackPanel>
+
+          <!-- 按日 / 按月时间线分组切换 -->
+          <Border x:Name="TimelineGroupingPanel"
+                  Padding="2"
+                  CornerRadius="9"
+                  Background="{DynamicResource LanStashCardBrush}"
+                  BorderBrush="{DynamicResource LanStashCardBorderBrush}"
+                  BorderThickness="1">
+            <StackPanel Orientation="Horizontal" Spacing="2">
+              <Button x:Name="GroupDayBtn"
+                      Classes="photo-space-seg active"
+                      Tag="day"
+                      Content="{l10n:Loc PhotosGroupByDay}"
+                      Click="TimelineGroupUnit_Click"
+                      ToolTip.Tip="{l10n:Loc PhotosGroupByDayTooltip}"
+                      AutomationProperties.AutomationId="PhotosGroupDayBtn" />
+              <Button x:Name="GroupMonthBtn"
+                      Classes="photo-space-seg"
+                      Tag="month"
+                      Content="{l10n:Loc PhotosGroupByMonth}"
+                      Click="TimelineGroupUnit_Click"
+                      ToolTip.Tip="{l10n:Loc PhotosGroupByMonthTooltip}"
+                      AutomationProperties.AutomationId="PhotosGroupMonthBtn" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Row 2: 可展开的高级多维度筛选栏（评分 / 标签 / 地点 / 相机 / 镜头 / 日期区间 / 重置） -->
+    <Border x:Name="FilterBarPanel"
+            Grid.Row="2"
+            IsVisible="False"
+            Padding="14,8"
+            Background="{DynamicResource LanStashCardSurfaceBrush}"
+            BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+            BorderThickness="0,0,0,1">
+      <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2,12,2" VerticalAlignment="Center">
+          <TextBlock Text="{l10n:Loc PhotosFilterRatingLabel}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+          <ComboBox x:Name="FilterRatingCombo" Width="108" FontSize="12" SelectionChanged="FilterControl_Changed" AutomationProperties.AutomationId="PhotosFilterRatingCombo">
+            <ComboBoxItem Tag="0" Content="{l10n:Loc PhotosFilterRatingAll}" />
+            <ComboBoxItem Tag="1" Content="{l10n:Loc PhotosFilterRating1}" />
+            <ComboBoxItem Tag="2" Content="{l10n:Loc PhotosFilterRating2}" />
+            <ComboBoxItem Tag="3" Content="{l10n:Loc PhotosFilterRating3}" />
+            <ComboBoxItem Tag="4" Content="{l10n:Loc PhotosFilterRating4}" />
+            <ComboBoxItem Tag="5" Content="{l10n:Loc PhotosFilterRating5}" />
+          </ComboBox>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2,12,2" VerticalAlignment="Center">
+          <TextBlock Text="{l10n:Loc PhotosFilterTagLabel}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+          <ComboBox x:Name="FilterTagCombo" Width="130" FontSize="12" SelectionChanged="FilterControl_Changed" AutomationProperties.AutomationId="PhotosFilterTagCombo" />
+        </StackPanel>
+
+        <StackPanel x:Name="FilterLocationPanel" Orientation="Horizontal" Spacing="6" Margin="0,2,12,2" VerticalAlignment="Center">
+          <TextBlock Text="{l10n:Loc PhotosFilterLocationLabel}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+          <ComboBox x:Name="FilterLocationCombo" Width="136" FontSize="12" SelectionChanged="FilterControl_Changed" AutomationProperties.AutomationId="PhotosFilterLocationCombo" />
+        </StackPanel>
+
+        <StackPanel x:Name="FilterCameraPanel" IsVisible="False" Orientation="Horizontal" Spacing="6" Margin="0,2,12,2" VerticalAlignment="Center">
+          <TextBlock Text="{l10n:Loc PhotosFilterCameraLabel}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+          <ComboBox x:Name="FilterCameraCombo" Width="140" FontSize="12" SelectionChanged="FilterControl_Changed" AutomationProperties.AutomationId="PhotosFilterCameraCombo" />
+        </StackPanel>
+
+        <StackPanel x:Name="FilterLensPanel" IsVisible="False" Orientation="Horizontal" Spacing="6" Margin="0,2,12,2" VerticalAlignment="Center">
+          <TextBlock Text="{l10n:Loc PhotosFilterLensLabel}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+          <ComboBox x:Name="FilterLensCombo" Width="144" FontSize="12" SelectionChanged="FilterControl_Changed" AutomationProperties.AutomationId="PhotosFilterLensCombo" />
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2,12,2" VerticalAlignment="Center">
+          <CalendarDatePicker x:Name="FilterDateFromPicker" Width="134" FontSize="12" PlaceholderText="{l10n:Loc FilesAdvSearchDateFromPlaceholder}" SelectedDateChanged="FilterDate_Changed" />
+          <TextBlock Text="{l10n:Loc CommonDateRangeSeparator}" VerticalAlignment="Center" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+          <CalendarDatePicker x:Name="FilterDateToPicker" Width="134" FontSize="12" PlaceholderText="{l10n:Loc FilesAdvSearchDateToPlaceholder}" SelectedDateChanged="FilterDate_Changed" />
+        </StackPanel>
+
+        <Button Classes="mac-secondary"
+                Margin="0,2,0,2"
+                MinHeight="28"
+                Padding="10,4"
+                FontSize="12"
+                Content="{l10n:Loc PhotosFilterResetButton}"
+                Click="ResetFiltersButton_Click"
+                AutomationProperties.AutomationId="PhotosFilterResetButton" />
+      </WrapPanel>
+    </Border>
+
+    <!-- Row 3: 上下文导航子栏（月份跳转胶囊 / 文件夹面包屑 / 相册下钻返回 / 共享 3 子标签） -->
+    <Border x:Name="ContextSubBar"
+            Grid.Row="3"
+            IsVisible="False"
+            MinHeight="38"
+            Padding="14,5"
+            Background="{DynamicResource LanStashCardSurfaceBrush}"
+            BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+            BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+        <!-- 时间线月份快捷跳转栏 -->
+        <ScrollViewer x:Name="MonthJumpScroll"
+                      Grid.Column="0"
+                      IsVisible="False"
+                      HorizontalScrollBarVisibility="Auto"
+                      VerticalScrollBarVisibility="Disabled">
+          <ItemsControl x:Name="MonthJumpChipsControl">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Button Classes="mac-pill"
+                        Classes.active="{Binding IsActive}"
+                        MinHeight="24"
+                        Padding="10,2"
+                        FontSize="11.5"
+                        Content="{Binding DisplayText}"
+                        Tag="{Binding}"
+                        Click="MonthChip_Click" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+
+        <!-- 文件夹面包屑 + 返回 -->
+        <StackPanel x:Name="FolderBreadcrumbPanel"
+                    Grid.Column="0"
+                    IsVisible="False"
+                    Orientation="Horizontal"
+                    Spacing="6"
+                    VerticalAlignment="Center">
+          <Button x:Name="FolderBackButton"
+                  Classes="mac-ghost"
+                  MinHeight="26"
+                  Padding="8,3"
+                  IsEnabled="False"
+                  Click="FolderBackButton_Click"
+                  ToolTip.Tip="{l10n:Loc FilesBackButton.Content}"
+                  AutomationProperties.AutomationId="PhotosFolderBackButton">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Back}" />
+              <TextBlock Text="{l10n:Loc FilesBackButton.Content}" FontSize="12" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <ItemsControl x:Name="FolderBreadcrumbsControl">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                  <Button Classes="mac-ghost"
+                          MinHeight="26"
+                          Padding="7,3"
+                          FontSize="12"
+                          Content="{Binding DisplayName}"
+                          Tag="{Binding}"
+                          Click="FolderBreadcrumb_Click" />
+                  <PathIcon IsVisible="{Binding ShowSeparator}" Width="10" Height="10" Opacity="0.45" VerticalAlignment="Center" Data="{x:Static icons:MacIcons.ChevronRight}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+
+        <!-- 下钻子页返回栏（相册 / 人物 / 地点 / 主题 / 标签 / 视频 / 最近添加） -->
+        <StackPanel x:Name="DrillDownHeaderPanel"
+                    Grid.Column="0"
+                    IsVisible="False"
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    VerticalAlignment="Center">
+          <Button Classes="mac-secondary"
+                  MinHeight="26"
+                  Padding="9,3"
+                  Click="DrillDownBackButton_Click"
+                  AutomationProperties.AutomationId="PhotosDrillDownBackButton">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Back}" />
+              <TextBlock Text="{l10n:Loc FilesBackButton.Content}" FontSize="12" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <TextBlock x:Name="DrillDownTitleText" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </StackPanel>
+
+        <!-- 共享 3 子标签栏（共享给我 / 我共享的 / 照片收集） -->
+        <StackPanel x:Name="SharingSubTabsPanel"
+                    Grid.Column="0"
+                    IsVisible="False"
+                    Orientation="Horizontal"
+                    Spacing="6"
+                    VerticalAlignment="Center">
+          <Button x:Name="SharingWithMeBtn" Classes="mac-pill active" Tag="WithMe" Content="{l10n:Loc PhotosSharingWithMeTab}" Click="SharingSubTab_Click" AutomationProperties.AutomationId="PhotosSharingWithMeTab" />
+          <Button x:Name="SharingWithOthersBtn" Classes="mac-pill" Tag="WithOthers" Content="{l10n:Loc PhotosSharingWithOthersTab}" Click="SharingSubTab_Click" AutomationProperties.AutomationId="PhotosSharingWithOthersTab" />
+          <Button x:Name="SharingRequestsBtn" Classes="mac-pill" Tag="PhotoRequests" Content="{l10n:Loc PhotosSharingRequestsTab}" Click="SharingSubTab_Click" AutomationProperties.AutomationId="PhotosSharingRequestsTab" />
+        </StackPanel>
+
+        <!-- 右侧上下文动作按钮（文件夹新建 / 相册重命名与分享 / 标签新建） -->
+        <StackPanel x:Name="ContextSubActionsPanel" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button x:Name="NewFolderSubButton" IsVisible="False" Classes="mac-secondary" MinHeight="26" Padding="9,3" FontSize="12" Content="{l10n:Loc FilesNewFolderButton.Content}" Click="CreateFolderButton_Click" />
+          <Button x:Name="RenameAlbumSubButton" IsVisible="False" Classes="mac-secondary" MinHeight="26" Padding="9,3" FontSize="12" Content="{l10n:Loc FilesActionRename.Content}" Click="RenameActiveAlbumButton_Click" />
+          <Button x:Name="ShareAlbumSubButton" IsVisible="False" Classes="mac-secondary" MinHeight="26" Padding="9,3" FontSize="12" Content="{l10n:Loc FilesActionShare.Content}" Click="ShareActiveAlbumButton_Click" />
+          <Button x:Name="DeleteAlbumSubButton" IsVisible="False" Classes="mac-danger" MinHeight="26" Padding="9,3" FontSize="12" Content="{l10n:Loc ActionDelete}" Click="DeleteActiveAlbumButton_Click" />
+          <Button x:Name="NewTagSubButton" IsVisible="False" Classes="mac-secondary" MinHeight="26" Padding="9,3" FontSize="12" Content="{l10n:Loc PhotosCreateTagButton}" Click="CreateTagButton_Click" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Row 4: 主内容区（5 大状态 + 时间线虚拟化分组网格 + 文件夹/相册/智能分类/共享交互卡片 + 悬浮批量栏 + 拖放提示） -->
+    <Grid Grid.Row="4" Margin="14,8,14,4">
+      <!-- 状态 1：加载中 -->
+      <StackPanel x:Name="LoadingPanel" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+        <ProgressBar IsIndeterminate="True" Width="200" Height="4" />
+        <TextBlock Text="{l10n:Loc PhotosLoadingText}" FontSize="12.5" HorizontalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+      </StackPanel>
+
+      <!-- 状态 2：空内容 -->
+      <StackPanel x:Name="EmptyStatePanel" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="380">
+        <PathIcon x:Name="EmptyStateIcon" Width="44" Height="44" Opacity="0.32" Data="{x:Static icons:MacIcons.Photo}" />
+        <TextBlock x:Name="EmptyStateTitleText" FontSize="14.5" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
+        <TextBlock x:Name="EmptyStateHintText" FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+        <Button x:Name="EmptyActionButton" Classes="mac-primary" HorizontalAlignment="Center" Content="{l10n:Loc PhotosUploadButton.Content}" Click="EmptyActionButton_Click" />
+      </StackPanel>
+
+      <!-- 状态 3：筛选/搜索后为空 -->
+      <StackPanel x:Name="FilteredEmptyPanel" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="380">
+        <PathIcon Width="42" Height="42" Opacity="0.32" Data="{x:Static icons:MacIcons.Search}" />
+        <TextBlock Text="{l10n:Loc PhotosFilteredEmptyTitle}" FontSize="14" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
+        <TextBlock Text="{l10n:Loc PhotosFilteredEmptyHint}" FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+        <Button Classes="mac-secondary" HorizontalAlignment="Center" Content="{l10n:Loc PhotosFilterResetButton}" Click="ResetFiltersButton_Click" />
+      </StackPanel>
+
+      <!-- 状态 4：错误与重试 -->
+      <StackPanel x:Name="ErrorStatePanel" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="420">
+        <PathIcon Width="42" Height="42" Foreground="{DynamicResource LanStashDangerBrush}" Data="{x:Static icons:MacIcons.Error}" />
+        <TextBlock x:Name="ErrorStateText" FontSize="13.5" TextAlignment="Center" TextWrapping="Wrap" />
+        <Button Classes="mac-primary" HorizontalAlignment="Center" Content="{l10n:Loc ActionRetry}" Click="RefreshButton_Click" AutomationProperties.AutomationId="PhotosErrorRetryButton" />
+      </StackPanel>
+
+      <!-- 状态 5A：照片时间线 / 相册内 / 文件夹内分页虚拟化网格 -->
+      <ScrollViewer x:Name="PhotosScrollViewer"
+                    IsVisible="False"
+                    VerticalScrollBarVisibility="Auto"
+                    ScrollChanged="PhotosScrollViewer_ScrollChanged">
+        <StackPanel Spacing="12" Margin="0,0,0,76">
+          <!-- 文件夹内顶部的子文件夹卡片区（含真实目录封面缩略图） -->
+          <StackPanel x:Name="InlineFoldersSection" IsVisible="False" Spacing="8">
+            <TextBlock Text="{l10n:Loc PhotosTabFoldersBtn.Content}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+            <ItemsControl x:Name="InlineFoldersControl">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Classes="photo-collection-card"
+                          Width="196"
+                          Margin="4"
+                          Tag="{Binding}"
+                          PointerPressed="CollectionCard_PointerPressed">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                      <Border Grid.Column="0"
+                              Width="40"
+                              Height="40"
+                              CornerRadius="8"
+                              ClipToBounds="True"
+                              Background="{DynamicResource LanStashPreviewCanvasBrush}">
+                        <Grid>
+                          <Image IsVisible="{Binding HasCover}" Source="{Binding CoverThumbnail}" Stretch="UniformToFill" />
+                          <PathIcon IsVisible="{Binding ShowIcon}" Width="22" Height="22" Foreground="{DynamicResource LanStashFolderIconBrush}" Data="{Binding IconGeometry}" />
+                        </Grid>
+                      </Border>
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock IsVisible="{Binding HasSubtitle}" Text="{Binding Subtitle}" FontSize="11" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <!-- 按拍摄日期或月份虚拟化堆叠的实景照片网格（DSM Web 风格富日期分组头 + 强视频/照片区分） -->
+          <ItemsControl x:Name="PhotoGroupsControl">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <VirtualizingStackPanel />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Margin="0,0,0,16" Spacing="8">
+                  <!-- DSM Web 风格日期分组标题栏：日期 + 媒体构成统计 + 地点摘要 + 分组全选按钮 -->
+                  <Grid ColumnDefinitions="*,Auto" Margin="4,2,4,0">
+                    <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding DateHeader}"
+                                 FontSize="13.5"
+                                 FontWeight="SemiBold"
+                                 VerticalAlignment="Center"
+                                 Margin="0,0,10,0"
+                                 Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                      <Border IsVisible="{Binding HasMediaBreakdown}"
+                              Padding="7,2"
+                              Margin="0,0,8,0"
+                              CornerRadius="10"
+                              VerticalAlignment="Center"
+                              Background="{DynamicResource LanStashCardBrush}"
+                              BorderBrush="{DynamicResource LanStashCardBorderBrush}"
+                              BorderThickness="1">
+                        <TextBlock Text="{Binding MediaBreakdownText}"
+                                   FontSize="11"
+                                   FontWeight="Medium"
+                                   Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                      </Border>
+                      <StackPanel IsVisible="{Binding HasLocationSummary}"
+                                  Orientation="Horizontal"
+                                  Spacing="4"
+                                  VerticalAlignment="Center">
+                        <PathIcon Width="11" Height="11" Foreground="{DynamicResource LanStashMutedTextBrush}" Data="{x:Static icons:MacIcons.Globe}" />
+                        <TextBlock Text="{Binding LocationSummary}"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource LanStashMutedTextBrush}"
+                                   TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </WrapPanel>
+
+                    <Button Grid.Column="1"
+                            Classes="mac-ghost"
+                            MinHeight="24"
+                            Padding="8,2"
+                            FontSize="11.5"
+                            Content="{Binding SelectGroupLabel}"
+                            Tag="{Binding}"
+                            Click="SelectDateGroup_Click" />
+                  </Grid>
+
+                  <ItemsControl ItemsSource="{Binding Tiles}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border Classes="photo-tile"
+                                Classes.selected="{Binding IsSelected}"
+                                Width="{Binding TileSize}"
+                                Height="{Binding TileSize}"
+                                Margin="3"
+                                ClipToBounds="True"
+                                Cursor="Hand"
+                                Tag="{Binding}"
+                                PointerPressed="PhotoTile_PointerPressed"
+                                DoubleTapped="PhotoTile_DoubleTapped">
+                          <Grid>
+                            <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
+                            <PathIcon IsVisible="{Binding ShowPlaceholder}" Width="28" Height="28" Opacity="0.32" Data="{Binding PlaceholderIconGeometry}" />
+
+                            <!-- 视频居中半透明圆形播放图标（36×36，#8C000000 底 + 1px 白环 + 白色 Play，确保与照片一眼区分） -->
+                            <Border Classes="video-play-badge"
+                                    IsVisible="{Binding IsVideo}"
+                                    IsHitTestVisible="False"
+                                    Width="36"
+                                    Height="36"
+                                    CornerRadius="18"
+                                    Background="#8C000000"
+                                    BorderBrush="#E6FFFFFF"
+                                    BorderThickness="1"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center">
+                              <PathIcon Width="15" Height="15" Margin="2,0,0,0" Foreground="White" Data="{x:Static icons:MacIcons.Play}" />
+                            </Border>
+
+                            <!-- 左上角视频规格徽章（4K / HEVC / 60fps） -->
+                            <Border IsVisible="{Binding HasVideoSpecBadge}"
+                                    IsHitTestVisible="False"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Top"
+                                    Margin="6"
+                                    Padding="6,2"
+                                    CornerRadius="6"
+                                    Background="#CC000000">
+                              <TextBlock Text="{Binding VideoSpecBadgeText}" FontSize="9.5" FontWeight="SemiBold" Foreground="White" />
+                            </Border>
+
+                            <!-- 左上角特殊照片格式徽章（仅 LIVE / RAW / HEIC / GIF / JFIF） -->
+                            <Border IsVisible="{Binding HasPhotoFormatBadge}"
+                                    IsHitTestVisible="False"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Top"
+                                    Margin="6"
+                                    Padding="6,2"
+                                    CornerRadius="6"
+                                    Background="#CC000000">
+                              <TextBlock Text="{Binding PhotoFormatBadgeText}" FontSize="9.5" FontWeight="SemiBold" Foreground="White" />
+                            </Border>
+
+                            <!-- 右上角圆圈勾选徽章（锁定 22×22 正圆，支持直接单点切换多选） -->
+                            <Button Classes="tile-select-btn"
+                                    Width="22"
+                                    Height="22"
+                                    MinWidth="22"
+                                    MinHeight="22"
+                                    Padding="0"
+                                    CornerRadius="11"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Top"
+                                    Margin="6"
+                                    Tag="{Binding}"
+                                    Click="PhotoTileSelectBadge_Click"
+                                    ToolTip.Tip="{l10n:Loc PhotosSelectTileTooltip}"
+                                    AutomationProperties.AutomationId="PhotoTileSelectButton"
+                                    AutomationProperties.Name="{l10n:Loc PhotosSelectTileTooltip}">
+                              <PathIcon IsVisible="{Binding IsSelected}" Width="12" Height="12" Foreground="White" Data="{x:Static icons:MacIcons.Check}" />
+                            </Button>
+
+                            <!-- 左下角星级评分深色半透明胶囊 -->
+                            <Border IsVisible="{Binding HasRating}"
+                                    IsHitTestVisible="False"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Bottom"
+                                    Margin="6"
+                                    Padding="6,2"
+                                    CornerRadius="6"
+                                    Background="#CC000000">
+                              <TextBlock Text="{Binding RatingText}" FontSize="10.5" Foreground="#FFFFCA3A" />
+                            </Border>
+
+                            <!-- 右下角视频播放图标 + 时长（或兜底“视频”）深色半透明胶囊 -->
+                            <Border IsVisible="{Binding IsVideo}"
+                                    IsHitTestVisible="False"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Bottom"
+                                    Margin="6"
+                                    Padding="6,2"
+                                    CornerRadius="6"
+                                    Background="#CC000000">
+                              <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                <PathIcon Width="9" Height="9" Foreground="White" VerticalAlignment="Center" Data="{x:Static icons:MacIcons.Play}" />
+                                <TextBlock Text="{Binding VideoBadgeText}" FontSize="10.5" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" />
+                              </StackPanel>
+                            </Border>
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <!-- 分页加载更多按钮 -->
+          <Button x:Name="LoadMoreButton"
+                  IsVisible="False"
+                  Classes="mac-secondary"
+                  HorizontalAlignment="Center"
+                  MinWidth="160"
+                  HorizontalContentAlignment="Center"
+                  Content="{l10n:Loc PhotosLoadMoreButton}"
+                  Click="LoadMoreButton_Click"
+                  AutomationProperties.AutomationId="PhotosLoadMoreButton" />
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- 状态 5B：相册（智能分类 + 用户相册）/ 人物（圆形头像）/ 地点 / 主题 / 标签 / 共享 / 照片收集 交互卡片视图 -->
+      <ScrollViewer x:Name="CollectionsScrollViewer"
+                    IsVisible="False"
+                    VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="18" Margin="0,4,0,24">
+          <!-- 智能分类区（仅在 Albums 根页显示：最近添加 / 人物 / 地点 / 标签 / 视频 / 主题） -->
+          <StackPanel x:Name="SmartCategoriesSection" IsVisible="False" Spacing="8">
+            <TextBlock Text="{l10n:Loc PhotosSmartCategoriesHeader}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+            <ItemsControl x:Name="SmartCategoriesControl">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Classes="photo-collection-card"
+                          Width="172"
+                          Margin="4"
+                          Tag="{Binding}"
+                          PointerPressed="CollectionCard_PointerPressed">
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                      <Border Width="38" Height="38" CornerRadius="10" Background="{DynamicResource LanStashAccentSoftBrush}">
+                        <PathIcon Width="18" Height="18" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{Binding IconGeometry}" />
+                      </Border>
+                      <StackPanel VerticalAlignment="Center" Spacing="1">
+                        <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock IsVisible="{Binding HasCountBadge}" Text="{Binding CountBadge}" FontSize="11" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <!-- 主集合卡片区（用户相册 / 人物圆形头像 / 地点 / 主题 / 标签 / 共享条目 / 照片收集） -->
+          <StackPanel Spacing="8">
+            <TextBlock x:Name="CollectionsSectionTitleText" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+            <ItemsControl x:Name="CollectionCardsControl">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Classes="photo-collection-card"
+                          Width="192"
+                          Margin="5"
+                          Tag="{Binding}"
+                          PointerPressed="CollectionCard_PointerPressed">
+                    <StackPanel Spacing="8">
+                      <!-- 人物圆形头像封面 -->
+                      <Border IsVisible="{Binding IsPersonAvatar}"
+                              Height="128"
+                              Background="Transparent">
+                        <Border Width="104"
+                                Height="104"
+                                CornerRadius="52"
+                                ClipToBounds="True"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Background="{DynamicResource LanStashPreviewCanvasBrush}"
+                                BorderBrush="{DynamicResource LanStashCardBorderBrush}"
+                                BorderThickness="1">
+                          <Grid>
+                            <Image IsVisible="{Binding HasCover}" Source="{Binding CoverThumbnail}" Stretch="UniformToFill" />
+                            <PathIcon IsVisible="{Binding ShowIcon}" Width="38" Height="38" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{Binding IconGeometry}" />
+                          </Grid>
+                        </Border>
+                      </Border>
+
+                      <!-- 相册 / 地点 / 主题 / 标签 / 共享 / 收集请求矩形封面 -->
+                      <Border IsVisible="{Binding IsRectCover}"
+                              Height="132"
+                              CornerRadius="9"
+                              ClipToBounds="True"
+                              Background="{DynamicResource LanStashPreviewCanvasBrush}">
+                        <Grid>
+                          <Image IsVisible="{Binding HasCover}" Source="{Binding CoverThumbnail}" Stretch="UniformToFill" />
+                          <PathIcon IsVisible="{Binding ShowIcon}" Width="36" Height="36" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{Binding IconGeometry}" />
+
+                          <!-- 顶部双徽章栏（左：条件相册/已冻结/目标相册自动省略；右：已共享，避免任何长度下碰撞重叠） -->
+                          <Grid ColumnDefinitions="*,Auto"
+                                ColumnSpacing="6"
+                                Margin="6"
+                                VerticalAlignment="Top">
+                            <Border Grid.Column="0"
+                                    IsVisible="{Binding HasSecondaryBadge}"
+                                    HorizontalAlignment="Left"
+                                    Padding="6,2"
+                                    CornerRadius="6"
+                                    Background="#CC000000">
+                              <TextBlock Text="{Binding SecondaryBadge}"
+                                         FontSize="10"
+                                         FontWeight="SemiBold"
+                                         TextTrimming="CharacterEllipsis"
+                                         Foreground="White" />
+                            </Border>
+
+                            <Border Grid.Column="1"
+                                    IsVisible="{Binding IsSharedBadge}"
+                                    HorizontalAlignment="Right"
+                                    Padding="6,2"
+                                    CornerRadius="6"
+                                    Background="{DynamicResource LanStashAccentFillBrush}">
+                              <TextBlock Text="{l10n:Loc PhotosSharedBadge}"
+                                         FontSize="10"
+                                         FontWeight="SemiBold"
+                                         Foreground="White" />
+                            </Border>
+                          </Grid>
+                        </Grid>
+                      </Border>
+
+                      <StackPanel Spacing="2">
+                        <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock IsVisible="{Binding HasCountBadge}" Text="{Binding CountBadge}" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        <TextBlock IsVisible="{Binding HasSubtitle}" Text="{Binding Subtitle}" FontSize="11" Foreground="{DynamicResource LanStashMutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+
+                      <!-- 共享卡片 / 收集请求快捷按钮（复制链接 / 取消共享） -->
+                      <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding CanCopyShareLink}">
+                        <Button Classes="mac-secondary"
+                                MinHeight="24"
+                                Padding="8,2"
+                                FontSize="11"
+                                Tag="{Binding}"
+                                Content="{l10n:Loc FilesShareCopyUrlButton}"
+                                Click="CopyPhotoShareCardLink_Click" />
+                        <Button Classes="mac-danger"
+                                IsVisible="{Binding CanDeleteShareLink}"
+                                MinHeight="24"
+                                Padding="8,2"
+                                FontSize="11"
+                                Tag="{Binding}"
+                                Content="{l10n:Loc ActionDelete}"
+                                Click="DeletePhotoShareCardLink_Click" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- 底部悬浮批量操作条（多选 >=1 项时显示） -->
+      <Border x:Name="BatchActionBar"
+              IsVisible="False"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Bottom"
+              Margin="0,0,0,10"
+              Padding="12,7"
+              CornerRadius="12"
+              Background="{DynamicResource LanStashContentBrush}"
+              BorderBrush="{DynamicResource LanStashCardBorderBrush}"
+              BorderThickness="1">
+        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <TextBlock x:Name="BatchSelectionCountText"
+                     FontSize="12.5"
+                     FontWeight="SemiBold"
+                     VerticalAlignment="Center"
+                     Margin="2,0,4,0"
+                     Foreground="{DynamicResource LanStashAccentTextBrush}" />
+          <Button Classes="mac-ghost" MinHeight="28" Padding="8,4" FontSize="12" Content="{l10n:Loc FilesSelectAllButton}" Click="SelectAllPhotosButton_Click" />
+          <Button Classes="mac-secondary" MinHeight="28" Padding="10,4" FontSize="12" Content="{l10n:Loc PhotosBatchDownloadButton}" Click="DownloadSelectedPhotosButton_Click" />
+          <Button Classes="mac-secondary" MinHeight="28" Padding="10,4" FontSize="12" Content="{l10n:Loc PhotosBatchAddToAlbumButton}" Click="AddSelectedToAlbumButton_Click" />
+          <Button Classes="mac-secondary" MinHeight="28" Padding="10,4" FontSize="12" Content="{l10n:Loc PhotosBatchTagButton}" Click="TagSelectedPhotosButton_Click" />
+          <Button Classes="mac-secondary" MinHeight="28" Padding="10,4" FontSize="12" Content="{l10n:Loc FilesActionShare.Content}" Click="ShareSelectedPhotosButton_Click" />
+          <Button Classes="mac-danger" MinHeight="28" Padding="10,4" FontSize="12" Content="{l10n:Loc ActionDelete}" Click="DeleteSelectedPhotosButton_Click" />
+          <Button Classes="mac-ghost"
+                  Width="28"
+                  Height="28"
+                  Padding="0"
+                  HorizontalContentAlignment="Center"
+                  VerticalContentAlignment="Center"
+                  Click="ClearPhotoSelectionButton_Click"
+                  ToolTip.Tip="{l10n:Loc FilesClearSelectionTooltip}"
+                  AutomationProperties.AutomationId="PhotosClearSelectionButton"
+                  AutomationProperties.Name="{l10n:Loc FilesClearSelectionTooltip}">
+            <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Close}" />
+          </Button>
+        </StackPanel>
+      </Border>
+
+      <!-- 拖入上传遮罩提示 -->
+      <Border x:Name="DropUploadOverlay"
+              IsVisible="False"
+              IsHitTestVisible="False"
+              CornerRadius="12"
+              Background="{DynamicResource LanStashAccentSoftBrush}"
+              BorderBrush="{DynamicResource LanStashAccentBrush}"
+              BorderThickness="2">
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+          <PathIcon Width="36" Height="36" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Upload}" />
+          <TextBlock Text="{l10n:Loc PhotosDropToUploadHint}"
+                     FontSize="14.5"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource LanStashAccentTextBrush}" />
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Row 5: 底部计数 + 缩略图大小滑块 -->
+    <Border Grid.Row="5"
+            Height="38"
+            Padding="16,0"
+            BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+            BorderThickness="0,1,0,0">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+        <TextBlock x:Name="PhotoCountText"
+                   Grid.Column="0"
+                   FontSize="12"
+                   VerticalAlignment="Center"
+                   Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+        <StackPanel x:Name="ZoomControlsPanel" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <PathIcon Width="12" Height="12" Foreground="{DynamicResource LanStashMutedTextBrush}" Data="{x:Static icons:MacIcons.Photo}" />
+          <Slider x:Name="ZoomSlider"
+                  Width="140"
+                  Minimum="100"
+                  Maximum="240"
+                  Value="156"
+                  ValueChanged="ZoomSlider_ValueChanged"
+                  ToolTip.Tip="{l10n:Loc PhotosThumbnailSizeTooltip}"
+                  AutomationProperties.AutomationId="PhotosZoomSlider" />
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

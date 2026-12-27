@@ -17,12 +17,4 @@
     <ProjectReference Include="..\..\src\LanStash.Domain\LanStash.Domain.csproj" />
     <ProjectReference Include="..\..\src\LanStash.Infrastructure\LanStash.Infrastructure.csproj" />
   </ItemGroup>
-  <ItemGroup>
-    <None Include="..\..\..\contracts\fixtures-redacted\file-station\list-folder\**\response.json"
-          Link="Fixtures\%(RecursiveDir)%(Filename)%(Extension)"
-          CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\..\..\contracts\request-fixtures\file-station\delete\synthetic-task\request.json"
-          Link="RequestFixtures\FileStationDelete.json"
-          CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
 </Project>

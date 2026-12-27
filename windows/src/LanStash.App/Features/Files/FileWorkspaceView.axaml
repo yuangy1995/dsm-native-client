@@ -1,0 +1,1369 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l10n="using:LanStash.App.Localization"
+             xmlns:icons="using:LanStash.App.Common"
+             x:Class="LanStash.App.Features.Files.FileWorkspaceView"
+             DragDrop.AllowDrop="True"
+             KeyDown="Workspace_KeyDown">
+  <UserControl.Styles>
+    <Style Selector="Border.file-grid-tile">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1.5" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="6,8" />
+    </Style>
+    <Style Selector="Border.file-grid-tile:pointerover">
+      <Setter Property="Background" Value="{DynamicResource LanStashHoverBrush}" />
+    </Style>
+    <Style Selector="Border.file-grid-tile.selected">
+      <Setter Property="Background" Value="{DynamicResource LanStashFileSelectionBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LanStashSelectionBorderBrush}" />
+    </Style>
+    <Style Selector="Border.file-list-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LanStashSeparatorBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="Padding" Value="6,6" />
+    </Style>
+    <Style Selector="Border.file-list-row:pointerover">
+      <Setter Property="Background" Value="{DynamicResource LanStashHoverBrush}" />
+    </Style>
+    <Style Selector="Button.col-sort-header">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource LanStashSecondaryTextBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="6,4" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.col-sort-header:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource LanStashHoverBrush}" />
+    </Style>
+    <Style Selector="Button.col-sort-header.right">
+      <Setter Property="HorizontalContentAlignment" Value="Right" />
+    </Style>
+    <Style Selector="Button.breadcrumb-btn">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource LanStashSecondaryTextBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="7,3" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.breadcrumb-btn:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource LanStashHoverBrush}" />
+    </Style>
+    <Style Selector="Button.breadcrumb-btn.current">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashPrimaryTextBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,*">
+    <!-- Row 0: 顶部 52px 主工具栏 -->
+    <Border Grid.Row="0"
+            Height="52"
+            Padding="14,0"
+            BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+            BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+        <!-- 左：后退 / 前进 / 上级 / 刷新 -->
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+          <Button x:Name="BackButton"
+                  Classes="mac-icon-btn"
+                  IsEnabled="False"
+                  Click="BackButton_Click"
+                  ToolTip.Tip="{l10n:Loc FilesBackTooltip}"
+                  AutomationProperties.AutomationId="FilesBackButton"
+                  AutomationProperties.Name="{l10n:Loc FilesBackButton.Content}">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Back}" />
+          </Button>
+          <Button x:Name="ForwardButton"
+                  Classes="mac-icon-btn"
+                  IsEnabled="False"
+                  Click="ForwardButton_Click"
+                  ToolTip.Tip="{l10n:Loc FilesForwardTooltip}"
+                  AutomationProperties.AutomationId="FilesForwardButton"
+                  AutomationProperties.Name="{l10n:Loc FilesForwardLabel}">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Forward}" />
+          </Button>
+          <Button x:Name="UpButton"
+                  Classes="mac-icon-btn"
+                  IsEnabled="False"
+                  Click="UpButton_Click"
+                  ToolTip.Tip="{l10n:Loc FilesUpTooltip}"
+                  AutomationProperties.AutomationId="FilesUpButton"
+                  AutomationProperties.Name="{l10n:Loc FilesUpButton.Content}">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Up}" />
+          </Button>
+          <Button x:Name="RefreshButton"
+                  Classes="mac-icon-btn"
+                  Click="RefreshButton_Click"
+                  ToolTip.Tip="{l10n:Loc FilesRefreshTooltip}"
+                  AutomationProperties.AutomationId="FilesRefreshButton"
+                  AutomationProperties.Name="{l10n:Loc FilesRefreshButton.Content}">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Refresh}" />
+          </Button>
+        </StackPanel>
+
+        <!-- 中：上传下拉菜单按钮 + 搜索框（本地过滤 / 跨目录搜索 + 高级搜索） -->
+        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8" VerticalAlignment="Center">
+          <Button x:Name="UploadButton"
+                  Classes="mac-primary"
+                  Padding="12,6"
+                  ToolTip.Tip="{l10n:Loc FilesUploadTooltip}"
+                  AutomationProperties.AutomationId="FilesUploadButton">
+            <Button.Flyout>
+              <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                <MenuItem Header="{l10n:Loc FilesUploadFilesMenu}"
+                          Click="UploadFilesMenuItem_Click"
+                          AutomationProperties.AutomationId="FilesUploadFilesMenuItem">
+                  <MenuItem.Icon>
+                    <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.File}" />
+                  </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="{l10n:Loc FilesUploadFolderMenu}"
+                          Click="UploadFolderMenuItem_Click"
+                          AutomationProperties.AutomationId="FilesUploadFolderMenuItem">
+                  <MenuItem.Icon>
+                    <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Folder}" />
+                  </MenuItem.Icon>
+                </MenuItem>
+              </MenuFlyout>
+            </Button.Flyout>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Width="13" Height="13" Foreground="White" Data="{x:Static icons:MacIcons.Upload}" />
+              <TextBlock Text="{l10n:Loc FilesUploadLabel.Text}" FontSize="12.5" VerticalAlignment="Center" />
+              <PathIcon Width="9" Height="9" Foreground="White" Opacity="0.85" Data="{x:Static icons:MacIcons.ChevronDown}" />
+            </StackPanel>
+          </Button>
+
+          <Grid Width="250" VerticalAlignment="Center">
+            <TextBox x:Name="SearchBox"
+                     Classes="mac-search"
+                     Padding="10,0,30,0"
+                     PlaceholderText="{l10n:Loc FilesSearchBox.PlaceholderText}"
+                     TextChanged="SearchBox_TextChanged"
+                     KeyDown="SearchBox_KeyDown"
+                     AutomationProperties.AutomationId="FilesSearchBox" />
+            <Button x:Name="ClearSearchButton"
+                    Classes="mac-ghost"
+                    IsVisible="False"
+                    Width="24"
+                    Height="24"
+                    Padding="0"
+                    Margin="0,0,4,0"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Center"
+                    HorizontalContentAlignment="Center"
+                    VerticalContentAlignment="Center"
+                    Click="ClearSearchButton_Click"
+                    ToolTip.Tip="{l10n:Loc FilesClearSearchTooltip}"
+                    AutomationProperties.AutomationId="FilesClearSearchButton"
+                    AutomationProperties.Name="{l10n:Loc FilesClearSearchTooltip}">
+              <PathIcon Width="11" Height="11" Data="{x:Static icons:MacIcons.Close}" />
+            </Button>
+          </Grid>
+
+          <Button x:Name="SearchScopeToggleButton"
+                  Classes="mac-pill"
+                  Content="{l10n:Loc FilesSearchScopeCurrent}"
+                  Click="SearchScopeToggleButton_Click"
+                  ToolTip.Tip="{l10n:Loc FilesSearchScopeTooltip}"
+                  AutomationProperties.AutomationId="FilesSearchScopeToggleButton" />
+
+          <Button x:Name="AdvancedSearchButton"
+                  Classes="mac-icon-btn"
+                  Click="AdvancedSearchButton_Click"
+                  ToolTip.Tip="{l10n:Loc FilesAdvancedSearchTooltip}"
+                  AutomationProperties.AutomationId="FilesAdvancedSearchButton"
+                  AutomationProperties.Name="{l10n:Loc FilesAdvancedSearchTitle}">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Filter}" />
+          </Button>
+        </StackPanel>
+
+        <!-- 右：视图切换 / 分组与缩放 / 新建文件夹 / 设置 / 检查器 -->
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+          <Button x:Name="GridModeButton"
+                  Classes="mac-icon-btn active"
+                  Click="GridModeButton_Click"
+                  ToolTip.Tip="{l10n:Loc FilesGridModeTooltip}"
+                  AutomationProperties.AutomationId="FilesGridModeButton"
+                  AutomationProperties.Name="{l10n:Loc FilesGridModeTooltip}">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Grid}" />
+          </Button>
+          <Button x:Name="ListModeButton"
+                  Classes="mac-icon-btn"
+                  Click="ListModeButton_Click"
+                  ToolTip.Tip="{l10n:Loc FilesListModeTooltip}"
+                  AutomationProperties.AutomationId="FilesListModeButton"
+                  AutomationProperties.Name="{l10n:Loc FilesListModeTooltip}">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.List}" />
+          </Button>
+          <Button x:Name="ViewOptionsButton"
+                  Classes="mac-icon-btn"
+                  ToolTip.Tip="{l10n:Loc FilesViewOptionsTooltip}"
+                  AutomationProperties.AutomationId="FilesViewOptionsButton"
+                  AutomationProperties.Name="{l10n:Loc FilesViewOptionsTooltip}">
+            <Button.Flyout>
+              <MenuFlyout Placement="BottomEdgeAlignedRight">
+                <MenuItem Header="{l10n:Loc FilesGridSizeHeader}" IsEnabled="False" />
+                <MenuItem x:Name="GridSizeSmallItem" Header="{l10n:Loc FilesGridSizeSmall}" Tag="Small" Click="GridSizeMenuItem_Click" />
+                <MenuItem x:Name="GridSizeMediumItem" Header="{l10n:Loc FilesGridSizeMedium}" Tag="Medium" Click="GridSizeMenuItem_Click" />
+                <MenuItem x:Name="GridSizeLargeItem" Header="{l10n:Loc FilesGridSizeLarge}" Tag="Large" Click="GridSizeMenuItem_Click" />
+                <Separator />
+                <MenuItem Header="{l10n:Loc FilesGroupByHeader}" IsEnabled="False" />
+                <MenuItem x:Name="GroupNoneItem" Header="{l10n:Loc FilesGroupNone}" Tag="None" Click="GroupByMenuItem_Click" />
+                <MenuItem x:Name="GroupTypeItem" Header="{l10n:Loc FilesGroupType}" Tag="Type" Click="GroupByMenuItem_Click" />
+                <MenuItem x:Name="GroupDateItem" Header="{l10n:Loc FilesGroupDate}" Tag="Date" Click="GroupByMenuItem_Click" />
+                <MenuItem x:Name="GroupSizeItem" Header="{l10n:Loc FilesGroupSize}" Tag="Size" Click="GroupByMenuItem_Click" />
+              </MenuFlyout>
+            </Button.Flyout>
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Layers}" />
+          </Button>
+          <Button x:Name="NewFolderButton"
+                  Classes="mac-icon-btn"
+                  Click="NewFolderButton_Click"
+                  ToolTip.Tip="{l10n:Loc FilesNewFolderTooltip}"
+                  AutomationProperties.AutomationId="FilesNewFolderButton"
+                  AutomationProperties.Name="{l10n:Loc FilesNewFolderButton.Content}">
+            <PathIcon Width="15" Height="15" Data="{x:Static icons:MacIcons.NewFolder}" />
+          </Button>
+          <Button x:Name="FileSettingsButton"
+                  Classes="mac-icon-btn"
+                  Click="FileSettingsButton_Click"
+                  ToolTip.Tip="{l10n:Loc FilesSettingsTooltip}"
+                  AutomationProperties.AutomationId="FilesSettingsButton"
+                  AutomationProperties.Name="{l10n:Loc FilesSettingsTitle}">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Settings}" />
+          </Button>
+          <Button x:Name="ToggleInspectorButton"
+                  Classes="mac-icon-btn active"
+                  Click="ToggleInspectorButton_Click"
+                  ToolTip.Tip="{l10n:Loc FilesInspectorTooltip}"
+                  AutomationProperties.AutomationId="FilesToggleInspectorButton"
+                  AutomationProperties.Name="{l10n:Loc FilesInspectorToggleButton.Content}">
+            <PathIcon Width="15" Height="15" Data="{x:Static icons:MacIcons.Info}" />
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Row 1: 一体化可点击面包屑位置栏 / 子分区专属操作栏 -->
+    <Border Grid.Row="1"
+            MinHeight="40"
+            Padding="14,5"
+            BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+            BorderThickness="0,0,0,1"
+            Background="{DynamicResource LanStashCardSurfaceBrush}">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+        <!-- 左侧：正常文件浏览的可点击面包屑 + 路径编辑框 -->
+        <Grid x:Name="BreadcrumbContainer" Grid.Column="0" ColumnDefinitions="*,Auto" ColumnSpacing="6" VerticalAlignment="Center">
+          <ScrollViewer x:Name="BreadcrumbScroll"
+                        Grid.Column="0"
+                        HorizontalScrollBarVisibility="Auto"
+                        VerticalScrollBarVisibility="Disabled">
+            <ItemsControl x:Name="BreadcrumbItemsControl">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                    <Button Classes="breadcrumb-btn"
+                            Classes.current="{Binding IsLast}"
+                            Content="{Binding DisplayName}"
+                            Tag="{Binding}"
+                            DragDrop.AllowDrop="True"
+                            Click="BreadcrumbSegmentButton_Click" />
+                    <PathIcon IsVisible="{Binding ShowSeparator}"
+                              Width="10"
+                              Height="10"
+                              Opacity="0.45"
+                              VerticalAlignment="Center"
+                              Data="{x:Static icons:MacIcons.ChevronRight}" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+
+          <TextBox x:Name="PathEditBox"
+                   Grid.Column="0"
+                   IsVisible="False"
+                   Classes="mac-search"
+                   MinHeight="28"
+                   FontSize="12.5"
+                   PlaceholderText="{l10n:Loc FilesPathEditPlaceholder}"
+                   KeyDown="PathEditBox_KeyDown"
+                   LostFocus="PathEditBox_LostFocus"
+                   AutomationProperties.AutomationId="FilesPathEditBox" />
+
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+            <Button x:Name="EditPathButton"
+                    Classes="mac-ghost"
+                    Width="26"
+                    Height="26"
+                    Padding="0"
+                    HorizontalContentAlignment="Center"
+                    VerticalContentAlignment="Center"
+                    Click="EditPathButton_Click"
+                    ToolTip.Tip="{l10n:Loc FilesEditPathTooltip}"
+                    AutomationProperties.AutomationId="FilesEditPathButton"
+                    AutomationProperties.Name="{l10n:Loc FilesEditPathTooltip}">
+              <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Edit}" />
+            </Button>
+            <Button x:Name="CopyPathButton"
+                    Classes="mac-ghost"
+                    Width="26"
+                    Height="26"
+                    Padding="0"
+                    HorizontalContentAlignment="Center"
+                    VerticalContentAlignment="Center"
+                    Click="CopyPathButton_Click"
+                    ToolTip.Tip="{l10n:Loc FilesCopyPathTooltip}"
+                    AutomationProperties.AutomationId="FilesCopyPathButton"
+                    AutomationProperties.Name="{l10n:Loc FilesCopyPathTooltip}">
+              <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Copy}" />
+            </Button>
+          </StackPanel>
+        </Grid>
+
+        <!-- 左侧替代：非普通文件分区标题 + 专属筛选与操作 -->
+        <StackPanel x:Name="SubSectionHeaderBar"
+                    Grid.Column="0"
+                    IsVisible="False"
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    VerticalAlignment="Center">
+          <TextBlock x:Name="SubSectionTitleText"
+                     FontSize="13"
+                     FontWeight="SemiBold"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+
+          <!-- 回收站专属操作 -->
+          <StackPanel x:Name="RecycleToolbarPanel" IsVisible="False" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button x:Name="RecycleRestoreButton"
+                    Classes="mac-primary"
+                    MinHeight="26"
+                    Padding="10,3"
+                    FontSize="12"
+                    IsEnabled="False"
+                    Content="{l10n:Loc FilesRecycleRestoreButton}"
+                    Click="RestoreSelectedButton_Click"
+                    AutomationProperties.AutomationId="FilesRecycleRestoreButton" />
+            <Button x:Name="RecycleEmptyButton"
+                    Classes="mac-danger"
+                    MinHeight="26"
+                    Padding="10,3"
+                    FontSize="12"
+                    Content="{l10n:Loc FilesRecycleEmptyButton}"
+                    Click="EmptyRecycleButton_Click"
+                    AutomationProperties.AutomationId="FilesRecycleEmptyButton" />
+          </StackPanel>
+
+          <!-- 最近访问专属操作 -->
+          <Button x:Name="ClearRecentButton"
+                  IsVisible="False"
+                  Classes="mac-secondary"
+                  MinHeight="26"
+                  Padding="10,3"
+                  FontSize="12"
+                  Content="{l10n:Loc FilesRecentClearAllButton}"
+                  Click="ClearRecentButton_Click"
+                  AutomationProperties.AutomationId="FilesClearRecentButton" />
+
+          <!-- 远程位置专属筛选胶囊与挂载按钮 -->
+          <StackPanel x:Name="RemoteToolbarPanel" IsVisible="False" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+            <Button x:Name="RemoteFilterAllBtn" Classes="mac-pill active" Tag="all" Content="{l10n:Loc FilesRemoteFilterAll}" Click="RemoteFilterChip_Click" />
+            <Button x:Name="RemoteFilterCifsBtn" Classes="mac-pill" Tag="cifs" Content="{l10n:Loc FilesRemoteFilterCifs}" Click="RemoteFilterChip_Click" />
+            <Button x:Name="RemoteFilterNfsBtn" Classes="mac-pill" Tag="nfs" Content="{l10n:Loc FilesRemoteFilterNfs}" Click="RemoteFilterChip_Click" />
+            <Button x:Name="RemoteFilterIsoBtn" Classes="mac-pill" Tag="iso" Content="{l10n:Loc FilesRemoteFilterIso}" Click="RemoteFilterChip_Click" />
+            <Button x:Name="RemoteFilterVfsBtn" Classes="mac-pill" Tag="vfs" Content="{l10n:Loc FilesRemoteFilterVfs}" Click="RemoteFilterChip_Click" />
+            <Border Width="1" Height="18" Margin="4,0" Background="{DynamicResource LanStashSeparatorBrush}" />
+            <Button Classes="mac-secondary" MinHeight="26" Padding="9,3" FontSize="12" Content="{l10n:Loc FilesRemoteMountSmbNfsButton}" Click="MountRemoteDialogButton_Click" AutomationProperties.AutomationId="FilesMountRemoteButton" />
+            <Button Classes="mac-secondary" MinHeight="26" Padding="9,3" FontSize="12" Content="{l10n:Loc FilesRemoteMountIsoButton}" Click="MountIsoDialogButton_Click" AutomationProperties.AutomationId="FilesMountIsoButton" />
+            <Button Classes="mac-secondary" MinHeight="26" Padding="9,3" FontSize="12" Content="{l10n:Loc FilesRemoteAddVfsButton}" Click="CreateVfsDialogButton_Click" AutomationProperties.AutomationId="FilesAddVfsButton" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- 右侧：搜索模式退回按钮 + 粘贴按钮 + 项数统计 -->
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button x:Name="ExitServerSearchButton"
+                  IsVisible="False"
+                  Classes="mac-secondary"
+                  MinHeight="26"
+                  Padding="10,3"
+                  FontSize="12"
+                  Content="{l10n:Loc FilesExitSearchButton}"
+                  Click="ExitServerSearchButton_Click"
+                  AutomationProperties.AutomationId="FilesExitSearchButton" />
+          <Button x:Name="PasteButton"
+                  Classes="mac-secondary"
+                  IsEnabled="False"
+                  MinHeight="26"
+                  Padding="10,3"
+                  FontSize="12"
+                  Content="{l10n:Loc FilesPasteButton.Content}"
+                  Click="PasteButton_Click"
+                  ToolTip.Tip="{l10n:Loc FilesPasteTooltip}"
+                  AutomationProperties.AutomationId="FilesPasteButton" />
+          <TextBlock x:Name="ItemCountText"
+                     FontSize="12"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Row 2: 主文件区 + 响应式右侧检查器 -->
+    <Grid x:Name="FilesMainGrid" Grid.Row="2">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="244" />
+      </Grid.ColumnDefinitions>
+
+      <!-- 左侧主浏览区 -->
+      <Grid Grid.Column="0" RowDefinitions="Auto,*">
+        <!-- 未建索引共享提示条（仅正文搜索遇到未索引共享时显示） -->
+        <Border x:Name="UnindexedSearchWarningBanner"
+                Grid.Row="0"
+                IsVisible="False"
+                Margin="14,10,14,0"
+                Classes="mac-banner-warning">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+            <PathIcon Grid.Column="0" Width="16" Height="16" Foreground="{DynamicResource LanStashWarningBrush}" Data="{x:Static icons:MacIcons.Warning}" />
+            <TextBlock Grid.Column="1"
+                       Text="{l10n:Loc FilesUnindexedSearchWarning}"
+                       FontSize="12.5"
+                       TextWrapping="Wrap"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+            <Button Grid.Column="2"
+                    Classes="mac-ghost"
+                    Width="24"
+                    Height="24"
+                    Padding="0"
+                    Click="DismissUnindexedWarning_Click"
+                    ToolTip.Tip="{l10n:Loc ActionClose}"
+                    AutomationProperties.Name="{l10n:Loc ActionClose}">
+              <PathIcon Width="11" Height="11" Data="{x:Static icons:MacIcons.Close}" />
+            </Button>
+          </Grid>
+        </Border>
+
+        <!-- 内容区（含 5 大状态 + 4 类主视图 + 底部悬浮多选操作条 + 拖放覆盖层） -->
+        <Grid x:Name="ContentHostGrid" Grid.Row="1" Margin="14,10,14,10" Background="Transparent">
+          <!-- 状态 1：加载中 -->
+          <StackPanel x:Name="LoadingPanel"
+                      IsVisible="False"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Spacing="10">
+            <ProgressBar IsIndeterminate="True" Width="200" Height="4" />
+            <TextBlock x:Name="LoadingLabelText"
+                       Text="{l10n:Loc FilesLoadingText}"
+                       FontSize="12.5"
+                       HorizontalAlignment="Center"
+                       Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+          </StackPanel>
+
+          <!-- 状态 2：空内容 -->
+          <StackPanel x:Name="EmptyStatePanel"
+                      IsVisible="False"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Spacing="10"
+                      MaxWidth="380">
+            <PathIcon Width="44" Height="44" Opacity="0.32" Data="{x:Static icons:MacIcons.Folder}" />
+            <TextBlock x:Name="EmptyStateTitleText"
+                       FontSize="14.5"
+                       FontWeight="SemiBold"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+            <TextBlock x:Name="EmptyStateHintText"
+                       FontSize="12.5"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+            <StackPanel x:Name="EmptyStateActions" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,4,0,0">
+              <Button x:Name="EmptyPrimaryActionButton"
+                      Classes="mac-primary"
+                      Content="{l10n:Loc FilesUploadLabel.Text}"
+                      Click="EmptyPrimaryActionButton_Click" />
+              <Button x:Name="EmptySecondaryActionButton"
+                      Classes="mac-secondary"
+                      Content="{l10n:Loc FilesNewFolderButton.Content}"
+                      Click="NewFolderButton_Click" />
+            </StackPanel>
+          </StackPanel>
+
+          <!-- 状态 3：筛选或搜索后为空 -->
+          <StackPanel x:Name="FilteredEmptyPanel"
+                      IsVisible="False"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Spacing="10"
+                      MaxWidth="380">
+            <PathIcon Width="42" Height="42" Opacity="0.32" Data="{x:Static icons:MacIcons.Search}" />
+            <TextBlock Text="{l10n:Loc FilesFilteredEmpty}"
+                       FontSize="14"
+                       FontWeight="SemiBold"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap" />
+            <TextBlock Text="{l10n:Loc FilesFilteredEmptyHint}"
+                       FontSize="12.5"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+            <Button Classes="mac-secondary"
+                    HorizontalAlignment="Center"
+                    Content="{l10n:Loc FilesResetFilterButton}"
+                    Click="ClearSearchButton_Click"
+                    AutomationProperties.AutomationId="FilesResetFilterButton" />
+          </StackPanel>
+
+          <!-- 状态 4：错误与重试 -->
+          <StackPanel x:Name="ErrorStatePanel"
+                      IsVisible="False"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Spacing="10"
+                      MaxWidth="420">
+            <PathIcon Width="42" Height="42" Foreground="{DynamicResource LanStashDangerBrush}" Data="{x:Static icons:MacIcons.Error}" />
+            <TextBlock x:Name="ErrorStateText"
+                       FontSize="13.5"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+            <Button Classes="mac-primary"
+                    HorizontalAlignment="Center"
+                    Content="{l10n:Loc ActionRetry}"
+                    Click="RefreshButton_Click"
+                    AutomationProperties.AutomationId="FilesErrorRetryButton" />
+          </StackPanel>
+
+          <!-- 状态 5A：平铺网格视图 -->
+          <ListBox x:Name="FileGridView"
+                   IsVisible="False"
+                   Background="Transparent"
+                   SelectionMode="Multiple"
+                   SelectionChanged="FileGridView_SelectionChanged"
+                   DoubleTapped="FileView_DoubleTapped"
+                   PointerPressed="FileView_PointerPressed"
+                   PointerMoved="FileView_PointerMoved"
+                   PointerReleased="FileView_PointerReleased"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                   AutomationProperties.AutomationId="FilesGridView">
+            <ListBox.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel Orientation="Horizontal" />
+              </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Border Classes="file-grid-tile"
+                        Width="{Binding GridTileWidth}"
+                        Margin="3"
+                        Tag="{Binding}"
+                        DragDrop.AllowDrop="{Binding IsDirectory}"
+                        PointerPressed="FileItemElement_PointerPressed">
+                  <StackPanel Spacing="7" HorizontalAlignment="Center">
+                    <Grid Width="{Binding GridIconBoxSize}" Height="{Binding GridIconBoxSize}" HorizontalAlignment="Center">
+                      <Border IsVisible="{Binding HasThumbnail}"
+                              CornerRadius="8"
+                              ClipToBounds="True"
+                              Background="{DynamicResource LanStashPreviewCanvasBrush}">
+                        <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
+                      </Border>
+                      <PathIcon IsVisible="{Binding ShowFallbackIcon}"
+                                Width="44"
+                                Height="44"
+                                Foreground="{Binding IconBrush}"
+                                Data="{Binding IconGeometry}" />
+                      <Border IsVisible="{Binding HasMountPointType}"
+                              HorizontalAlignment="Left"
+                              VerticalAlignment="Top"
+                              CornerRadius="4"
+                              Padding="4,1"
+                              Background="{DynamicResource LanStashAccentSoftBrush}">
+                        <TextBlock Text="{Binding MountPointBadge}" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                      </Border>
+                      <Border IsVisible="{Binding IsReadOnlyVolume}"
+                              HorizontalAlignment="Right"
+                              VerticalAlignment="Top"
+                              CornerRadius="4"
+                              Padding="4,1"
+                              Background="{DynamicResource LanStashWarningSoftBrush}">
+                        <TextBlock Text="{l10n:Loc FilesVolumeReadOnlyBadge}" FontSize="9" FontWeight="SemiBold" Foreground="{DynamicResource LanStashWarningBrush}" />
+                      </Border>
+                    </Grid>
+                    <TextBlock Text="{Binding Name}"
+                               ToolTip.Tip="{Binding Name}"
+                               FontSize="12"
+                               MaxLines="2"
+                               TextWrapping="Wrap"
+                               TextTrimming="CharacterEllipsis"
+                               TextAlignment="Center"
+                               HorizontalAlignment="Center" />
+                    <TextBlock IsVisible="{Binding HasRecycleSourceShare}"
+                               Text="{Binding RecycleSourceBadge}"
+                               ToolTip.Tip="{Binding Path}"
+                               FontSize="10"
+                               TextAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               HorizontalAlignment="Stretch"
+                               Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                    <StackPanel IsVisible="{Binding HasVolumeStatus}" Spacing="2" HorizontalAlignment="Stretch" Margin="2,0" ToolTip.Tip="{Binding VolumeInlineSummary}">
+                      <ProgressBar Value="{Binding VolumeUsedPercent}" Minimum="0" Maximum="100" Height="3.5" MinWidth="0" />
+                      <TextBlock Text="{Binding VolumeFreeSummary}"
+                                 FontSize="10"
+                                 TextAlignment="Center"
+                                 TextTrimming="CharacterEllipsis"
+                                 Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+
+          <!-- 状态 5B：分组网格视图（按类型 / 日期 / 大小分组） -->
+          <ScrollViewer x:Name="FileGroupedGridScrollViewer"
+                        IsVisible="False"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl x:Name="FileGroupedItemsControl" Margin="0,0,0,72">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel Margin="0,0,0,14" Spacing="6">
+                    <TextBlock Text="{Binding Header}"
+                               FontSize="12.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource LanStashSecondaryTextBrush}"
+                               Margin="4,0" />
+                    <ItemsControl ItemsSource="{Binding Items}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <WrapPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <Border Classes="file-grid-tile"
+                                  Classes.selected="{Binding IsSelected}"
+                                  Width="{Binding GridTileWidth}"
+                                  Margin="3"
+                                  Cursor="Hand"
+                                  Tag="{Binding}"
+                                  DragDrop.AllowDrop="{Binding IsDirectory}"
+                                  PointerPressed="GroupedItem_PointerPressed"
+                                  DoubleTapped="GroupedItem_DoubleTapped">
+                            <StackPanel Spacing="7" HorizontalAlignment="Center">
+                              <Grid Width="{Binding GridIconBoxSize}" Height="{Binding GridIconBoxSize}" HorizontalAlignment="Center">
+                                <Border IsVisible="{Binding HasThumbnail}"
+                                        CornerRadius="8"
+                                        ClipToBounds="True"
+                                        Background="{DynamicResource LanStashPreviewCanvasBrush}">
+                                  <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
+                                </Border>
+                                <PathIcon IsVisible="{Binding ShowFallbackIcon}"
+                                          Width="44"
+                                          Height="44"
+                                          Foreground="{Binding IconBrush}"
+                                          Data="{Binding IconGeometry}" />
+                                <Border IsVisible="{Binding HasMountPointType}"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Top"
+                                        CornerRadius="4"
+                                        Padding="4,1"
+                                        Background="{DynamicResource LanStashAccentSoftBrush}">
+                                  <TextBlock Text="{Binding MountPointBadge}" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                                </Border>
+                                <Border IsVisible="{Binding IsReadOnlyVolume}"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Top"
+                                        CornerRadius="4"
+                                        Padding="4,1"
+                                        Background="{DynamicResource LanStashWarningSoftBrush}">
+                                  <TextBlock Text="{l10n:Loc FilesVolumeReadOnlyBadge}" FontSize="9" FontWeight="SemiBold" Foreground="{DynamicResource LanStashWarningBrush}" />
+                                </Border>
+                              </Grid>
+                              <TextBlock Text="{Binding Name}"
+                                         ToolTip.Tip="{Binding Name}"
+                                         FontSize="12"
+                                         MaxLines="2"
+                                         TextWrapping="Wrap"
+                                         TextTrimming="CharacterEllipsis"
+                                         TextAlignment="Center"
+                                         HorizontalAlignment="Center" />
+                              <TextBlock IsVisible="{Binding HasRecycleSourceShare}"
+                                         Text="{Binding RecycleSourceBadge}"
+                                         ToolTip.Tip="{Binding Path}"
+                                         FontSize="10"
+                                         TextAlignment="Center"
+                                         TextTrimming="CharacterEllipsis"
+                                         HorizontalAlignment="Stretch"
+                                         Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                              <StackPanel IsVisible="{Binding HasVolumeStatus}" Spacing="2" HorizontalAlignment="Stretch" Margin="2,0" ToolTip.Tip="{Binding VolumeInlineSummary}">
+                                <ProgressBar Value="{Binding VolumeUsedPercent}" Minimum="0" Maximum="100" Height="3.5" MinWidth="0" />
+                                <TextBlock Text="{Binding VolumeFreeSummary}"
+                                           FontSize="10"
+                                           TextAlignment="Center"
+                                           TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                              </StackPanel>
+                            </StackPanel>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+
+          <!-- 状态 5C：带可点击排序表头的 6 列列表视图（名称 / 大小 / 类型 / 修改日期 / 所有者 / 权限） -->
+          <Grid x:Name="FileListContainer" IsVisible="False" RowDefinitions="Auto,*">
+            <Border Grid.Row="0"
+                    Padding="10,4"
+                    BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+                    BorderThickness="0,0,0,1">
+              <Grid ColumnDefinitions="24,*,86,92,136,112,86" ColumnSpacing="10">
+                <Button x:Name="SortHeaderNameButton"
+                        Grid.Column="1"
+                        Classes="col-sort-header"
+                        Tag="Name"
+                        Click="SortColumnHeader_Click"
+                        AutomationProperties.AutomationId="FilesSortHeaderName" />
+                <Button x:Name="SortHeaderSizeButton"
+                        Grid.Column="2"
+                        Classes="col-sort-header right"
+                        Tag="Size"
+                        Click="SortColumnHeader_Click"
+                        AutomationProperties.AutomationId="FilesSortHeaderSize" />
+                <Button x:Name="SortHeaderKindButton"
+                        Grid.Column="3"
+                        Classes="col-sort-header"
+                        Tag="Type"
+                        Click="SortColumnHeader_Click"
+                        AutomationProperties.AutomationId="FilesSortHeaderKind" />
+                <Button x:Name="SortHeaderModifiedButton"
+                        Grid.Column="4"
+                        Classes="col-sort-header right"
+                        Tag="ModifiedTime"
+                        Click="SortColumnHeader_Click"
+                        AutomationProperties.AutomationId="FilesSortHeaderModified" />
+                <Button x:Name="SortHeaderOwnerButton"
+                        Grid.Column="5"
+                        Classes="col-sort-header"
+                        Tag="Owner"
+                        Click="SortColumnHeader_Click"
+                        AutomationProperties.AutomationId="FilesSortHeaderOwner" />
+                <TextBlock Grid.Column="6"
+                           Text="{l10n:Loc FilesColPermissions}"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+              </Grid>
+            </Border>
+
+            <ListBox x:Name="FileListView"
+                     Grid.Row="1"
+                     Background="Transparent"
+                     SelectionMode="Multiple"
+                     SelectionChanged="FileListView_SelectionChanged"
+                     DoubleTapped="FileView_DoubleTapped"
+                     PointerPressed="FileView_PointerPressed"
+                     PointerMoved="FileView_PointerMoved"
+                     PointerReleased="FileView_PointerReleased"
+                     AutomationProperties.AutomationId="FilesListView">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <Border Classes="file-list-row"
+                          Tag="{Binding}"
+                          DragDrop.AllowDrop="{Binding IsDirectory}"
+                          PointerPressed="FileItemElement_PointerPressed">
+                    <Grid ColumnDefinitions="24,*,86,92,136,112,86" ColumnSpacing="10">
+                      <PathIcon Grid.Column="0"
+                                Width="16"
+                                Height="16"
+                                VerticalAlignment="Center"
+                                Foreground="{Binding IconBrush}"
+                                Data="{Binding IconGeometry}" />
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3" ClipToBounds="True">
+                        <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6" ClipToBounds="True">
+                          <TextBlock Grid.Column="0"
+                                     Text="{Binding Name}"
+                                     ToolTip.Tip="{Binding Name}"
+                                     FontSize="13"
+                                     VerticalAlignment="Center"
+                                     TextTrimming="CharacterEllipsis" />
+                          <Border Grid.Column="1"
+                                  IsVisible="{Binding HasRecycleSourceShare}"
+                                  CornerRadius="4"
+                                  Padding="5,1"
+                                  VerticalAlignment="Center"
+                                  Background="{DynamicResource LanStashCardBrush}"
+                                  BorderBrush="{DynamicResource LanStashCardBorderBrush}"
+                                  BorderThickness="1"
+                                  ToolTip.Tip="{Binding Path}">
+                            <TextBlock Text="{Binding RecycleSourceBadge}" FontSize="10" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                          </Border>
+                          <Border Grid.Column="2"
+                                  IsVisible="{Binding HasMountPointType}"
+                                  CornerRadius="4"
+                                  Padding="5,1"
+                                  VerticalAlignment="Center"
+                                  Background="{DynamicResource LanStashAccentSoftBrush}">
+                            <TextBlock Text="{Binding MountPointBadge}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                          </Border>
+                          <Border Grid.Column="3"
+                                  IsVisible="{Binding IsReadOnlyVolume}"
+                                  CornerRadius="4"
+                                  Padding="5,1"
+                                  VerticalAlignment="Center"
+                                  Background="{DynamicResource LanStashWarningSoftBrush}">
+                            <TextBlock Text="{l10n:Loc FilesVolumeReadOnlyBadge}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource LanStashWarningBrush}" />
+                          </Border>
+                        </Grid>
+                        <Grid IsVisible="{Binding HasVolumeStatus}" ColumnDefinitions="96,*" ColumnSpacing="8">
+                          <ProgressBar Grid.Column="0" Value="{Binding VolumeUsedPercent}" Minimum="0" Maximum="100" Height="4" MinWidth="0" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1"
+                                     Text="{Binding VolumeInlineSummary}"
+                                     FontSize="11"
+                                     VerticalAlignment="Center"
+                                     TextTrimming="CharacterEllipsis"
+                                     Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                        </Grid>
+                      </StackPanel>
+                      <TextBlock Grid.Column="2"
+                                 Text="{Binding FormattedSize}"
+                                 FontSize="12"
+                                 VerticalAlignment="Center"
+                                 HorizontalAlignment="Right"
+                                 Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                      <TextBlock Grid.Column="3"
+                                 Text="{Binding KindLabel}"
+                                 FontSize="12"
+                                 VerticalAlignment="Center"
+                                 TextTrimming="CharacterEllipsis"
+                                 Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                      <TextBlock Grid.Column="4"
+                                 Text="{Binding FormattedModified}"
+                                 FontSize="12"
+                                 VerticalAlignment="Center"
+                                 HorizontalAlignment="Right"
+                                 Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                      <TextBlock Grid.Column="5"
+                                 Text="{Binding OwnerGroupLabel}"
+                                 ToolTip.Tip="{Binding OwnerGroupLabel}"
+                                 FontSize="12"
+                                 VerticalAlignment="Center"
+                                 TextTrimming="CharacterEllipsis"
+                                 Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                      <TextBlock Grid.Column="6"
+                                 Text="{Binding PermissionCompactLabel}"
+                                 FontSize="11.5"
+                                 VerticalAlignment="Center"
+                                 TextTrimming="CharacterEllipsis"
+                                 Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Grid>
+
+          <!-- 状态 5D：分享链接专用管理列表（绝不把链接 URL 误当 NAS 目录打开） -->
+          <ListBox x:Name="ShareLinksListView"
+                   IsVisible="False"
+                   Background="Transparent"
+                   AutomationProperties.AutomationId="FilesShareLinksListView">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Border Classes="mac-subtle-card" Margin="0,3" Padding="12,10">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <Border Grid.Column="0"
+                            Width="36"
+                            Height="36"
+                            CornerRadius="9"
+                            Background="{DynamicResource LanStashAccentSoftBrush}">
+                      <PathIcon Width="16"
+                                Height="16"
+                                Foreground="{DynamicResource LanStashAccentTextBrush}"
+                                Data="{Binding IconGeometry}" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <Border CornerRadius="5" Padding="6,1" Background="{DynamicResource LanStashCardBrush}">
+                          <TextBlock Text="{Binding StatusSummary}" FontSize="11" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        </Border>
+                      </StackPanel>
+                      <TextBlock Text="{Binding Path}" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextTrimming="CharacterEllipsis" />
+                      <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock Text="{Binding Url}" FontSize="11.5" Foreground="{DynamicResource LanStashAccentTextBrush}" TextTrimming="CharacterEllipsis" MaxWidth="420" />
+                        <TextBlock Text="{Binding ExpiryLabel}" FontSize="11.5" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                      </StackPanel>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <Button Classes="mac-secondary"
+                              IsEnabled="{Binding HasUrl}"
+                              Tag="{Binding}"
+                              Content="{l10n:Loc FilesShareCopyUrlButton}"
+                              Click="CopyShareLinkButton_Click" />
+                      <Button Classes="mac-secondary"
+                              Tag="{Binding}"
+                              Content="{l10n:Loc FilesShareEditButton}"
+                              Click="EditShareLinkButton_Click" />
+                      <Button Classes="mac-danger"
+                              Tag="{Binding}"
+                              Content="{l10n:Loc ActionDelete}"
+                              Click="DeleteShareLinkButton_Click" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+
+          <!-- 状态 5E：远程位置专用卡片列表（CIFS / NFS / ISO / VFS） -->
+          <ListBox x:Name="RemoteLocationsListView"
+                   IsVisible="False"
+                   Background="Transparent"
+                   DoubleTapped="RemoteLocationsListView_DoubleTapped"
+                   AutomationProperties.AutomationId="FilesRemoteLocationsListView">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Border Classes="mac-subtle-card" Margin="0,3" Padding="12,10">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <Border Grid.Column="0"
+                            Width="36"
+                            Height="36"
+                            CornerRadius="9"
+                            Background="{DynamicResource LanStashAccentSoftBrush}">
+                      <PathIcon Width="16"
+                                Height="16"
+                                Foreground="{DynamicResource LanStashAccentTextBrush}"
+                                Data="{Binding IconGeometry}" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{Binding DisplayName}" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <Border CornerRadius="5" Padding="6,1" Background="{DynamicResource LanStashAccentSoftBrush}">
+                          <TextBlock Text="{Binding ProtocolBadge}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                        </Border>
+                        <Border CornerRadius="5" Padding="6,1" Background="{DynamicResource LanStashCardBrush}">
+                          <TextBlock Text="{Binding StatusBadge}" FontSize="10.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        </Border>
+                      </StackPanel>
+                      <TextBlock Text="{Binding SourceSummary}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock IsVisible="{Binding CanBrowse}" Text="{Binding MountPoint}" FontSize="11.5" Foreground="{DynamicResource LanStashMutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <Button Classes="mac-primary"
+                              IsVisible="{Binding CanBrowse}"
+                              Tag="{Binding}"
+                              Content="{l10n:Loc FilesRemoteOpenButton}"
+                              Click="OpenRemoteLocationButton_Click" />
+                      <Button Classes="mac-secondary"
+                              IsVisible="{Binding CanConnect}"
+                              Tag="{Binding}"
+                              Content="{l10n:Loc FilesRemoteConnectButton}"
+                              Click="ConnectVfsButton_Click" />
+                      <Button Classes="mac-secondary"
+                              IsVisible="{Binding CanDisconnect}"
+                              Tag="{Binding}"
+                              Content="{l10n:Loc FilesRemoteDisconnectButton}"
+                              Click="DisconnectVfsButton_Click" />
+                      <Button Classes="mac-danger"
+                              IsVisible="{Binding CanUnmount}"
+                              Tag="{Binding}"
+                              Content="{l10n:Loc FilesRemoteUnmountButton}"
+                              Click="UnmountRemoteButton_Click" />
+                      <Button Classes="mac-danger"
+                              IsVisible="{Binding CanDeleteProfile}"
+                              Tag="{Binding}"
+                              Content="{l10n:Loc ActionDelete}"
+                              Click="DeleteVfsButton_Click" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+
+          <!-- 底部悬浮多选操作栏（选中 >=1 项时显示，不再强依赖右侧检查器） -->
+          <Border x:Name="SelectionActionBar"
+                  IsVisible="False"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Bottom"
+                  Margin="0,0,0,10"
+                  Padding="12,7"
+                  CornerRadius="12"
+                  Background="{DynamicResource LanStashContentBrush}"
+                  BorderBrush="{DynamicResource LanStashCardBorderBrush}"
+                  BorderThickness="1">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <TextBlock x:Name="SelectionBarCountText"
+                         FontSize="12.5"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center"
+                         Margin="2,0,6,0"
+                         Foreground="{DynamicResource LanStashAccentTextBrush}" />
+              <Button x:Name="SelectionRestoreButton"
+                      IsVisible="False"
+                      Classes="mac-primary"
+                      MinHeight="28"
+                      Padding="10,4"
+                      FontSize="12"
+                      Content="{l10n:Loc FilesRecycleRestoreButton}"
+                      Click="RestoreSelectedButton_Click" />
+              <Button x:Name="SelectionDownloadButton"
+                      Classes="mac-secondary"
+                      MinHeight="28"
+                      Padding="10,4"
+                      FontSize="12"
+                      Content="{l10n:Loc FilesActionDownload.Content}"
+                      Click="DownloadSelectedButton_Click" />
+              <Button x:Name="SelectionShareButton"
+                      Classes="mac-secondary"
+                      MinHeight="28"
+                      Padding="10,4"
+                      FontSize="12"
+                      Content="{l10n:Loc FilesActionShare.Content}"
+                      Click="ShareSelectedButton_Click" />
+              <Button x:Name="SelectionCopyButton"
+                      Classes="mac-secondary"
+                      MinHeight="28"
+                      Padding="10,4"
+                      FontSize="12"
+                      Content="{l10n:Loc FilesActionCopy.Content}"
+                      Click="CopySelectedButton_Click" />
+              <Button x:Name="SelectionCutButton"
+                      Classes="mac-secondary"
+                      MinHeight="28"
+                      Padding="10,4"
+                      FontSize="12"
+                      Content="{l10n:Loc FilesActionCut.Content}"
+                      Click="CutSelectedButton_Click" />
+              <Button x:Name="SelectionCompressButton"
+                      Classes="mac-secondary"
+                      MinHeight="28"
+                      Padding="10,4"
+                      FontSize="12"
+                      Content="{l10n:Loc FilesActionCompressShort}"
+                      Click="CompressSelectedButton_Click" />
+              <Button x:Name="SelectionDeleteButton"
+                      Classes="mac-danger"
+                      MinHeight="28"
+                      Padding="10,4"
+                      FontSize="12"
+                      Content="{l10n:Loc ActionDelete}"
+                      Click="DeleteSelectedButton_Click" />
+              <Button Classes="mac-ghost"
+                      Width="28"
+                      Height="28"
+                      Padding="0"
+                      HorizontalContentAlignment="Center"
+                      VerticalContentAlignment="Center"
+                      Click="ClearSelectionButton_Click"
+                      ToolTip.Tip="{l10n:Loc FilesClearSelectionTooltip}"
+                      AutomationProperties.AutomationId="FilesClearSelectionButton"
+                      AutomationProperties.Name="{l10n:Loc FilesClearSelectionTooltip}">
+                <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Close}" />
+              </Button>
+            </StackPanel>
+          </Border>
+
+          <!-- 外部文件拖入上传视觉提示层 -->
+          <Border x:Name="DropUploadOverlay"
+                  IsVisible="False"
+                  IsHitTestVisible="False"
+                  CornerRadius="12"
+                  Background="{DynamicResource LanStashAccentSoftBrush}"
+                  BorderBrush="{DynamicResource LanStashAccentBrush}"
+                  BorderThickness="2">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+              <PathIcon Width="36" Height="36" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Upload}" />
+              <TextBlock x:Name="DropUploadOverlayText"
+                         Text="{l10n:Loc FilesDropToUploadHint}"
+                         FontSize="14.5"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource LanStashAccentTextBrush}" />
+            </StackPanel>
+          </Border>
+        </Grid>
+      </Grid>
+
+      <!-- 右侧可折叠检查器（宽 <800px 自动隐藏，展示实景缩略图与属性/权限入口） -->
+      <Border x:Name="InspectorPanel"
+              Grid.Column="1"
+              Padding="14,12,4,12"
+              BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+              BorderThickness="1,0,0,0">
+        <Grid RowDefinitions="Auto,*">
+          <TextBlock Grid.Row="0"
+                     Text="{l10n:Loc FilesInspectorHeader.Text}"
+                     FontSize="11.5"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <Grid>
+              <StackPanel x:Name="InspectorEmptyPanel"
+                          VerticalAlignment="Center"
+                          HorizontalAlignment="Center"
+                          Spacing="10"
+                          Margin="8,48">
+                <PathIcon Width="38" Height="38" Opacity="0.28" Data="{x:Static icons:MacIcons.Info}" />
+                <TextBlock Text="{l10n:Loc FilesInspectorEmptyTitle.Text}"
+                           FontSize="13.5"
+                           FontWeight="SemiBold"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{l10n:Loc FilesInspectorEmptySubtitle.Text}"
+                           FontSize="12"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+              </StackPanel>
+
+              <StackPanel x:Name="InspectorDetailsPanel" IsVisible="False" Spacing="10" Margin="0,12,12,12">
+                <!-- 实景图片缩略图预览或大矢量图标 -->
+                <Border Height="132"
+                        CornerRadius="10"
+                        ClipToBounds="True"
+                        Background="{DynamicResource LanStashPreviewCanvasBrush}"
+                        BorderBrush="{DynamicResource LanStashCardBorderBrush}"
+                        BorderThickness="1">
+                  <Grid>
+                    <Image x:Name="InspectorPreviewImage"
+                           IsVisible="False"
+                           Stretch="Uniform"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center" />
+                    <PathIcon x:Name="InspectorPreviewIcon"
+                              Width="52"
+                              Height="52"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+
+                <StackPanel Spacing="4">
+                  <TextBlock x:Name="InspectorNameText"
+                             FontSize="14"
+                             FontWeight="SemiBold"
+                             TextWrapping="Wrap" />
+                  <WrapPanel Orientation="Horizontal">
+                    <Border x:Name="InspectorMountBadgePill"
+                            IsVisible="False"
+                            CornerRadius="5"
+                            Padding="6,2"
+                            Margin="0,0,6,2"
+                            Background="{DynamicResource LanStashAccentSoftBrush}">
+                      <TextBlock x:Name="InspectorMountBadgeText" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                    </Border>
+                    <Border x:Name="InspectorReadOnlyPill"
+                            IsVisible="False"
+                            CornerRadius="5"
+                            Padding="6,2"
+                            Margin="0,0,6,2"
+                            Background="{DynamicResource LanStashWarningSoftBrush}">
+                      <TextBlock Text="{l10n:Loc FilesVolumeReadOnlyBadge}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashWarningBrush}" />
+                    </Border>
+                  </WrapPanel>
+                </StackPanel>
+
+                <!-- 共享文件夹容量使用条（additional.volume_status） -->
+                <Border x:Name="InspectorVolumeCard" IsVisible="False" Classes="mac-subtle-card" Padding="10,8">
+                  <StackPanel Spacing="5">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                      <TextBlock Grid.Column="0" Text="{l10n:Loc FilesVolumeInspectorHeader}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                      <TextBlock x:Name="InspectorVolumePercentText" Grid.Column="1" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                    </Grid>
+                    <ProgressBar x:Name="InspectorVolumeProgressBar" Minimum="0" Maximum="100" Height="6" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                      <TextBlock x:Name="InspectorVolumeUsageText" Grid.Column="0" FontSize="11" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock x:Name="InspectorVolumeFreeText" Grid.Column="1" FontSize="11" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                    </Grid>
+                  </StackPanel>
+                </Border>
+
+                <!-- 常规属性与完整三时间戳（创建 / 修改 / 访问） -->
+                <Border Classes="mac-subtle-card" Padding="10,8">
+                  <StackPanel Spacing="5">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0" Text="{l10n:Loc FilesInspectorKindLabel}" FontSize="11.5" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                      <TextBlock x:Name="InspectorKindText" Grid.Column="1" FontSize="11.5" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0" Text="{l10n:Loc FilesInspectorSizeLabel}" FontSize="11.5" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                      <TextBlock x:Name="InspectorSizeText" Grid.Column="1" FontSize="11.5" HorizontalAlignment="Right" />
+                    </Grid>
+                    <Grid x:Name="InspectorMountRow" IsVisible="False" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0" Text="{l10n:Loc FilesInspectorMountLabel}" FontSize="11.5" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                      <TextBlock x:Name="InspectorMountText" Grid.Column="1" FontSize="11.5" HorizontalAlignment="Right" />
+                    </Grid>
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0" Text="{l10n:Loc FilesInspectorOwnerGroupLabel}" FontSize="11.5" VerticalAlignment="Top" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                      <TextBlock x:Name="InspectorOwnerText" Grid.Column="1" FontSize="11.5" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" />
+                    </Grid>
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0" Text="{l10n:Loc FilesInspectorCreatedLabel}" FontSize="11.5" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                      <TextBlock x:Name="InspectorCreatedText" Grid.Column="1" FontSize="11.5" HorizontalAlignment="Right" />
+                    </Grid>
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0" Text="{l10n:Loc FilesInspectorModifiedLabel}" FontSize="11.5" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                      <TextBlock x:Name="InspectorModifiedText" Grid.Column="1" FontSize="11.5" HorizontalAlignment="Right" />
+                    </Grid>
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0" Text="{l10n:Loc FilesInspectorAccessedLabel}" FontSize="11.5" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                      <TextBlock x:Name="InspectorAccessedText" Grid.Column="1" FontSize="11.5" HorizontalAlignment="Right" />
+                    </Grid>
+                  </StackPanel>
+                </Border>
+
+                <!-- 权限摘要（POSIX 八进制 + ACL 标记 + R/W/X/Del 有效权限 + 高级限制） -->
+                <Border x:Name="InspectorPermissionsCard" IsVisible="False" Classes="mac-subtle-card" Padding="10,8">
+                  <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                      <TextBlock Grid.Column="0" Text="{l10n:Loc FilesInspectorPermissionsHeader}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                      <Border x:Name="InspectorPosixBadge" Grid.Column="1" VerticalAlignment="Center" CornerRadius="4" Padding="6,1" Background="{DynamicResource LanStashCardSurfaceBrush}" BorderBrush="{DynamicResource LanStashCardBorderBrush}" BorderThickness="1">
+                        <TextBlock x:Name="InspectorPosixText" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                      </Border>
+                      <Border x:Name="InspectorAclModeBadge" Grid.Column="2" IsVisible="False" VerticalAlignment="Center" CornerRadius="4" Padding="6,1" Background="{DynamicResource LanStashAccentSoftBrush}">
+                        <TextBlock Text="{l10n:Loc FilesInspectorAclBadge}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                      </Border>
+                    </Grid>
+
+                    <WrapPanel Orientation="Horizontal">
+                      <Border x:Name="InspectorPermReadBadge" CornerRadius="4" Padding="6,2" Margin="0,0,4,2" Background="{DynamicResource LanStashSuccessSoftBrush}">
+                        <TextBlock Text="{l10n:Loc FilesInspectorPermBadgeRead}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashSuccessBrush}" />
+                      </Border>
+                      <Border x:Name="InspectorPermWriteBadge" CornerRadius="4" Padding="6,2" Margin="0,0,4,2" Background="{DynamicResource LanStashSuccessSoftBrush}">
+                        <TextBlock Text="{l10n:Loc FilesInspectorPermBadgeWrite}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashSuccessBrush}" />
+                      </Border>
+                      <Border x:Name="InspectorPermExecBadge" CornerRadius="4" Padding="6,2" Margin="0,0,4,2" Background="{DynamicResource LanStashSuccessSoftBrush}">
+                        <TextBlock Text="{l10n:Loc FilesInspectorPermBadgeExec}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashSuccessBrush}" />
+                      </Border>
+                      <Border x:Name="InspectorPermDelBadge" CornerRadius="4" Padding="6,2" Margin="0,0,4,2" Background="{DynamicResource LanStashSuccessSoftBrush}">
+                        <TextBlock Text="{l10n:Loc FilesInspectorPermBadgeDelete}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashSuccessBrush}" />
+                      </Border>
+                    </WrapPanel>
+
+                    <WrapPanel x:Name="InspectorAdvRestrictionsPanel" IsVisible="False" Orientation="Horizontal">
+                      <Border x:Name="InspectorAdvNoDownloadBadge" IsVisible="False" CornerRadius="4" Padding="6,2" Margin="0,0,4,2" Background="{DynamicResource LanStashWarningSoftBrush}">
+                        <TextBlock Text="{l10n:Loc FilesInspectorAdvNoDownload}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource LanStashWarningBrush}" />
+                      </Border>
+                      <Border x:Name="InspectorAdvNoModifyBadge" IsVisible="False" CornerRadius="4" Padding="6,2" Margin="0,0,4,2" Background="{DynamicResource LanStashWarningSoftBrush}">
+                        <TextBlock Text="{l10n:Loc FilesInspectorAdvNoModify}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource LanStashWarningBrush}" />
+                      </Border>
+                      <Border x:Name="InspectorAdvNoListBadge" IsVisible="False" CornerRadius="4" Padding="6,2" Margin="0,0,4,2" Background="{DynamicResource LanStashWarningSoftBrush}">
+                        <TextBlock Text="{l10n:Loc FilesInspectorAdvNoList}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource LanStashWarningBrush}" />
+                      </Border>
+                    </WrapPanel>
+                  </StackPanel>
+                </Border>
+
+                <!-- 虚拟路径与真实物理路径（均可一键复制） -->
+                <Border Classes="mac-subtle-card" Padding="10,8">
+                  <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                      <StackPanel Grid.Column="0" Spacing="2">
+                        <TextBlock Text="{l10n:Loc FilesInspectorVirtualPathLabel}" FontSize="10.5" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                        <SelectableTextBlock x:Name="InspectorPathText"
+                                             FontSize="11"
+                                             TextWrapping="Wrap"
+                                             Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                      </StackPanel>
+                      <Button x:Name="InspectorCopyPathButton"
+                              Grid.Column="1"
+                              Classes="mac-ghost"
+                              Width="26" Height="26" Padding="0"
+                              VerticalAlignment="Top"
+                              HorizontalContentAlignment="Center"
+                              VerticalContentAlignment="Center"
+                              Click="InspectorCopyPathButton_Click"
+                              ToolTip.Tip="{l10n:Loc FilesInspectorCopyVirtualPathTooltip}"
+                              AutomationProperties.Name="{l10n:Loc FilesInspectorCopyVirtualPathTooltip}"
+                              AutomationProperties.AutomationId="FilesInspectorCopyPathButton">
+                        <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Copy}" />
+                      </Button>
+                    </Grid>
+
+                    <Grid x:Name="InspectorRealPathSection" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                      <StackPanel Grid.Column="0" Spacing="2">
+                        <TextBlock Text="{l10n:Loc FilesInspectorRealPathLabel}" FontSize="10.5" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                        <SelectableTextBlock x:Name="InspectorRealPathText"
+                                             FontSize="11"
+                                             TextWrapping="Wrap"
+                                             Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                      </StackPanel>
+                      <Button x:Name="InspectorCopyRealPathButton"
+                              Grid.Column="1"
+                              Classes="mac-ghost"
+                              Width="26" Height="26" Padding="0"
+                              VerticalAlignment="Top"
+                              HorizontalContentAlignment="Center"
+                              VerticalContentAlignment="Center"
+                              Click="InspectorCopyRealPathButton_Click"
+                              ToolTip.Tip="{l10n:Loc FilesInspectorCopyRealPathTooltip}"
+                              AutomationProperties.Name="{l10n:Loc FilesInspectorCopyRealPathTooltip}"
+                              AutomationProperties.AutomationId="FilesInspectorCopyRealPathButton">
+                        <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Copy}" />
+                      </Button>
+                    </Grid>
+                  </StackPanel>
+                </Border>
+
+                <StackPanel Spacing="6" Margin="0,4,0,0">
+                  <Button x:Name="InspectorPreviewButton"
+                          Classes="mac-primary"
+                          HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Center"
+                          Content="{l10n:Loc FilesActionPreview.Content}"
+                          Click="PreviewSelectedButton_Click" />
+                  <Button x:Name="InspectorPropertiesButton"
+                          Classes="mac-secondary"
+                          HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Center"
+                          Content="{l10n:Loc FilesActionPropertiesPermissions}"
+                          Click="PropertiesSelectedButton_Click" />
+                  <Button x:Name="InspectorDownloadButton"
+                          Classes="mac-secondary"
+                          HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Center"
+                          Content="{l10n:Loc FilesActionDownload.Content}"
+                          Click="DownloadSelectedButton_Click" />
+                  <Button x:Name="InspectorShareButton"
+                          Classes="mac-secondary"
+                          HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Center"
+                          Content="{l10n:Loc FilesActionShare.Content}"
+                          Click="ShareSelectedButton_Click" />
+                </StackPanel>
+              </StackPanel>
+            </Grid>
+          </ScrollViewer>
+        </Grid>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

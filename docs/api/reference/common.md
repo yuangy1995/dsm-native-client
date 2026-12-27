@@ -11,7 +11,7 @@
 | 请求编码与会话注入 | [DsmRequest.swift](../../../apple/Packages/DsmNetwork/Sources/DsmRequest.swift) |
 | HTTP/DSM 响应信封与大小保护 | [DsmAPIClient.swift](../../../apple/Packages/DsmNetwork/Sources/DsmAPIClient.swift) |
 | 客户端能力清单与版本区间（207 项） | [DsmCapabilityDiscovery.swift](../../../apple/Packages/DsmNetwork/Sources/DsmCapabilityDiscovery.swift) |
-| 错误分类与码表 | [DsmErrorMapper.swift](../../../apple/Packages/DsmNetwork/Sources/DsmErrorMapper.swift)、[DsmErrorMapping.kt](../../../android/app/src/main/java/io/github/qwertyuiop1995/dsmnativeclient/network/DsmErrorMapping.kt)、[DsmApiClient.Transport.cs](../../../windows/src/LanStash.Infrastructure/Transport/DsmApiClient.Transport.cs) |
+| 错误分类与码表 | [DsmErrorMapper.swift](../../../apple/Packages/DsmNetwork/Sources/DsmErrorMapper.swift)、[DsmErrorMapping.kt](../../../android/app/src/main/java/io/github/qwertyuiop1995/dsmnativeclient/network/DsmErrorMapping.kt)、[DsmErrorMapper.cs](../../../windows/src/LanStash.Infrastructure/Transport/DsmErrorMapper.cs) |
 | 写操作结果语义 | [MutationResult.swift](../../../apple/Packages/DsmCore/Sources/MutationResult.swift)、[Schema](../../../contracts/schemas/mutation-result.schema.json) |
 | 合成请求快照目录（自动生成） | [请求参数目录](requests.md) |
 | 私有接口真实观察与兼容索引 | [发现记录](../discovery/README.md)、[环境索引](../discovery/environments/INDEX.md)、[兼容索引](../../../contracts/private-api/compatibility.json) |

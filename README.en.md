@@ -32,7 +32,7 @@
 
 ## Why LanStash
 
-- **Genuinely Native Across Platforms**: Built with Swift / SwiftUI on Apple platforms, Kotlin / Jetpack Compose on Android, and C# / WinUI 3 on Windows—sharing unified API contracts while respecting each platform's native UX and light/dark themes.
+- **Genuinely Native Across Platforms**: Built with Swift / SwiftUI on Apple platforms, Kotlin / Jetpack Compose on Android, and C# / Avalonia UI + Semi.Avalonia on Windows—sharing unified API contracts while respecting each platform's native UX and light/dark themes.
 - **Multi-NAS Online & Cross-NAS Transfers**: Connect via HTTPS or QuickConnect with LAN/WAN route switching, keep multiple NAS devices online simultaneously, and copy or move files directly across NAS devices.
 - **All-in-One DSM Companion**: Covers File Station, Synology Photos, Download Station, Synology Chat, NAS health & storage monitoring, Package Center, Container Manager, and Virtual Machine Manager.
 - **Safe by Default**: Prioritizes official Synology APIs with explicit labeling for internal endpoints; supports self-signed certificate fingerprint review and protects high-impact writes with permission checks, confirmations, and duplicate-submission guards.
@@ -162,7 +162,7 @@ Download published releases from **[GitHub Releases](https://github.com/yuangy19
 | **macOS** | Swift 6 / SwiftUI / AppKit | macOS 14+ | [macOS](apple/Apps/DsmMac/README.md) · [Apple Overview](apple/README.md) |
 | **iPhone / iPad** | Swift 6 / SwiftUI | iOS / iPadOS 17+ | [iPhone / iPad](apple/Apps/DsmMobile/README.md) |
 | **Android** | Kotlin / Jetpack Compose | Android | [Android](android/README.md) |
-| **Windows** | C# / WinUI 3 | Windows | [Windows](windows/README.md) |
+| **Windows** | C# / Avalonia UI + Semi.Avalonia | Windows | [Windows](windows/README.md) |
 
 ---
 

@@ -1,42 +1,45 @@
-namespace LanStash.Domain;
+using System.Text;
 
-/// <summary>同目录临时文件原子替换写入辅助，避免各本地持久化存储重复样板。</summary>
+namespace LanStash.Domain.Storage;
+
+/// <summary>
+/// 原子文本写入工具：先写入同目录临时文件并刷盘，再替换目标文件，避免半截写入损坏配置或恢复记录。
+/// </summary>
 public static class AtomicTextFile
 {
-    public static async Task WriteAllTextAsync(
-        string path,
-        string content,
-        CancellationToken cancellationToken = default)
+    public static void WriteAllText(string path, string content)
     {
-        var fullPath = Path.GetFullPath(path);
-        var directory = Path.GetDirectoryName(fullPath);
-        if (!string.IsNullOrWhiteSpace(directory))
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
         {
             Directory.CreateDirectory(directory);
         }
-        var temporaryPath = $"{fullPath}.{Guid.NewGuid():N}.tmp";
+
+        var tempPath = $"{path}.{Guid.NewGuid():N}.tmp";
         try
         {
-            await File.WriteAllTextAsync(temporaryPath, content, cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            File.Move(temporaryPath, fullPath, overwrite: true);
+            using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+            {
+                writer.Write(content);
+                writer.Flush();
+                stream.Flush(flushToDisk: true);
+            }
+
+            File.Move(tempPath, path, overwrite: true);
         }
         finally
         {
-            try
+            if (File.Exists(tempPath))
             {
-                if (File.Exists(temporaryPath))
+                try
                 {
-                    File.Delete(temporaryPath);
+                    File.Delete(tempPath);
                 }
-            }
-            catch (IOException)
-            {
-                // 临时文件名唯一，清理失败不覆盖已完成提交。
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // 临时文件名唯一，清理失败不覆盖已完成提交。
+                catch
+                {
+                    // 清理临时文件失败不覆盖主异常。
+                }
             }
         }
     }

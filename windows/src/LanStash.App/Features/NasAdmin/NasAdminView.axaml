@@ -1,0 +1,1099 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l10n="using:LanStash.App.Localization"
+             xmlns:icons="using:LanStash.App.Common"
+             xmlns:local="using:LanStash.App.Features.NasAdmin"
+             x:Class="LanStash.App.Features.NasAdmin.NasAdminView">
+  <UserControl.Styles>
+    <Style Selector="Border.admin-badge-success">
+      <Setter Property="Background" Value="{DynamicResource LanStashSuccessSoftBrush}" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="7,2" />
+    </Style>
+    <Style Selector="Border.admin-badge-success > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashSuccessBrush}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.admin-badge-warning">
+      <Setter Property="Background" Value="{DynamicResource LanStashWarningSoftBrush}" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="7,2" />
+    </Style>
+    <Style Selector="Border.admin-badge-warning > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashWarningBrush}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.admin-badge-danger">
+      <Setter Property="Background" Value="{DynamicResource LanStashDangerSoftBrush}" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="7,2" />
+    </Style>
+    <Style Selector="Border.admin-badge-danger > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashDangerBrush}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.admin-badge-accent">
+      <Setter Property="Background" Value="{DynamicResource LanStashAccentSoftBrush}" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="7,2" />
+    </Style>
+    <Style Selector="Border.admin-badge-accent > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashAccentTextBrush}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.admin-badge-neutral">
+      <Setter Property="Background" Value="{DynamicResource LanStashCardBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LanStashCardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="7,2" />
+    </Style>
+    <Style Selector="Border.admin-badge-neutral > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashSecondaryTextBrush}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="Medium" />
+    </Style>
+    <Style Selector="Button.mac-pill-tab.admin-pkg-tab">
+      <Setter Property="Padding" Value="9,5" />
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="Button.admin-pkg-action">
+      <Setter Property="Padding" Value="9,5" />
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="Border.admin-pkg-icon-tile">
+      <Setter Property="Width" Value="44" />
+      <Setter Property="Height" Value="44" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Background" Value="{DynamicResource LanStashAccentSoftBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LanStashCardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="ClipToBounds" Value="True" />
+    </Style>
+    <Style Selector="Border.admin-pkg-icon-tile-lg">
+      <Setter Property="Width" Value="56" />
+      <Setter Property="Height" Value="56" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Background" Value="{DynamicResource LanStashAccentSoftBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LanStashCardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="ClipToBounds" Value="True" />
+    </Style>
+    <Style Selector="PathIcon.admin-pkg-fallback-glyph">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashAccentTextBrush}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.admin-divider">
+      <Setter Property="Height" Value="1" />
+      <Setter Property="Background" Value="{DynamicResource LanStashSeparatorBrush}" />
+    </Style>
+    <Style Selector="TextBlock.admin-text-accent">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashAccentTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.admin-text-success">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashSuccessBrush}" />
+    </Style>
+    <Style Selector="TextBlock.admin-text-warning">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashWarningBrush}" />
+    </Style>
+    <Style Selector="TextBlock.admin-text-danger">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashDangerBrush}" />
+    </Style>
+    <Style Selector="TextBlock.admin-text-secondary">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashSecondaryTextBrush}" />
+    </Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,*">
+    <!-- 顶部标题栏 -->
+    <Border Grid.Row="0"
+            Height="52"
+            Padding="18,0"
+            BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+            BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+        <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <PathIcon Width="15" Height="15" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Server}" />
+            <TextBlock Text="{l10n:Loc SidebarNasAdminLabel.Text}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+          </StackPanel>
+          <TextBlock x:Name="DeviceSubtitleText" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+        </StackPanel>
+
+        <Button x:Name="RefreshButton"
+                Grid.Column="1"
+                Classes="mac-secondary"
+                Click="RefreshButton_Click"
+                AutomationProperties.AutomationId="AdminRefreshButton">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Refresh}" />
+            <TextBlock Text="{l10n:Loc FilesRefreshButton.Content}" FontSize="12.5" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </Grid>
+    </Border>
+
+    <!-- 左侧分类 21 项管理导航（概览 + 20 项 Windows 范围管理页，不含 macOS 专属系统更新） + 右侧内容画布 -->
+    <Grid Grid.Row="1" ColumnDefinitions="222,*">
+      <Border Grid.Column="0" BorderBrush="{DynamicResource LanStashSeparatorBrush}" BorderThickness="0,0,1,0">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel x:Name="NavStack" Spacing="2" Margin="10,12">
+            <!-- 分组 1：系统与硬件 -->
+            <TextBlock Text="{l10n:Loc AdminNavGroupSystem}" Classes="mac-section-header" Margin="8,2,8,4" />
+            <Button Classes="sidebar-nav active" Tag="Overview" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavOverview">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Activity}" />
+                <TextBlock Text="{l10n:Loc NasAdminTabOverview.Content}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="sidebar-nav" Tag="Storage" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavStorage">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.HardDrive}" />
+                <TextBlock Text="{l10n:Loc NasAdminTabStorage.Content}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="sidebar-nav" Tag="ExternalStorage" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavExternalStorage">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.ExternalLink}" />
+                <TextBlock Text="{l10n:Loc NasAdminTabExternal.Content}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="sidebar-nav" Tag="Zram" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavZram">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Layers}" />
+                <TextBlock Text="{l10n:Loc AdminTabZram}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="sidebar-nav" Tag="Hardware" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavHardware">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Settings}" />
+                <TextBlock Text="{l10n:Loc AdminTabHardware}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="sidebar-nav" Tag="PowerSchedule" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavPowerSchedule">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Clock}" />
+                <TextBlock Text="{l10n:Loc AdminTabPowerSchedule}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <!-- 分组 2：网络与连接服务 -->
+            <Border Height="1" Margin="6,6" Background="{DynamicResource LanStashSeparatorBrush}" />
+            <TextBlock Text="{l10n:Loc AdminNavGroupConnectivity}" Classes="mac-section-header" Margin="8,2,8,4" />
+            <Button Classes="sidebar-nav" Tag="FileServices" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavFileServices">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Folder}" />
+                <TextBlock Text="{l10n:Loc NasAdminTabFileServices.Content}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="sidebar-nav" Tag="Terminal" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavTerminal">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Terminal}" />
+                <TextBlock Text="{l10n:Loc NasAdminTabTerminal.Content}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="sidebar-nav" Tag="Network" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavNetwork">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Globe}" />
+                <TextBlock Text="{l10n:Loc AdminTabNetworkProxy}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="sidebar-nav" Tag="Interfaces" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavInterfaces">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Transfer}" />
+                <TextBlock Text="{l10n:Loc AdminTabInterfaces}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="sidebar-nav" Tag="RemoteAccess" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavRemoteAccess">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Share}" />
+                <TextBlock Text="{l10n:Loc AdminTabRemoteAccess}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="sidebar-nav" Tag="Ddns" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavDdns">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Link}" />
+                <TextBlock Text="{l10n:Loc NasAdminTabDdns.Content}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <!-- 分组 3：安全与区域 -->
+            <Border Height="1" Margin="6,6" Background="{DynamicResource LanStashSeparatorBrush}" />
+            <TextBlock Text="{l10n:Loc AdminNavGroupSecurity}" Classes="mac-section-header" Margin="8,2,8,4" />
+            <Button Classes="sidebar-nav" Tag="Security" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavSecurity">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Shield}" />
+                <TextBlock Text="{l10n:Loc AdminTabSecurity}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="sidebar-nav" Tag="Region" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavRegion">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Clock}" />
+                <TextBlock Text="{l10n:Loc AdminTabRegion}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <!-- 分组 4：套件、任务与账号 -->
+            <Border Height="1" Margin="6,6" Background="{DynamicResource LanStashSeparatorBrush}" />
+            <TextBlock Text="{l10n:Loc AdminNavGroupManagement}" Classes="mac-section-header" Margin="8,2,8,4" />
+            <Button Classes="sidebar-nav" Tag="Packages" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavPackages">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Container}" />
+                <TextBlock Text="{l10n:Loc NasAdminTabPackages.Content}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="sidebar-nav" Tag="Tasks" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavTasks">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Clock}" />
+                <TextBlock Text="{l10n:Loc NasAdminTabTasks.Content}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="sidebar-nav" Tag="Accounts" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavAccounts">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Users}" />
+                <TextBlock Text="{l10n:Loc NasAdminTabAccounts.Content}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="sidebar-nav" Tag="ShareAccess" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavShareAccess">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Key}" />
+                <TextBlock Text="{l10n:Loc AdminTabShareAccess}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <!-- 分组 5：活动与诊断 -->
+            <Border Height="1" Margin="6,6" Background="{DynamicResource LanStashSeparatorBrush}" />
+            <TextBlock Text="{l10n:Loc AdminNavGroupDiagnostics}" Classes="mac-section-header" Margin="8,2,8,4" />
+            <Button Classes="sidebar-nav" Tag="Processes" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavProcesses">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Monitor}" />
+                <TextBlock Text="{l10n:Loc NasAdminTabProcesses.Content}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="sidebar-nav" Tag="Logs" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavLogs">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Log}" />
+                <TextBlock Text="{l10n:Loc NasAdminTabLogs.Content}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="sidebar-nav" Tag="Connections" Click="SectionTab_Click" AutomationProperties.AutomationId="AdminNavConnections">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Transfer}" />
+                <TextBlock Text="{l10n:Loc NasAdminTabConnections.Content}" FontSize="12.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+
+      <!-- 右侧内容区域（完整覆盖 5 态 + 21 个管理页面） -->
+      <Grid Grid.Column="1" Margin="20,14">
+        <!-- 状态 1：加载中 -->
+        <StackPanel x:Name="LoadingPanel" ZIndex="10" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+          <ProgressBar IsIndeterminate="True" Width="180" Height="4" />
+          <TextBlock Text="{l10n:Loc AdminLoadingState}" FontSize="13" HorizontalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+        </StackPanel>
+
+        <!-- 状态 2：错误态 -->
+        <StackPanel x:Name="ErrorPanel" ZIndex="10" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" MaxWidth="440">
+          <PathIcon Width="28" Height="28" Foreground="{DynamicResource LanStashDangerBrush}" Data="{x:Static icons:MacIcons.Error}" />
+          <TextBlock x:Name="ErrorText" FontSize="13.5" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+          <Button Classes="mac-primary" HorizontalAlignment="Center" Content="{l10n:Loc ActionRetry}" Click="RefreshButton_Click" AutomationProperties.AutomationId="AdminErrorRetryButton" />
+        </StackPanel>
+
+        <!-- 状态 3：空内容态 -->
+        <StackPanel x:Name="EmptyStatePanel" ZIndex="10" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="420">
+          <PathIcon Width="30" Height="30" Foreground="{DynamicResource LanStashMutedTextBrush}" Data="{x:Static icons:MacIcons.Server}" />
+          <TextBlock x:Name="EmptyStateText" Text="{l10n:Loc NasAdminEmptyState}" FontSize="13.5" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+        </StackPanel>
+
+        <!-- 状态 4：筛选空态 -->
+        <StackPanel x:Name="FilteredEmptyPanel" ZIndex="10" Margin="0,52,0,0" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" MaxWidth="420">
+          <PathIcon Width="28" Height="28" Foreground="{DynamicResource LanStashMutedTextBrush}" Data="{x:Static icons:MacIcons.Filter}" />
+          <TextBlock Text="{l10n:Loc AdminFilteredEmptyState}" FontSize="13.5" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+          <Button Classes="mac-secondary" HorizontalAlignment="Center" Content="{l10n:Loc AdminResetFilterButton}" Click="ResetFilterButton_Click" AutomationProperties.AutomationId="AdminResetFilterButton" />
+        </StackPanel>
+
+        <!-- 1. 总览、信息中心与实时性能仪表板 -->
+        <ScrollViewer x:Name="OverviewPanel" IsVisible="False" VerticalScrollBarVisibility="Auto">
+          <StackPanel Spacing="12" Margin="0,0,14,16">
+            <!-- 顶部系统横幅卡片：健康胶囊 + 型号 + DSM 版本/日期 + CPU/RAM/温度/风扇/运行时长 + 电源控制 -->
+            <Border Classes="mac-card" Padding="16">
+              <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                  <StackPanel Grid.Column="0" Spacing="5">
+                    <WrapPanel Orientation="Horizontal">
+                      <Border x:Name="OverviewHealthBadge" Classes="admin-badge-success" Margin="0,0,8,4" VerticalAlignment="Center">
+                        <TextBlock x:Name="OverviewHealthBadgeText" Text="{l10n:Loc AdminOverviewHealthHealthy}" />
+                      </Border>
+                      <TextBlock x:Name="DeviceTitleText" FontSize="19" FontWeight="Bold" Margin="0,0,10,4" VerticalAlignment="Center" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                      <Border Padding="8,3" CornerRadius="6" Margin="0,0,8,4" Background="{DynamicResource LanStashAccentSoftBrush}" VerticalAlignment="Center">
+                        <TextBlock x:Name="ModelBadgeText" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                      </Border>
+                      <TextBlock x:Name="FirmwareText" FontSize="12.5" Margin="0,0,0,4" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    </WrapPanel>
+                    <WrapPanel Orientation="Horizontal">
+                      <TextBlock x:Name="HardwareCpuRamText" FontSize="12.5" Margin="0,0,12,2" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                      <Border x:Name="HardwareTempBadge" Classes="admin-badge-success" Margin="0,0,10,2" VerticalAlignment="Center">
+                        <TextBlock x:Name="HardwareTempText" />
+                      </Border>
+                      <Border x:Name="HardwareFanBadge" Classes="admin-badge-neutral" IsVisible="False" Margin="0,0,10,2" VerticalAlignment="Center">
+                        <TextBlock x:Name="HardwareFanText" />
+                      </Border>
+                      <TextBlock x:Name="HardwareUptimeText" FontSize="12.5" Margin="0,0,0,2" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    </WrapPanel>
+                  </StackPanel>
+
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,4,0">
+                      <TextBlock Text="{l10n:Loc AdminOverviewLiveRefresh}"
+                                 FontSize="12"
+                                 VerticalAlignment="Center"
+                                 Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                      <ToggleSwitch x:Name="LiveRefreshToggle"
+                                    Classes="mac-toggle"
+                                    IsChecked="True"
+                                    OnContent=""
+                                    OffContent=""
+                                    VerticalAlignment="Center"
+                                    IsCheckedChanged="LiveRefreshToggle_IsCheckedChanged"
+                                    AutomationProperties.Name="{l10n:Loc AdminOverviewLiveRefresh}"
+                                    AutomationProperties.AutomationId="AdminLiveRefreshToggle" />
+                    </StackPanel>
+                    <Button x:Name="RebootButton" Classes="mac-secondary" Content="{l10n:Loc NasAdminRebootButton.Content}" Click="RebootButton_Click" AutomationProperties.AutomationId="AdminRebootButton" />
+                    <Button x:Name="ShutdownButton" Classes="mac-danger" Content="{l10n:Loc NasAdminShutdownButton.Content}" Click="ShutdownButton_Click" AutomationProperties.AutomationId="AdminShutdownButton" />
+                  </StackPanel>
+                </Grid>
+
+                <!-- 待重启 / 系统异常横幅（按需显示） -->
+                <Border x:Name="OverviewAlertBanner" Classes="mac-banner-warning" IsVisible="False">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <PathIcon Width="15" Height="15" Foreground="{DynamicResource LanStashWarningBrush}" Data="{x:Static icons:MacIcons.Warning}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="OverviewAlertBannerText" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </Border>
+
+            <!-- 总览二级子标签：仪表板 | 信息中心（常规 / 网络 / 服务 / 存储） -->
+            <WrapPanel Orientation="Horizontal">
+              <Button x:Name="OverviewSubTabDashboardBtn" Classes="mac-pill-tab active" Margin="0,0,6,4" Tag="Dashboard" Content="{l10n:Loc AdminOverviewTabDashboard}" Click="OverviewSubTab_Click" AutomationProperties.AutomationId="AdminOverviewTabDashboard" />
+              <Button x:Name="OverviewSubTabGeneralBtn" Classes="mac-pill-tab" Margin="0,0,6,4" Tag="General" Content="{l10n:Loc AdminOverviewTabGeneral}" Click="OverviewSubTab_Click" AutomationProperties.AutomationId="AdminOverviewTabGeneral" />
+              <Button x:Name="OverviewSubTabNetworkBtn" Classes="mac-pill-tab" Margin="0,0,6,4" Tag="Network" Content="{l10n:Loc AdminOverviewTabNetwork}" Click="OverviewSubTab_Click" AutomationProperties.AutomationId="AdminOverviewTabNetwork" />
+              <Button x:Name="OverviewSubTabServiceBtn" Classes="mac-pill-tab" Margin="0,0,6,4" Tag="Service" Content="{l10n:Loc AdminOverviewTabService}" Click="OverviewSubTab_Click" AutomationProperties.AutomationId="AdminOverviewTabService" />
+              <Button x:Name="OverviewSubTabStorageBtn" Classes="mac-pill-tab" Margin="0,0,0,4" Tag="Storage" Content="{l10n:Loc AdminOverviewTabStorage}" Click="OverviewSubTab_Click" AutomationProperties.AutomationId="AdminOverviewTabStorage" />
+            </WrapPanel>
+
+            <!-- 1A. 实时性能仪表板 -->
+            <StackPanel x:Name="OverviewDashboardSubPanel" Spacing="12">
+              <!-- 6 个高密度 KPI 卡片（2×3 网格） -->
+              <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10" RowDefinitions="Auto,Auto" RowSpacing="10">
+                <!-- CPU -->
+                <Border Grid.Row="0" Grid.Column="0" Classes="mac-card" Padding="14">
+                  <StackPanel Spacing="5">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Grid.Column="0" Text="{l10n:Loc AdminMetricCpuLabel}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                      <TextBlock x:Name="KpiCpuLoadAvgText" Grid.Column="1" FontSize="11" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                    </Grid>
+                    <TextBlock x:Name="KpiCpuText" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                    <ProgressBar x:Name="CpuBar" Minimum="0" Maximum="100" Height="5" MinWidth="0" />
+                    <TextBlock x:Name="KpiCpuSubText" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </Border>
+                <!-- Memory -->
+                <Border Grid.Row="0" Grid.Column="1" Classes="mac-card" Padding="14">
+                  <StackPanel Spacing="5">
+                    <TextBlock Text="{l10n:Loc AdminMetricMemoryLabel}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    <TextBlock x:Name="KpiMemText" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource LanStashSuccessBrush}" />
+                    <ProgressBar x:Name="MemoryBar" Minimum="0" Maximum="100" Height="5" MinWidth="0" />
+                    <TextBlock x:Name="KpiMemSubText" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </Border>
+                <!-- Network -->
+                <Border Grid.Row="0" Grid.Column="2" Classes="mac-card" Padding="14">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="{l10n:Loc AdminOverviewMetricNetTitle}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    <TextBlock x:Name="KpiNetRxLineText" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource LanStashSuccessBrush}" />
+                    <TextBlock x:Name="KpiNetTxLineText" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                    <TextBlock x:Name="KpiNetSubText" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </Border>
+                <!-- Disk I/O -->
+                <Border Grid.Row="1" Grid.Column="0" Classes="mac-card" Padding="14">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="{l10n:Loc AdminOverviewMetricDiskTitle}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    <TextBlock x:Name="KpiDiskReadLineText" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource LanStashWarningBrush}" />
+                    <TextBlock x:Name="KpiDiskWriteLineText" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                    <TextBlock x:Name="KpiDiskSubText" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </Border>
+                <!-- Volume I/O & NFS -->
+                <Border Grid.Row="1" Grid.Column="1" Classes="mac-card" Padding="14">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="{l10n:Loc AdminOverviewMetricVolumeTitle}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    <TextBlock x:Name="KpiVolumeReadLineText" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                    <TextBlock x:Name="KpiVolumeWriteLineText" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource LanStashSuccessBrush}" />
+                    <TextBlock x:Name="KpiVolumeIoSubText" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </Border>
+                <!-- Storage Health & Capacity -->
+                <Border Grid.Row="1" Grid.Column="2" Classes="mac-card" Padding="14">
+                  <StackPanel Spacing="5">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Grid.Column="0" Text="{l10n:Loc AdminOverviewMetricStorageTitle}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" VerticalAlignment="Center" />
+                      <Border x:Name="KpiStorageBadge" Grid.Column="1" Classes="admin-badge-success">
+                        <TextBlock x:Name="KpiStorageBadgeText" />
+                      </Border>
+                    </Grid>
+                    <TextBlock x:Name="KpiStoragePercentText" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                    <ProgressBar x:Name="KpiStorageBar" Minimum="0" Maximum="100" Height="5" MinWidth="0" />
+                    <TextBlock x:Name="KpiStorageUsageText" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </Border>
+              </Grid>
+
+              <!-- 2x2 实时折线图与活跃存储卷卡片（NIC 选择器内嵌于网络图标题栏右侧，与处理器卡片顶底完全齐平） -->
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="10" RowDefinitions="Auto,Auto" RowSpacing="10">
+                <local:LiveMetricChartControl Grid.Row="0" Grid.Column="0" x:Name="CpuMemChart" />
+
+                <local:LiveMetricChartControl Grid.Row="0" Grid.Column="1" x:Name="NetworkChart">
+                  <local:LiveMetricChartControl.HeaderAccessory>
+                    <ComboBox x:Name="OverviewNetNicCombo"
+                              MinWidth="156"
+                              Height="28"
+                              MinHeight="26"
+                              Padding="8,2"
+                              FontSize="11.5"
+                              SelectionChanged="OverviewNetNicCombo_SelectionChanged"
+                              ToolTip.Tip="{l10n:Loc AdminOverviewNicPickerTooltip}"
+                              AutomationProperties.AutomationId="AdminOverviewNicPicker" />
+                  </local:LiveMetricChartControl.HeaderAccessory>
+                </local:LiveMetricChartControl>
+
+                <local:LiveMetricChartControl Grid.Row="1" Grid.Column="0" x:Name="DiskIoChart" />
+
+                <!-- 活跃存储卷摘要卡片 -->
+                <Border Grid.Row="1" Grid.Column="1" Classes="mac-card" Padding="14,12">
+                  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                      <TextBlock Grid.Column="0" Text="{l10n:Loc AdminOverviewVolumesCardTitle}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                      <Border Grid.Column="1" Classes="admin-badge-neutral">
+                        <TextBlock x:Name="OverviewVolumesCountText" />
+                      </Border>
+                    </Grid>
+                    <StackPanel x:Name="OverviewVolumesPreviewStack" Grid.Row="1" Spacing="7" VerticalAlignment="Top" />
+                    <Button Grid.Row="2"
+                            Classes="mac-secondary"
+                            HorizontalAlignment="Right"
+                            Content="{l10n:Loc AdminOverviewOpenStorageButton}"
+                            Click="JumpToStorage_Click"
+                            AutomationProperties.AutomationId="AdminOverviewJumpStorage" />
+                  </Grid>
+                </Border>
+              </Grid>
+
+              <!-- 底部 2 列：活跃连接预览 + 高占用进程预览 -->
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                <Border Grid.Column="0" Classes="mac-card" Padding="14,12">
+                  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                      <TextBlock Grid.Column="0" Text="{l10n:Loc AdminOverviewActiveConnTitle}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                      <Border Grid.Column="1" Classes="admin-badge-accent">
+                        <TextBlock x:Name="OverviewConnCountText" />
+                      </Border>
+                    </Grid>
+                    <StackPanel x:Name="OverviewConnPreviewStack" Grid.Row="1" Spacing="4" VerticalAlignment="Top" />
+                    <Button Grid.Row="2"
+                            Classes="mac-secondary"
+                            HorizontalAlignment="Right"
+                            Content="{l10n:Loc AdminOverviewViewAllConnections}"
+                            Click="JumpToConnections_Click"
+                            AutomationProperties.AutomationId="AdminOverviewJumpConnections" />
+                  </Grid>
+                </Border>
+
+                <Border Grid.Column="1" Classes="mac-card" Padding="14,12">
+                  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                      <TextBlock Grid.Column="0" Text="{l10n:Loc AdminOverviewTopProcessesTitle}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                      <Border Grid.Column="1" Classes="admin-badge-neutral">
+                        <TextBlock x:Name="OverviewProcessCountText" />
+                      </Border>
+                    </Grid>
+                    <StackPanel x:Name="OverviewTopProcessesStack" Grid.Row="1" Spacing="4" VerticalAlignment="Top" />
+                    <Button Grid.Row="2"
+                            Classes="mac-secondary"
+                            HorizontalAlignment="Right"
+                            Content="{l10n:Loc AdminOverviewViewAllProcesses}"
+                            Click="JumpToProcesses_Click"
+                            AutomationProperties.AutomationId="AdminOverviewJumpProcesses" />
+                  </Grid>
+                </Border>
+              </Grid>
+            </StackPanel>
+
+            <!-- 1B. 信息中心动态内容容器（常规 / 网络 / 服务与端口 / 存储摘要） -->
+            <StackPanel x:Name="OverviewInfoCenterHost" IsVisible="False" Spacing="12" />
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- 2. 存储管理（3 标签：总览 / 主动空间分析 / 硬件与 SMART） -->
+        <Grid x:Name="StoragePanel" IsVisible="False" RowDefinitions="Auto,*" RowSpacing="12">
+          <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8">
+            <Button x:Name="StorageTabOverviewBtn" Classes="mac-pill-tab active" Tag="Overview" Content="{l10n:Loc AdminStorageTabOverview}" Click="StorageSubTab_Click" AutomationProperties.AutomationId="AdminStorageTabOverviewBtn" />
+            <Button x:Name="StorageTabAnalysisBtn" Classes="mac-pill-tab" Tag="Analysis" Content="{l10n:Loc AdminStorageTabAnalysis}" Click="StorageSubTab_Click" AutomationProperties.AutomationId="AdminStorageTabAnalysisBtn" />
+            <Button x:Name="StorageTabHardwareBtn" Classes="mac-pill-tab" Tag="Hardware" Content="{l10n:Loc AdminStorageTabHardware}" Click="StorageSubTab_Click" AutomationProperties.AutomationId="AdminStorageTabHardwareBtn" />
+          </StackPanel>
+
+          <!-- 2A. 存储总览（健康与盘位横幅 + 总体容量 + 异常池警告 + 存储池→卷层级卡片 + SSD 缓存 + 硬盘健康条带） -->
+          <ScrollViewer x:Name="StorageOverviewSubPanel" Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="12" Margin="0,0,14,16">
+              <Border Classes="mac-card" Padding="16">
+                <StackPanel Spacing="10">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                      <TextBlock Text="{l10n:Loc AdminStorageHealthBannerTitle}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                      <Border x:Name="StorageHealthBadge" Classes="admin-badge-success" VerticalAlignment="Center">
+                        <TextBlock x:Name="StorageHealthBadgeText" />
+                      </Border>
+                      <TextBlock x:Name="StorageBayOccupancyText" FontSize="12.5" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    </StackPanel>
+                    <TextBlock x:Name="StorageTotalUsageText" Grid.Column="1" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  </Grid>
+                  <ProgressBar x:Name="StorageTotalBar" Minimum="0" Maximum="100" Height="8" MinWidth="0" />
+                  <Border x:Name="StoragePoolAlertBanner" Classes="mac-banner-warning" IsVisible="False">
+                    <TextBlock x:Name="StoragePoolAlertText" FontSize="12.5" TextWrapping="Wrap" />
+                  </Border>
+                </StackPanel>
+              </Border>
+
+              <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                <Border Grid.Column="0" Classes="mac-card" Padding="14">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="{l10n:Loc AdminStoragePoolsSection}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    <TextBlock x:Name="StoragePoolsKpiText" FontSize="22" FontWeight="Bold" />
+                  </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Classes="mac-card" Padding="14">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="{l10n:Loc AdminStorageVolumesSection}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    <TextBlock x:Name="StorageVolumesKpiText" FontSize="22" FontWeight="Bold" />
+                  </StackPanel>
+                </Border>
+                <Border Grid.Column="2" Classes="mac-card" Padding="14">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="{l10n:Loc AdminStorageDisksSection}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    <TextBlock x:Name="StorageDisksKpiText" FontSize="22" FontWeight="Bold" />
+                  </StackPanel>
+                </Border>
+              </Grid>
+
+              <!-- 存储池 → 卷层级卡片 -->
+              <TextBlock Text="{l10n:Loc AdminStorageHierarchySection}" Classes="mac-section-header" />
+              <StackPanel x:Name="StorageOverviewHierarchyStack" Spacing="10" />
+
+              <!-- SSD 缓存卡片（有数据时展示） -->
+              <StackPanel x:Name="StorageOverviewSsdCacheSection" IsVisible="False" Spacing="8">
+                <TextBlock Text="{l10n:Loc AdminStorageSsdCachesSection}" Classes="mac-section-header" />
+                <StackPanel x:Name="StorageOverviewSsdCacheStack" Spacing="8" />
+              </StackPanel>
+
+              <!-- 硬盘健康总览条带 -->
+              <TextBlock Text="{l10n:Loc AdminStorageDriveStripSection}" Classes="mac-section-header" />
+              <WrapPanel x:Name="StorageOverviewDriveStrip" Orientation="Horizontal" />
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- 2B. 主动空间分析（StorageAnalysisEngine + 6 维度子标签） -->
+          <Grid x:Name="StorageAnalysisSubPanel" Grid.Row="1" IsVisible="False" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="10">
+            <Border Grid.Row="0" Classes="mac-card" Padding="14">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="{l10n:Loc AdminAnalysisTitle}" FontSize="14" FontWeight="SemiBold" />
+                  <TextBlock x:Name="AnalysisStatusText" Text="{l10n:Loc AdminAnalysisIdleHint}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <Button x:Name="StartAnalysisButton" Classes="mac-primary" Content="{l10n:Loc AdminAnalysisStartButton}" Click="StartAnalysisButton_Click" AutomationProperties.AutomationId="AdminStartAnalysisButton" />
+                  <Button x:Name="CancelAnalysisButton" Classes="mac-danger" IsVisible="False" Content="{l10n:Loc ActionCancel}" Click="CancelAnalysisButton_Click" AutomationProperties.AutomationId="AdminCancelAnalysisButton" />
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <ProgressBar x:Name="AnalysisProgressBar" Grid.Row="1" IsVisible="False" Minimum="0" Maximum="100" Height="5" />
+
+            <WrapPanel Grid.Row="2" Orientation="Horizontal">
+              <Button x:Name="AnalysisTabSharesBtn" Classes="mac-pill active" Margin="0,0,6,4" Tag="Shares" Content="{l10n:Loc AdminAnalysisTabShares}" Click="AnalysisSubTab_Click" AutomationProperties.AutomationId="AdminAnalysisTabShares" />
+              <Button x:Name="AnalysisTabTypesBtn" Classes="mac-pill" Margin="0,0,6,4" Tag="Types" Content="{l10n:Loc AdminAnalysisTabTypes}" Click="AnalysisSubTab_Click" AutomationProperties.AutomationId="AdminAnalysisTabTypes" />
+              <Button x:Name="AnalysisTabLargeBtn" Classes="mac-pill" Margin="0,0,6,4" Tag="Large" Content="{l10n:Loc AdminAnalysisTabLarge}" Click="AnalysisSubTab_Click" AutomationProperties.AutomationId="AdminAnalysisTabLarge" />
+              <Button x:Name="AnalysisTabDupsBtn" Classes="mac-pill" Margin="0,0,6,4" Tag="Duplicates" Content="{l10n:Loc AdminAnalysisTabDuplicates}" Click="AnalysisSubTab_Click" AutomationProperties.AutomationId="AdminAnalysisTabDuplicates" />
+              <Button x:Name="AnalysisTabOwnersBtn" Classes="mac-pill" Margin="0,0,6,4" Tag="Owners" Content="{l10n:Loc AdminAnalysisTabOwners}" Click="AnalysisSubTab_Click" AutomationProperties.AutomationId="AdminAnalysisTabOwners" />
+              <Button x:Name="AnalysisTabActivityBtn" Classes="mac-pill" Margin="0,0,0,4" Tag="Activity" Content="{l10n:Loc AdminAnalysisTabActivity}" Click="AnalysisSubTab_Click" AutomationProperties.AutomationId="AdminAnalysisTabActivity" />
+            </WrapPanel>
+
+            <ListBox x:Name="AnalysisResultsList" Grid.Row="3" Background="Transparent" Padding="0,0,12,8" AutomationProperties.AutomationId="AdminAnalysisResultsList">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <Border Classes="mac-card" Padding="12,10" Margin="0,3">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                      <StackPanel Grid.Column="0" Spacing="2">
+                        <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Subtitle}" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                      <TextBlock Grid.Column="1" Text="{Binding MetricText}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Grid>
+
+          <!-- 2C. 存储硬件（存储池 / 存储卷 / 硬盘 + SMART 弹窗） -->
+          <ScrollViewer x:Name="StorageHardwareSubPanel" Grid.Row="1" IsVisible="False" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="16" Margin="0,0,14,16">
+              <TextBlock Text="{l10n:Loc AdminStoragePoolsSection}" Classes="mac-section-header" />
+              <TextBlock x:Name="StoragePoolsEmptyText" Text="{l10n:Loc NasAdminEmptyState}" Classes="mac-muted" IsVisible="False" />
+              <ItemsControl x:Name="PoolsList">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Classes="mac-card" Padding="14" Margin="0,0,0,8">
+                      <StackPanel Spacing="8">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Grid.Column="0" Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" />
+                          <TextBlock Grid.Column="1" Text="{Binding UsageText}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        </Grid>
+                        <ProgressBar Value="{Binding Percent}" Minimum="0" Maximum="100" Height="6" />
+                        <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <TextBlock Text="{l10n:Loc AdminStorageVolumesSection}" Classes="mac-section-header" />
+              <TextBlock x:Name="StorageVolumesEmptyText" Text="{l10n:Loc NasAdminEmptyState}" Classes="mac-muted" IsVisible="False" />
+              <ItemsControl x:Name="VolumesList">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Classes="mac-card" Padding="14" Margin="0,0,0,8">
+                      <StackPanel Spacing="8">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Grid.Column="0" Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" />
+                          <TextBlock Grid.Column="1" Text="{Binding UsageText}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        </Grid>
+                        <ProgressBar Value="{Binding Percent}" Minimum="0" Maximum="100" Height="6" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <TextBlock Text="{l10n:Loc AdminStorageDisksSection}" Classes="mac-section-header" />
+              <TextBlock x:Name="StorageDisksEmptyText" Text="{l10n:Loc NasAdminEmptyState}" Classes="mac-muted" IsVisible="False" />
+              <StackPanel x:Name="StorageHardwareDisksStack" Spacing="8" />
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- 3. 外接存储（USB / eSATA 筛选，只读无弹出） -->
+        <Grid x:Name="ExternalStoragePanel" IsVisible="False" RowDefinitions="Auto,*" RowSpacing="10">
+          <WrapPanel Grid.Row="0" Orientation="Horizontal">
+            <Button x:Name="ExtFilterAllBtn" Classes="mac-pill active" Margin="0,0,6,4" Tag="All" Content="{l10n:Loc AdminFilterAll}" Click="ExternalFilter_Click" AutomationProperties.AutomationId="AdminExtFilterAll" />
+            <Button x:Name="ExtFilterUsbBtn" Classes="mac-pill" Margin="0,0,6,4" Tag="Usb" Content="{l10n:Loc AdminExternalBusUsb}" Click="ExternalFilter_Click" AutomationProperties.AutomationId="AdminExtFilterUsb" />
+            <Button x:Name="ExtFilterEsataBtn" Classes="mac-pill" Margin="0,0,0,4" Tag="ESata" Content="{l10n:Loc AdminExternalBusEsata}" Click="ExternalFilter_Click" AutomationProperties.AutomationId="AdminExtFilterEsata" />
+          </WrapPanel>
+          <ListBox x:Name="ExternalDevicesList" Grid.Row="1" Background="Transparent" Padding="0,0,12,8" AutomationProperties.AutomationId="AdminExternalDevicesList">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Border Classes="mac-card" Padding="14" Margin="0,4">
+                  <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Grid.Column="0" Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" />
+                      <Border Grid.Column="1" CornerRadius="6" Padding="8,2" Background="{DynamicResource LanStashCardBrush}">
+                        <TextBlock Text="{Binding BusLabel}" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                      </Border>
+                    </Grid>
+                    <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    <ProgressBar Value="{Binding UsedPercent}" Minimum="0" Maximum="100" Height="5" IsVisible="{Binding HasCapacity}" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+
+        <!-- 15. 套件中心（5 计数标签 + 分类筛选 + 网格/列表切换 + 全部更新 + 进度条横幅 + 真实图标 + SPK 上传 + 设置/来源） -->
+        <Grid x:Name="PackagesPanel" IsVisible="False" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="10">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+              <Button x:Name="PkgTabInstalledBtn" Classes="mac-pill-tab admin-pkg-tab active" Margin="0,0,4,2" Tag="Installed" Content="{l10n:Loc AdminPkgTabInstalled}" Click="PackageTab_Click" AutomationProperties.AutomationId="AdminPkgTabInstalled" />
+              <Button x:Name="PkgTabAllBtn" Classes="mac-pill-tab admin-pkg-tab" Margin="0,0,4,2" Tag="All" Content="{l10n:Loc AdminPkgTabAll}" Click="PackageTab_Click" AutomationProperties.AutomationId="AdminPkgTabAll" />
+              <Button x:Name="PkgTabUpdatesBtn" Classes="mac-pill-tab admin-pkg-tab" Margin="0,0,4,2" Tag="Updates" Click="PackageTab_Click" AutomationProperties.AutomationId="AdminPkgTabUpdates">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <TextBlock x:Name="PkgTabUpdatesLabel" Text="{l10n:Loc AdminPkgTabUpdates}" VerticalAlignment="Center" />
+                  <Border x:Name="PkgUpdatesCountBadge" Classes="admin-badge-warning" Padding="5,1" IsVisible="False" VerticalAlignment="Center">
+                    <TextBlock x:Name="PkgUpdatesCountBadgeText" FontSize="10.5" />
+                  </Border>
+                </StackPanel>
+              </Button>
+              <Button x:Name="PkgTabBetaBtn" Classes="mac-pill-tab admin-pkg-tab" Margin="0,0,4,2" Tag="Beta" Content="{l10n:Loc AdminPkgTabBeta}" Click="PackageTab_Click" AutomationProperties.AutomationId="AdminPkgTabBeta" />
+              <Button x:Name="PkgTabCommunityBtn" Classes="mac-pill-tab admin-pkg-tab" Margin="0,0,0,2" Tag="Community" Content="{l10n:Loc AdminPkgTabCommunity}" Click="PackageTab_Click" AutomationProperties.AutomationId="AdminPkgTabCommunity" />
+            </WrapPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+              <Button x:Name="UpdateAllPackagesButton" Classes="mac-primary admin-pkg-action" IsVisible="False" Click="UpdateAllPackagesButton_Click" AutomationProperties.AutomationId="AdminPkgUpdateAllButton">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.ArrowUp}" />
+                  <TextBlock Text="{l10n:Loc AdminPkgUpdateAllButton}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button x:Name="PkgForceRefreshButton"
+                      Classes="mac-secondary admin-pkg-action"
+                      Click="PkgForceRefreshButton_Click"
+                      ToolTip.Tip="{l10n:Loc AdminPkgCheckUpdatesTooltip}"
+                      AutomationProperties.AutomationId="AdminPkgForceRefreshButton">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Refresh}" />
+                  <TextBlock Text="{l10n:Loc AdminPkgCheckUpdatesButton}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button x:Name="UploadSpkButton" Classes="mac-secondary admin-pkg-action" Click="UploadSpkButton_Click" AutomationProperties.AutomationId="AdminUploadSpkButton">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Upload}" />
+                  <TextBlock Text="{l10n:Loc AdminPkgUploadSpkButton}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button x:Name="PackageSettingsButton" Classes="mac-secondary admin-pkg-action" Click="PackageSettingsButton_Click" AutomationProperties.AutomationId="AdminPkgSettingsButton">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Settings}" />
+                  <TextBlock Text="{l10n:Loc AdminPkgSettingsButton}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </Grid>
+
+          <!-- 筛选与视图模式栏：搜索框 + 分类下拉 + 网格/列表切换 -->
+          <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <TextBox x:Name="PackageSearchBox"
+                     Grid.Column="0"
+                     Classes="mac-search"
+                     MaxWidth="340"
+                     HorizontalAlignment="Left"
+                     MinWidth="220"
+                     PlaceholderText="{l10n:Loc AdminPkgSearchPlaceholder}"
+                     TextChanged="PackageSearchBox_TextChanged"
+                     AutomationProperties.AutomationId="AdminPkgSearchBox" />
+            <ComboBox x:Name="PackageCategoryCombo"
+                      Grid.Column="1"
+                      MinWidth="170"
+                      SelectionChanged="PackageCategoryCombo_SelectionChanged"
+                      ToolTip.Tip="{l10n:Loc AdminPkgCategoryPickerTooltip}"
+                      AutomationProperties.AutomationId="AdminPkgCategoryCombo" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <Button x:Name="PkgViewGridBtn"
+                      Classes="mac-icon-btn active"
+                      Tag="Grid"
+                      Click="PackageViewMode_Click"
+                      ToolTip.Tip="{l10n:Loc AdminPkgViewGridTooltip}"
+                      AutomationProperties.Name="{l10n:Loc AdminPkgViewGridTooltip}"
+                      AutomationProperties.AutomationId="AdminPkgViewGridBtn">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Grid}" />
+              </Button>
+              <Button x:Name="PkgViewListBtn"
+                      Classes="mac-icon-btn"
+                      Tag="List"
+                      Click="PackageViewMode_Click"
+                      ToolTip.Tip="{l10n:Loc AdminPkgViewListTooltip}"
+                      AutomationProperties.Name="{l10n:Loc AdminPkgViewListTooltip}"
+                      AutomationProperties.AutomationId="AdminPkgViewListBtn">
+                <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.List}" />
+              </Button>
+            </StackPanel>
+          </Grid>
+
+          <!-- 活动安装/升级进度横幅 + 社群不可用提醒 -->
+          <StackPanel Grid.Row="2" Spacing="8">
+            <Border x:Name="PkgProgressBanner" Classes="mac-banner-info" IsVisible="False">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel Grid.Column="0" Spacing="6">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock x:Name="PkgProgressTitleText" Grid.Column="0" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="PkgProgressPercentText" Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                  </Grid>
+                  <TextBlock x:Name="PkgProgressPhaseText" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  <ProgressBar x:Name="PkgProgressBar" Minimum="0" Maximum="100" Height="6" MinWidth="0" />
+                </StackPanel>
+                <Button x:Name="PkgCancelDownloadButton"
+                        Grid.Column="1"
+                        Classes="mac-danger"
+                        VerticalAlignment="Center"
+                        IsVisible="False"
+                        Content="{l10n:Loc AdminPkgCancelDownloadButton}"
+                        Click="PkgCancelDownloadButton_Click"
+                        AutomationProperties.AutomationId="AdminPkgCancelDownloadButton" />
+              </Grid>
+            </Border>
+
+            <Border x:Name="PkgCommunityNoticeBanner" Classes="mac-banner-warning" IsVisible="False">
+              <TextBlock Text="{l10n:Loc AdminPkgCommunityUnavailableNotice}" FontSize="12" TextWrapping="Wrap" />
+            </Border>
+          </StackPanel>
+
+          <ScrollViewer x:Name="PackagesScrollHost"
+                        Grid.Row="3"
+                        VerticalScrollBarVisibility="Auto"
+                        Padding="0,0,14,12"
+                        SizeChanged="PackagesScrollHost_SizeChanged">
+            <WrapPanel x:Name="PackagesWrapPanel" Orientation="Horizontal" />
+          </ScrollViewer>
+        </Grid>
+
+        <!-- 16. 计划任务 -->
+        <Grid x:Name="TasksPanel" IsVisible="False" RowDefinitions="Auto,*" RowSpacing="10">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0" Text="{l10n:Loc AdminTasksHeaderHint}" FontSize="12.5" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+            <Button x:Name="CreateTaskButton" Grid.Column="1" Classes="mac-primary" Click="CreateTaskButton_Click" AutomationProperties.AutomationId="AdminCreateTaskButton">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Plus}" />
+                <TextBlock Text="{l10n:Loc AdminTaskCreateButton}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </Grid>
+
+          <ListBox x:Name="TasksList" Grid.Row="1" Background="Transparent" Padding="0,0,12,8" AutomationProperties.AutomationId="AdminTasksList">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Border Classes="mac-card" Padding="14,12" Margin="0,4">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="3">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold" />
+                        <Border CornerRadius="6" Padding="7,2" Background="{DynamicResource LanStashSuccessSoftBrush}" IsVisible="{Binding IsEnabled}">
+                          <TextBlock Text="{Binding EnabledLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource LanStashSuccessBrush}" />
+                        </Border>
+                        <Border CornerRadius="6" Padding="7,2" Background="{DynamicResource LanStashCardBrush}" IsVisible="{Binding IsDisabled}">
+                          <TextBlock Text="{Binding EnabledLabel}" FontSize="11" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        </Border>
+                      </StackPanel>
+                      <TextBlock Text="{Binding Subtitle}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding NextTriggerLine}" FontSize="11.5" Foreground="{DynamicResource LanStashMutedTextBrush}" IsVisible="{Binding HasNextTrigger}" />
+                    </StackPanel>
+
+                    <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                      <Button Classes="mac-secondary" Margin="0,0,6,4" Tag="{Binding Item}" Content="{Binding ToggleButtonLabel}" Click="ToggleTaskButton_Click" />
+                      <Button Classes="mac-primary" Margin="0,0,6,4" Tag="{Binding Item}" IsEnabled="{Binding CanRun}" Content="{l10n:Loc NasAdminRunTaskButton.Content}" Click="RunTaskButton_Click" />
+                      <Button Classes="mac-secondary" Margin="0,0,6,4" Tag="{Binding Item}" Content="{l10n:Loc AdminTaskHistoryButton}" Click="TaskHistoryButton_Click" />
+                      <Button Classes="mac-secondary" Margin="0,0,6,4" Tag="{Binding Item}" IsEnabled="{Binding CanEdit}" Content="{l10n:Loc AdminActionEdit}" Click="EditTaskButton_Click" />
+                      <Button Classes="mac-danger" Margin="0,0,0,4" Tag="{Binding Item}" IsEnabled="{Binding CanDelete}" Content="{l10n:Loc ActionDeleteButton.Content}" Click="DeleteTaskButton_Click" />
+                    </WrapPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+
+        <!-- 17. 账号与群组 -->
+        <Grid x:Name="AccountsPanel" IsVisible="False" RowDefinitions="Auto,*" RowSpacing="10">
+          <Grid Grid.Row="0" ColumnDefinitions="Auto,240,*,Auto" ColumnSpacing="10">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
+              <Button x:Name="AccountsUsersTabBtn" Classes="mac-pill-tab active" Tag="Users" Content="{l10n:Loc AdminAccountsTabUsers}" Click="AccountsScopeTab_Click" AutomationProperties.AutomationId="AdminAccountsTabUsers" />
+              <Button x:Name="AccountsGroupsTabBtn" Classes="mac-pill-tab" Tag="Groups" Content="{l10n:Loc AdminAccountsTabGroups}" Click="AccountsScopeTab_Click" AutomationProperties.AutomationId="AdminAccountsTabGroups" />
+            </StackPanel>
+            <TextBox x:Name="AccountsSearchBox" Grid.Column="1" Classes="mac-search" PlaceholderText="{l10n:Loc AdminAccountsSearchPlaceholder}" TextChanged="AccountsSearchBox_TextChanged" AutomationProperties.AutomationId="AdminAccountsSearchBox" />
+            <Button x:Name="CreateAccountButton" Grid.Column="3" Classes="mac-primary" Click="CreateAccountButton_Click" AutomationProperties.AutomationId="AdminCreateAccountButton">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Plus}" />
+                <TextBlock x:Name="CreateAccountButtonText" Text="{l10n:Loc AdminUserCreateButton}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </Grid>
+
+          <ListBox x:Name="AccountsList" Grid.Row="1" Background="Transparent" Padding="0,0,12,8" AutomationProperties.AutomationId="AdminAccountsList">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Border Classes="mac-card" Padding="14,11" Margin="0,4">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="3">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <Border Classes="admin-badge-success" IsVisible="{Binding IsBadgeSuccess}" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding BadgeText}" />
+                        </Border>
+                        <Border Classes="admin-badge-accent" IsVisible="{Binding IsBadgeAccent}" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding BadgeText}" />
+                        </Border>
+                        <Border Classes="admin-badge-warning" IsVisible="{Binding IsBadgeWarning}" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding BadgeText}" />
+                        </Border>
+                        <Border Classes="admin-badge-neutral" IsVisible="{Binding IsBadgeNeutral}" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding BadgeText}" />
+                        </Border>
+                      </StackPanel>
+                      <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <Button Classes="mac-secondary" Tag="{Binding}" Content="{l10n:Loc AdminActionEdit}" Click="EditAccountRow_Click" />
+                      <Button Classes="mac-secondary" Tag="{Binding}" IsVisible="{Binding IsUser}" Content="{l10n:Loc AdminUserResetPasswordButton}" Click="ResetPasswordRow_Click" />
+                      <Button Classes="mac-danger" Tag="{Binding}" IsEnabled="{Binding CanDelete}" Content="{l10n:Loc ActionDeleteButton.Content}" Click="DeleteAccountRow_Click" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+
+        <!-- 18. 共享文件夹访问权限矩阵（只读） -->
+        <Grid x:Name="ShareAccessPanel" IsVisible="False" RowDefinitions="Auto,*" RowSpacing="10">
+          <Grid Grid.Row="0" ColumnDefinitions="240,*" ColumnSpacing="10">
+            <TextBox x:Name="ShareAccessSearchBox" Grid.Column="0" Classes="mac-search" PlaceholderText="{l10n:Loc AdminShareAccessSearchPlaceholder}" TextChanged="ShareAccessSearchBox_TextChanged" AutomationProperties.AutomationId="AdminShareAccessSearchBox" />
+            <TextBlock Grid.Column="1" Text="{l10n:Loc AdminShareAccessReadOnlyHint}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+          </Grid>
+          <ListBox x:Name="ShareAccessList" Grid.Row="1" Background="Transparent" Padding="0,0,12,8" AutomationProperties.AutomationId="AdminShareAccessList">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Border Classes="mac-card" Padding="13,10" Margin="0,3">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="2">
+                      <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" />
+                      <TextBlock Text="{Binding Subtitle}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    </StackPanel>
+                    <Grid Grid.Column="1" VerticalAlignment="Center">
+                      <Border Classes="admin-badge-success" IsVisible="{Binding IsSuccess}">
+                        <TextBlock Text="{Binding PermissionLabel}" />
+                      </Border>
+                      <Border Classes="admin-badge-warning" IsVisible="{Binding IsWarning}">
+                        <TextBlock Text="{Binding PermissionLabel}" />
+                      </Border>
+                      <Border Classes="admin-badge-danger" IsVisible="{Binding IsDanger}">
+                        <TextBlock Text="{Binding PermissionLabel}" />
+                      </Border>
+                      <Border Classes="admin-badge-neutral" IsVisible="{Binding IsNeutral}">
+                        <TextBlock Text="{Binding PermissionLabel}" />
+                      </Border>
+                    </Grid>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+
+        <!-- 19. 系统进程与服务分组（可搜索排序，无终止按钮） -->
+        <Grid x:Name="ProcessesPanel" IsVisible="False" RowDefinitions="Auto,*" RowSpacing="10">
+          <Grid Grid.Row="0" ColumnDefinitions="Auto,220,*,Auto" ColumnSpacing="10">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
+              <Button x:Name="ProcModeListBtn" Classes="mac-pill-tab active" Tag="Processes" Content="{l10n:Loc AdminProcessTabProcesses}" Click="ProcessModeTab_Click" AutomationProperties.AutomationId="AdminProcTabProcesses" />
+              <Button x:Name="ProcModeGroupsBtn" Classes="mac-pill-tab" Tag="Groups" Content="{l10n:Loc AdminProcessTabGroups}" Click="ProcessModeTab_Click" AutomationProperties.AutomationId="AdminProcTabGroups" />
+            </StackPanel>
+            <TextBox x:Name="ProcessSearchBox" Grid.Column="1" Classes="mac-search" PlaceholderText="{l10n:Loc AdminProcessSearchPlaceholder}" TextChanged="ProcessSearchBox_TextChanged" AutomationProperties.AutomationId="AdminProcessSearchBox" />
+            <ComboBox x:Name="ProcessSortCombo" Grid.Column="3" Width="170" SelectedIndex="0" SelectionChanged="ProcessSortCombo_SelectionChanged" AutomationProperties.AutomationId="AdminProcessSortCombo">
+              <ComboBoxItem Tag="Cpu" Content="{l10n:Loc AdminProcessSortCpu}" />
+              <ComboBoxItem Tag="Memory" Content="{l10n:Loc AdminProcessSortMemory}" />
+              <ComboBoxItem Tag="Name" Content="{l10n:Loc AdminProcessSortName}" />
+              <ComboBoxItem Tag="Pid" Content="{l10n:Loc AdminProcessSortPid}" />
+            </ComboBox>
+          </Grid>
+
+          <ListBox x:Name="ProcessesList" Grid.Row="1" Background="Transparent" Padding="0,0,12,8" AutomationProperties.AutomationId="AdminProcessesList">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Border Classes="mac-card" Padding="13,10" Margin="0,3">
+                  <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="14">
+                    <StackPanel Grid.Column="0" Spacing="2">
+                      <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" />
+                      <TextBlock Text="{Binding Subtitle}" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" Text="{Binding PrimaryMetric}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                    <TextBlock Grid.Column="2" Text="{Binding SecondaryMetric}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+
+        <!-- 20. 系统日志（级别筛选 + 关键词搜索） -->
+        <Grid x:Name="LogsPanel" IsVisible="False" RowDefinitions="Auto,*" RowSpacing="10">
+          <Grid Grid.Row="0" ColumnDefinitions="240,*" ColumnSpacing="10">
+            <TextBox x:Name="LogsSearchBox" Grid.Column="0" Classes="mac-search" PlaceholderText="{l10n:Loc AdminLogsSearchPlaceholder}" TextChanged="LogsSearchBox_TextChanged" AutomationProperties.AutomationId="AdminLogsSearchBox" />
+            <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+              <Button x:Name="LogFilterAllBtn" Classes="mac-pill active" Margin="0,0,6,2" Tag="All" Content="{l10n:Loc AdminFilterAll}" Click="LogFilter_Click" AutomationProperties.AutomationId="AdminLogFilterAll" />
+              <Button x:Name="LogFilterErrBtn" Classes="mac-pill" Margin="0,0,6,2" Tag="Error" Content="{l10n:Loc AdminLogLevelError}" Click="LogFilter_Click" AutomationProperties.AutomationId="AdminLogFilterError" />
+              <Button x:Name="LogFilterWarnBtn" Classes="mac-pill" Margin="0,0,6,2" Tag="Warning" Content="{l10n:Loc AdminLogLevelWarning}" Click="LogFilter_Click" AutomationProperties.AutomationId="AdminLogFilterWarning" />
+              <Button x:Name="LogFilterInfoBtn" Classes="mac-pill" Margin="0,0,0,2" Tag="Info" Content="{l10n:Loc AdminLogLevelInfo}" Click="LogFilter_Click" AutomationProperties.AutomationId="AdminLogFilterInfo" />
+            </WrapPanel>
+          </Grid>
+
+          <ListBox x:Name="LogsList" Grid.Row="1" Background="Transparent" Padding="0,0,12,8" AutomationProperties.AutomationId="AdminLogsList">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Border Classes="mac-card" Padding="12,10" Margin="0,3">
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <Grid Grid.Column="0" VerticalAlignment="Top" Margin="0,2,0,0">
+                      <Border CornerRadius="6" Padding="7,2" Background="{DynamicResource LanStashDangerSoftBrush}" IsVisible="{Binding IsError}">
+                        <TextBlock Text="{Binding LevelLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource LanStashDangerBrush}" />
+                      </Border>
+                      <Border CornerRadius="6" Padding="7,2" Background="{DynamicResource LanStashWarningSoftBrush}" IsVisible="{Binding IsWarning}">
+                        <TextBlock Text="{Binding LevelLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource LanStashWarningBrush}" />
+                      </Border>
+                      <Border CornerRadius="6" Padding="7,2" Background="{DynamicResource LanStashAccentSoftBrush}" IsVisible="{Binding IsInfo}">
+                        <TextBlock Text="{Binding LevelLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource LanStashAccentTextBrush}" />
+                      </Border>
+                    </Grid>
+                    <StackPanel Grid.Column="1" Spacing="3">
+                      <TextBlock Text="{Binding Description}" FontSize="13" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding MetaSummary}" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+
+        <!-- 21. 当前连接（严格按 DSM 标识区分当前会话并禁用自踢） -->
+        <ListBox x:Name="ConnectionsList" IsVisible="False" Background="Transparent" Padding="0,0,12,8" AutomationProperties.AutomationId="AdminConnectionsList">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <Border Classes="mac-card" Padding="14,12" Margin="0,4">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                  <StackPanel Grid.Column="0" Spacing="3">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                      <Border Classes="admin-badge-accent" IsVisible="{Binding IsCurrentUser}" VerticalAlignment="Center">
+                        <TextBlock Text="{l10n:Loc AdminConnectionCurrentBadge}" />
+                      </Border>
+                    </StackPanel>
+                    <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  </StackPanel>
+                  <Border Grid.Column="1"
+                          Background="Transparent"
+                          VerticalAlignment="Center"
+                          ToolTip.Tip="{Binding KickDisabledTooltip}">
+                    <Button Classes="mac-danger"
+                            VerticalAlignment="Center"
+                            IsEnabled="{Binding CanKick}"
+                            Tag="{Binding Item}"
+                            Content="{l10n:Loc NasAdminKickConnectionButton.Content}"
+                            Click="KickConnectionButton_Click" />
+                  </Border>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+
+        <!-- 系统配置页动态容器（全宽铺满 + 14px 右侧滚动条安全留白，覆盖 11 个系统配置页） -->
+        <ScrollViewer x:Name="DynamicSettingsScroll" IsVisible="False" VerticalScrollBarVisibility="Auto">
+          <StackPanel x:Name="DynamicSettingsHost" HorizontalAlignment="Stretch" Spacing="14" Margin="0,0,14,16" />
+        </ScrollViewer>
+      </Grid>
+    </Grid>
+  </Grid>
+</UserControl>

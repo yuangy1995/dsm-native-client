@@ -1,0 +1,986 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l10n="using:LanStash.App.Localization"
+             xmlns:icons="using:LanStash.App.Common"
+             x:Class="LanStash.App.Features.Downloads.DownloadStationView">
+  <UserControl.Styles>
+    <!-- 动态主题状态圆点（零冻结画刷） -->
+    <Style Selector="Ellipse.dl-status-dot">
+      <Setter Property="Fill" Value="{DynamicResource LanStashMutedTextBrush}" />
+    </Style>
+    <Style Selector="Ellipse.dl-status-dot.downloading">
+      <Setter Property="Fill" Value="{DynamicResource LanStashAccentFillBrush}" />
+    </Style>
+    <Style Selector="Ellipse.dl-status-dot.seeding">
+      <Setter Property="Fill" Value="{DynamicResource LanStashSuccessBrush}" />
+    </Style>
+    <Style Selector="Ellipse.dl-status-dot.finished">
+      <Setter Property="Fill" Value="{DynamicResource LanStashSuccessBrush}" />
+    </Style>
+    <Style Selector="Ellipse.dl-status-dot.paused">
+      <Setter Property="Fill" Value="{DynamicResource LanStashWarningBrush}" />
+    </Style>
+    <Style Selector="Ellipse.dl-status-dot.waiting">
+      <Setter Property="Fill" Value="{DynamicResource LanStashMutedTextBrush}" />
+    </Style>
+    <Style Selector="Ellipse.dl-status-dot.error">
+      <Setter Property="Fill" Value="{DynamicResource LanStashDangerBrush}" />
+    </Style>
+
+    <!-- 动态主题状态徽章（Fog / Ink / High Contrast 即时刷新） -->
+    <Style Selector="Border.dl-status-pill">
+      <Setter Property="Background" Value="{DynamicResource LanStashCardBrush}" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="6,1" />
+    </Style>
+    <Style Selector="Border.dl-status-pill TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashSecondaryTextBrush}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.dl-status-pill.downloading">
+      <Setter Property="Background" Value="{DynamicResource LanStashAccentSoftBrush}" />
+    </Style>
+    <Style Selector="Border.dl-status-pill.downloading TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashAccentTextBrush}" />
+    </Style>
+    <Style Selector="Border.dl-status-pill.seeding">
+      <Setter Property="Background" Value="{DynamicResource LanStashSuccessSoftBrush}" />
+    </Style>
+    <Style Selector="Border.dl-status-pill.seeding TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashSuccessBrush}" />
+    </Style>
+    <Style Selector="Border.dl-status-pill.finished">
+      <Setter Property="Background" Value="{DynamicResource LanStashSuccessSoftBrush}" />
+    </Style>
+    <Style Selector="Border.dl-status-pill.finished TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashSuccessBrush}" />
+    </Style>
+    <Style Selector="Border.dl-status-pill.paused">
+      <Setter Property="Background" Value="{DynamicResource LanStashWarningSoftBrush}" />
+    </Style>
+    <Style Selector="Border.dl-status-pill.paused TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashWarningBrush}" />
+    </Style>
+    <Style Selector="Border.dl-status-pill.error">
+      <Setter Property="Background" Value="{DynamicResource LanStashDangerSoftBrush}" />
+    </Style>
+    <Style Selector="Border.dl-status-pill.error TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashDangerBrush}" />
+    </Style>
+
+    <!-- 表头排序按钮 -->
+    <Style Selector="Button.dl-col-header">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource LanStashSecondaryTextBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="6,4" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.dl-col-header:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource LanStashHoverBrush}" />
+    </Style>
+
+    <!-- 下载速率文本：空闲“—”采用中性灰，仅在活跃下载时采用主题强调色 -->
+    <Style Selector="TextBlock.dl-speed-text">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashMutedTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.dl-speed-text.active">
+      <Setter Property="Foreground" Value="{DynamicResource LanStashAccentTextBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,*">
+    <!-- 第 1 层：标题 + 自适应全局速率摘要 + 自动刷新控制 -->
+    <Border Grid.Row="0"
+            Height="54"
+            Padding="16,0"
+            BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+            BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="{l10n:Loc SidebarDownloadsLabel.Text}"
+                     FontSize="15"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+          <TextBlock x:Name="SpeedSummaryText"
+                     FontSize="11.5"
+                     Foreground="{DynamicResource LanStashSecondaryTextBrush}"
+                     TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button x:Name="AutoRefreshToggleButton"
+                  Classes="mac-pill active"
+                  Click="AutoRefreshToggleButton_Click"
+                  ToolTip.Tip="{l10n:Loc DownloadAutoRefreshTooltip}"
+                  AutomationProperties.Name="{l10n:Loc DownloadAutoRefreshTooltip}"
+                  AutomationProperties.AutomationId="DownloadsAutoRefreshToggleButton">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon x:Name="AutoRefreshIcon" Width="11" Height="11" Data="{x:Static icons:MacIcons.Pause}" />
+              <TextBlock x:Name="AutoRefreshLabel" Text="{l10n:Loc DownloadAutoRefreshOn}" FontSize="12" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
+          <Button x:Name="RefreshButton"
+                  Classes="mac-secondary"
+                  Click="RefreshButton_Click"
+                  ToolTip.Tip="{l10n:Loc DownloadRefreshTooltip}"
+                  AutomationProperties.Name="{l10n:Loc FilesRefreshButton.Content}"
+                  AutomationProperties.AutomationId="DownloadsRefreshButton">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Refresh}" />
+              <TextBlock Text="{l10n:Loc FilesRefreshButton.Content}" FontSize="12.5" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- 第 2 层：任务操作工具栏（新建 / 继续 / 暂停 / 结束做种 / 删除区分 / 批量 / BT 搜索 / RSS / 设置 / 搜索 / 详情） -->
+    <Border Grid.Row="1"
+            Padding="14,8"
+            BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+            BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+        <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="CreateTaskButton"
+                  Classes="mac-primary"
+                  Margin="0,2,8,2"
+                  Padding="12,6"
+                  Click="CreateTaskButton_Click"
+                  ToolTip.Tip="{l10n:Loc DownloadsCreateDialogTitle}"
+                  AutomationProperties.AutomationId="DownloadsCreateButton">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Width="13" Height="13" Foreground="White" Data="{x:Static icons:MacIcons.Plus}" />
+              <TextBlock Text="{l10n:Loc DownloadsCreateButton.Content}" Foreground="White" FontWeight="SemiBold" FontSize="12.5" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
+          <Button x:Name="ResumeButton"
+                  Classes="mac-icon-btn"
+                  Margin="0,2,5,2"
+                  IsEnabled="False"
+                  Click="ResumeButton_Click"
+                  ToolTip.Tip="{l10n:Loc DownloadsResumeButton.Content}"
+                  AutomationProperties.Name="{l10n:Loc DownloadsResumeButton.Content}"
+                  AutomationProperties.AutomationId="DownloadsResumeButton">
+            <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Play}" />
+          </Button>
+
+          <Button x:Name="PauseButton"
+                  Classes="mac-icon-btn"
+                  Margin="0,2,5,2"
+                  IsEnabled="False"
+                  Click="PauseButton_Click"
+                  ToolTip.Tip="{l10n:Loc DownloadsPauseButton.Content}"
+                  AutomationProperties.Name="{l10n:Loc DownloadsPauseButton.Content}"
+                  AutomationProperties.AutomationId="DownloadsPauseButton">
+            <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Pause}" />
+          </Button>
+
+          <!-- macOS 1.0.20 结束做种按钮 -->
+          <Button x:Name="FinishSeedingButton"
+                  Classes="mac-secondary"
+                  Margin="0,2,6,2"
+                  IsEnabled="False"
+                  Click="FinishSeedingButton_Click"
+                  ToolTip.Tip="{l10n:Loc DownloadFinishSeedingTooltip}"
+                  AutomationProperties.AutomationId="DownloadsFinishSeedingButton">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Check}" />
+              <TextBlock Text="{l10n:Loc DownloadFinishSeedingButton}" FontSize="12" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
+          <!-- 删除菜单：明确区分“仅移除任务”与“结束并保留未完成文件” -->
+          <Button x:Name="RemoveMenuButton"
+                  Classes="mac-danger"
+                  Margin="0,2,6,2"
+                  IsEnabled="False"
+                  ToolTip.Tip="{l10n:Loc DownloadsRemoveButton.Content}"
+                  AutomationProperties.Name="{l10n:Loc DownloadsRemoveButton.Content}"
+                  AutomationProperties.AutomationId="DownloadsRemoveMenuButton">
+            <Button.Flyout>
+              <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                <MenuItem Header="{l10n:Loc DownloadRemoveTaskOnlyMenu}"
+                          Click="RemoveTaskOnly_Click" />
+                <MenuItem Header="{l10n:Loc DownloadRemoveKeepUnfinishedMenu}"
+                          Click="RemoveKeepUnfinished_Click" />
+              </MenuFlyout>
+            </Button.Flyout>
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Trash}" />
+              <TextBlock Text="{l10n:Loc DownloadsRemoveButton.Content}" FontSize="12" VerticalAlignment="Center" />
+              <PathIcon Width="10" Height="10" Data="{x:Static icons:MacIcons.ChevronDown}" />
+            </StackPanel>
+          </Button>
+
+          <!-- 批量动作（全部继续 / 全部暂停 / 清理已完成） -->
+          <Button x:Name="BatchActionsButton"
+                  Classes="mac-secondary"
+                  Margin="0,2,6,2"
+                  ToolTip.Tip="{l10n:Loc DownloadBatchActionsTooltip}"
+                  AutomationProperties.AutomationId="DownloadsBatchActionsButton">
+            <Button.Flyout>
+              <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                <MenuItem Header="{l10n:Loc DownloadActionResumeAll}" Click="ResumeAllMenuItem_Click" />
+                <MenuItem Header="{l10n:Loc DownloadActionPauseAll}" Click="PauseAllMenuItem_Click" />
+                <Separator />
+                <MenuItem Header="{l10n:Loc DownloadActionClearCompleted}" Click="ClearCompletedMenuItem_Click" />
+              </MenuFlyout>
+            </Button.Flyout>
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <TextBlock Text="{l10n:Loc DownloadBatchActionsButton}" FontSize="12" VerticalAlignment="Center" />
+              <PathIcon Width="10" Height="10" Data="{x:Static icons:MacIcons.ChevronDown}" />
+            </StackPanel>
+          </Button>
+
+          <Border Width="1" Height="20" Margin="2,2,8,2" VerticalAlignment="Center" Background="{DynamicResource LanStashSeparatorBrush}" />
+
+          <Button x:Name="BtSearchButton"
+                  Classes="mac-icon-btn"
+                  Margin="0,2,5,2"
+                  Click="BtSearchButton_Click"
+                  ToolTip.Tip="{l10n:Loc DownloadBtSearchTitle}"
+                  AutomationProperties.Name="{l10n:Loc DownloadBtSearchTitle}"
+                  AutomationProperties.AutomationId="DownloadsBtSearchButton">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Globe}" />
+          </Button>
+
+          <Button x:Name="RssFeedsButton"
+                  Classes="mac-icon-btn"
+                  Margin="0,2,5,2"
+                  Click="RssFeedsButton_Click"
+                  ToolTip.Tip="{l10n:Loc DownloadRssDialogTitle}"
+                  AutomationProperties.Name="{l10n:Loc DownloadRssDialogTitle}"
+                  AutomationProperties.AutomationId="DownloadsRssButton">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Activity}" />
+          </Button>
+
+          <Button x:Name="SettingsButton"
+                  Classes="mac-icon-btn"
+                  Margin="0,2,5,2"
+                  Click="SettingsButton_Click"
+                  ToolTip.Tip="{l10n:Loc DownloadSettingsDialogTitle}"
+                  AutomationProperties.Name="{l10n:Loc DownloadSettingsDialogTitle}"
+                  AutomationProperties.AutomationId="DownloadsSettingsButton">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Settings}" />
+          </Button>
+        </WrapPanel>
+
+        <!-- 右侧搜索框 + 底部详情开关 -->
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <TextBox x:Name="SearchBox"
+                   Classes="mac-search"
+                   Width="205"
+                   VerticalAlignment="Center"
+                   PlaceholderText="{l10n:Loc DownloadSearchPlaceholder}"
+                   TextChanged="SearchBox_TextChanged"
+                   AutomationProperties.AutomationId="DownloadsSearchBox" />
+
+          <Button x:Name="ToggleDetailsButton"
+                  Classes="mac-icon-btn"
+                  Click="ToggleDetailsButton_Click"
+                  ToolTip.Tip="{l10n:Loc DownloadToggleDetailsTooltip}"
+                  AutomationProperties.Name="{l10n:Loc DownloadToggleDetailsTooltip}"
+                  AutomationProperties.AutomationId="DownloadsToggleDetailsButton">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Info}" />
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- 主体：左 158px 八分类实时计数侧栏 + 右侧任务表与可折叠详情检查器 -->
+    <Grid Grid.Row="2" ColumnDefinitions="158,*">
+      <!-- 左侧 8 分类筛选栏 -->
+      <Border Grid.Column="0"
+              Padding="10,10"
+              BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+              BorderThickness="0,0,1,0">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Spacing="3">
+            <Button x:Name="FilterAllBtn" Classes="sidebar-nav active" Tag="all" Click="FilterButton_Click" AutomationProperties.AutomationId="DownloadsFilterAll">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadFilterAll}" FontSize="12.5" VerticalAlignment="Center" />
+                <TextBlock x:Name="CountAllText" Grid.Column="1" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+              </Grid>
+            </Button>
+
+            <Button x:Name="FilterActiveBtn" Classes="sidebar-nav" Tag="active" Click="FilterButton_Click" AutomationProperties.AutomationId="DownloadsFilterActive">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadFilterActive}" FontSize="12.5" VerticalAlignment="Center" />
+                <TextBlock x:Name="CountActiveText" Grid.Column="1" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+              </Grid>
+            </Button>
+
+            <Button x:Name="FilterDownloadingBtn" Classes="sidebar-nav" Tag="downloading" Click="FilterButton_Click" AutomationProperties.AutomationId="DownloadsFilterDownloading">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadStatusDownloading}" FontSize="12.5" VerticalAlignment="Center" />
+                <TextBlock x:Name="CountDownloadingText" Grid.Column="1" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+              </Grid>
+            </Button>
+
+            <Button x:Name="FilterSeedingBtn" Classes="sidebar-nav" Tag="seeding" Click="FilterButton_Click" AutomationProperties.AutomationId="DownloadsFilterSeeding">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadStatusSeeding}" FontSize="12.5" VerticalAlignment="Center" />
+                <TextBlock x:Name="CountSeedingText" Grid.Column="1" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+              </Grid>
+            </Button>
+
+            <Button x:Name="FilterFinishedBtn" Classes="sidebar-nav" Tag="finished" Click="FilterButton_Click" AutomationProperties.AutomationId="DownloadsFilterFinished">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadStatusFinished}" FontSize="12.5" VerticalAlignment="Center" />
+                <TextBlock x:Name="CountFinishedText" Grid.Column="1" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+              </Grid>
+            </Button>
+
+            <Button x:Name="FilterPausedBtn" Classes="sidebar-nav" Tag="paused" Click="FilterButton_Click" AutomationProperties.AutomationId="DownloadsFilterPaused">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadStatusPaused}" FontSize="12.5" VerticalAlignment="Center" />
+                <TextBlock x:Name="CountPausedText" Grid.Column="1" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+              </Grid>
+            </Button>
+
+            <Button x:Name="FilterWaitingBtn" Classes="sidebar-nav" Tag="waiting" Click="FilterButton_Click" AutomationProperties.AutomationId="DownloadsFilterWaiting">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadStatusWaiting}" FontSize="12.5" VerticalAlignment="Center" />
+                <TextBlock x:Name="CountWaitingText" Grid.Column="1" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource LanStashMutedTextBrush}" />
+              </Grid>
+            </Button>
+
+            <Button x:Name="FilterErrorBtn" Classes="sidebar-nav" Tag="error" Click="FilterButton_Click" AutomationProperties.AutomationId="DownloadsFilterError">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadStatusError}" FontSize="12.5" VerticalAlignment="Center" />
+                <TextBlock x:Name="CountErrorText" Grid.Column="1" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource LanStashDangerBrush}" />
+              </Grid>
+            </Button>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+
+      <!-- 右侧：6 列可排序任务表 + 底部可折叠详情检查器 + 状态栏 -->
+      <Grid x:Name="RightWorkspaceGrid" Grid.Column="1" RowDefinitions="*,Auto,Auto,Auto">
+        <!-- 任务表区域（表头 + 五态内容） -->
+        <Grid Grid.Row="0" RowDefinitions="Auto,*">
+          <!-- 8 列可点击排序表头（名称含类型与路径 / 大小 / 进度 / 下载 / 上传 / 分享率 / 做种连接 / 剩余时间） -->
+          <Border Grid.Row="0"
+                  Padding="16,6,20,6"
+                  BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+                  BorderThickness="0,0,0,1"
+                  Background="{DynamicResource LanStashCardSurfaceBrush}">
+            <Grid ColumnDefinitions="*,74,132,76,74,56,74,64" ColumnSpacing="8">
+              <Button Grid.Column="0" Classes="dl-col-header" HorizontalAlignment="Left" Tag="Name" Click="SortHeaderButton_Click" AutomationProperties.AutomationId="DownloadsSortName">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <TextBlock Text="{l10n:Loc DownloadColName}" VerticalAlignment="Center" />
+                  <TextBlock x:Name="SortNameArrow" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+
+              <Button Grid.Column="1" Classes="dl-col-header" HorizontalAlignment="Right" Tag="Size" Click="SortHeaderButton_Click" AutomationProperties.AutomationId="DownloadsSortSize">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <TextBlock Text="{l10n:Loc DownloadColSize}" VerticalAlignment="Center" />
+                  <TextBlock x:Name="SortSizeArrow" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+
+              <Button Grid.Column="2" Classes="dl-col-header" HorizontalAlignment="Left" Tag="Progress" Click="SortHeaderButton_Click" AutomationProperties.AutomationId="DownloadsSortProgress">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <TextBlock Text="{l10n:Loc DownloadColProgress}" VerticalAlignment="Center" />
+                  <TextBlock x:Name="SortProgressArrow" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+
+              <Button Grid.Column="3" Classes="dl-col-header" HorizontalAlignment="Right" Tag="DownloadSpeed" Click="SortHeaderButton_Click" AutomationProperties.AutomationId="DownloadsSortDlSpeed">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <TextBlock Text="{l10n:Loc DownloadColDlSpeed}" VerticalAlignment="Center" />
+                  <TextBlock x:Name="SortDlArrow" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+
+              <Button Grid.Column="4" Classes="dl-col-header" HorizontalAlignment="Right" Tag="UploadSpeed" Click="SortHeaderButton_Click" AutomationProperties.AutomationId="DownloadsSortUlSpeed">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <TextBlock Text="{l10n:Loc DownloadColUlSpeed}" VerticalAlignment="Center" />
+                  <TextBlock x:Name="SortUlArrow" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+
+              <Button Grid.Column="5" Classes="dl-col-header" HorizontalAlignment="Right" Tag="ShareRatio" Click="SortHeaderButton_Click" AutomationProperties.AutomationId="DownloadsSortRatio">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <TextBlock Text="{l10n:Loc DownloadColRatio}" VerticalAlignment="Center" />
+                  <TextBlock x:Name="SortRatioArrow" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+
+              <TextBlock Grid.Column="6"
+                         Text="{l10n:Loc DownloadColSeedsPeers}"
+                         FontSize="11.5"
+                         FontWeight="SemiBold"
+                         HorizontalAlignment="Right"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+
+              <Button Grid.Column="7" Classes="dl-col-header" HorizontalAlignment="Right" Tag="Eta" Click="SortHeaderButton_Click" AutomationProperties.AutomationId="DownloadsSortEta">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <TextBlock Text="{l10n:Loc DownloadColEta}" VerticalAlignment="Center" />
+                  <TextBlock x:Name="SortEtaArrow" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </Grid>
+          </Border>
+
+          <!-- 五态主内容 -->
+          <Grid Grid.Row="1">
+            <!-- 状态 1：加载中 -->
+            <StackPanel x:Name="LoadingPanel"
+                        IsVisible="False"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Spacing="10">
+              <ProgressBar IsIndeterminate="True" Width="180" Height="4" />
+              <TextBlock Text="{l10n:Loc DownloadLoadingTasks}"
+                         FontSize="13"
+                         HorizontalAlignment="Center"
+                         Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+            </StackPanel>
+
+            <!-- 状态 2：错误态（附重试入口） -->
+            <StackPanel x:Name="ErrorPanel"
+                        IsVisible="False"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Spacing="12"
+                        MaxWidth="420">
+              <PathIcon Width="28" Height="28" Foreground="{DynamicResource LanStashDangerBrush}" Data="{x:Static icons:MacIcons.Error}" />
+              <TextBlock x:Name="ErrorText"
+                         FontSize="13.5"
+                         TextWrapping="Wrap"
+                         TextAlignment="Center"
+                         Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+              <Button Classes="mac-primary"
+                      HorizontalAlignment="Center"
+                      Content="{l10n:Loc ActionRetry}"
+                      Click="RefreshButton_Click"
+                      AutomationProperties.AutomationId="DownloadsErrorRetryButton" />
+            </StackPanel>
+
+            <!-- 状态 3：空任务态 -->
+            <StackPanel x:Name="EmptyPanel"
+                        IsVisible="False"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Spacing="12"
+                        MaxWidth="380">
+              <PathIcon Width="30" Height="30" Foreground="{DynamicResource LanStashMutedTextBrush}" Data="{x:Static icons:MacIcons.Download}" />
+              <TextBlock Text="{l10n:Loc DownloadsEmptyState}"
+                         FontSize="13.5"
+                         TextWrapping="Wrap"
+                         TextAlignment="Center"
+                         Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+              <Button Classes="mac-primary"
+                      HorizontalAlignment="Center"
+                      Content="{l10n:Loc DownloadsCreateButton.Content}"
+                      Click="CreateTaskButton_Click"
+                      AutomationProperties.AutomationId="DownloadsEmptyCreateButton" />
+            </StackPanel>
+
+            <!-- 状态 4：筛选为空态 -->
+            <StackPanel x:Name="FilteredEmptyPanel"
+                        IsVisible="False"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Spacing="12"
+                        MaxWidth="380">
+              <PathIcon Width="26" Height="26" Foreground="{DynamicResource LanStashMutedTextBrush}" Data="{x:Static icons:MacIcons.Filter}" />
+              <TextBlock Text="{l10n:Loc DownloadFilteredEmpty}"
+                         FontSize="13.5"
+                         TextWrapping="Wrap"
+                         TextAlignment="Center"
+                         Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+              <Button Classes="mac-secondary"
+                      HorizontalAlignment="Center"
+                      Content="{l10n:Loc DownloadResetFilterButton}"
+                      Click="ResetFilterButton_Click"
+                      AutomationProperties.AutomationId="DownloadsResetFilterButton" />
+            </StackPanel>
+
+            <!-- 状态 5：正常任务表（零冻结画刷动态斑马纹） -->
+            <ListBox x:Name="TasksList"
+                     IsVisible="False"
+                     Background="Transparent"
+                     Padding="6,4"
+                     SelectionMode="Multiple"
+                     SelectionChanged="TasksList_SelectionChanged"
+                     DoubleTapped="TasksList_DoubleTapped"
+                     AutomationProperties.AutomationId="DownloadsTasksList">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <Border Classes="mac-zebra-row"
+                          Classes.alt="{Binding IsAlternateRow}"
+                          Padding="10,7">
+                    <Border.ContextMenu>
+                      <ContextMenu>
+                        <MenuItem Header="{l10n:Loc DownloadsResumeButton.Content}"
+                                  Tag="{Binding}"
+                                  Click="TaskContextResume_Click" />
+                        <MenuItem Header="{l10n:Loc DownloadsPauseButton.Content}"
+                                  Tag="{Binding}"
+                                  Click="TaskContextPause_Click" />
+                        <MenuItem Header="{l10n:Loc DownloadFinishSeedingButton}"
+                                  IsEnabled="{Binding CanFinishSeeding}"
+                                  Tag="{Binding}"
+                                  Click="TaskContextFinishSeeding_Click" />
+                        <MenuItem Header="{l10n:Loc DownloadEditDestinationMenu}"
+                                  Tag="{Binding}"
+                                  Click="TaskContextEditDestination_Click" />
+                        <MenuItem Header="{l10n:Loc DownloadViewDetailsMenu}"
+                                  Tag="{Binding}"
+                                  Click="TaskContextViewDetails_Click" />
+                        <Separator />
+                        <MenuItem Header="{l10n:Loc DownloadRemoveTaskOnlyMenu}"
+                                  Tag="{Binding}"
+                                  Click="TaskContextRemoveOnly_Click" />
+                        <MenuItem Header="{l10n:Loc DownloadRemoveKeepUnfinishedMenu}"
+                                  Tag="{Binding}"
+                                  Click="TaskContextRemoveKeepUnfinished_Click" />
+                      </ContextMenu>
+                    </Border.ContextMenu>
+
+                    <Grid ColumnDefinitions="*,74,132,76,74,56,74,64" ColumnSpacing="8">
+                      <!-- 第 1 列：状态点 + 类型胶囊 + 标题 + 保存位置副标题 -->
+                      <Grid Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="8" VerticalAlignment="Center">
+                        <Ellipse Grid.Column="0"
+                                 Width="8"
+                                 Height="8"
+                                 VerticalAlignment="Center"
+                                 Classes="dl-status-dot"
+                                 Classes.downloading="{Binding IsDownloading}"
+                                 Classes.seeding="{Binding IsSeeding}"
+                                 Classes.finished="{Binding IsFinished}"
+                                 Classes.paused="{Binding IsPaused}"
+                                 Classes.waiting="{Binding IsWaiting}"
+                                 Classes.error="{Binding IsError}" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                            <Border Grid.Column="0"
+                                    CornerRadius="4"
+                                    Padding="5,1"
+                                    VerticalAlignment="Center"
+                                    Background="{DynamicResource LanStashCardBrush}"
+                                    BorderBrush="{DynamicResource LanStashCardBorderBrush}"
+                                    BorderThickness="1">
+                              <TextBlock Text="{Binding TaskTypeBadge}"
+                                         FontSize="10"
+                                         FontWeight="SemiBold"
+                                         Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                            </Border>
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding Title}"
+                                       ToolTip.Tip="{Binding TitleTooltip}"
+                                       FontSize="13"
+                                       FontWeight="Medium"
+                                       TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                          </Grid>
+                          <TextBlock Text="{Binding DestinationSubtitle}"
+                                     ToolTip.Tip="{Binding DestinationSubtitle}"
+                                     IsVisible="{Binding HasDestination}"
+                                     FontSize="11"
+                                     TextTrimming="CharacterEllipsis"
+                                     Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                        </StackPanel>
+                      </Grid>
+
+                      <!-- 第 2 列：总大小 -->
+                      <TextBlock Grid.Column="1"
+                                 Text="{Binding FormattedSize}"
+                                 FontSize="12"
+                                 HorizontalAlignment="Right"
+                                 VerticalAlignment="Center"
+                                 Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+
+                      <!-- 第 3 列：状态徽章 + 百分比 + 进度条 -->
+                      <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="4">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                          <Border Grid.Column="0"
+                                  Classes="dl-status-pill"
+                                  Classes.downloading="{Binding IsDownloading}"
+                                  Classes.seeding="{Binding IsSeeding}"
+                                  Classes.finished="{Binding IsFinished}"
+                                  Classes.paused="{Binding IsPaused}"
+                                  Classes.waiting="{Binding IsWaiting}"
+                                  Classes.error="{Binding IsError}">
+                            <TextBlock Text="{Binding LocalizedStatus}" />
+                          </Border>
+                          <TextBlock Grid.Column="2"
+                                     Text="{Binding PercentText}"
+                                     FontSize="11.5"
+                                     FontWeight="SemiBold"
+                                     VerticalAlignment="Center"
+                                     Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        </Grid>
+                        <ProgressBar Value="{Binding Progress}" Minimum="0" Maximum="100" Height="4" MinWidth="0" />
+                      </StackPanel>
+
+                      <!-- 第 4 列：下载速率 -->
+                      <TextBlock Grid.Column="3"
+                                 Text="{Binding FormattedDownloadSpeed}"
+                                 FontSize="12"
+                                 HorizontalAlignment="Right"
+                                 VerticalAlignment="Center"
+                                 Classes="dl-speed-text"
+                                 Classes.active="{Binding HasDownloadSpeed}" />
+
+                      <!-- 第 5 列：上传速率 -->
+                      <TextBlock Grid.Column="4"
+                                 Text="{Binding FormattedUploadSpeed}"
+                                 FontSize="12"
+                                 HorizontalAlignment="Right"
+                                 VerticalAlignment="Center"
+                                 Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+
+                      <!-- 第 6 列：分享率 -->
+                      <TextBlock Grid.Column="5"
+                                 Text="{Binding FormattedShareRatio}"
+                                 FontSize="12"
+                                 HorizontalAlignment="Right"
+                                 VerticalAlignment="Center"
+                                 Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+
+                      <!-- 第 7 列：做种 / 连接数 -->
+                      <TextBlock Grid.Column="6"
+                                 Text="{Binding FormattedSeedsPeers}"
+                                 FontSize="11.5"
+                                 HorizontalAlignment="Right"
+                                 VerticalAlignment="Center"
+                                 Foreground="{DynamicResource LanStashMutedTextBrush}" />
+
+                      <!-- 第 8 列：预计剩余时间 -->
+                      <TextBlock Grid.Column="7"
+                                 Text="{Binding FormattedEta}"
+                                 FontSize="12"
+                                 HorizontalAlignment="Right"
+                                 VerticalAlignment="Center"
+                                 Foreground="{DynamicResource LanStashMutedTextBrush}" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Grid>
+        </Grid>
+
+        <!-- 详情检查器可拖拽分隔条 -->
+        <GridSplitter x:Name="DetailsSplitter"
+                      Grid.Row="1"
+                      Height="4"
+                      IsVisible="False"
+                      Background="{DynamicResource LanStashSeparatorBrush}"
+                      ResizeDirection="Rows" />
+
+        <!-- 可折叠底部任务详情检查器（摘要 / 文件 / Tracker / Peer） -->
+        <Border x:Name="DetailsPanel"
+                Grid.Row="2"
+                IsVisible="False"
+                BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+                BorderThickness="0,1,0,0"
+                Background="{DynamicResource LanStashCardSurfaceBrush}"
+                AutomationProperties.AutomationId="DownloadsDetailsPanel">
+          <Grid RowDefinitions="Auto,*">
+            <!-- 检查器标题与 4 标签页 -->
+            <Border Grid.Row="0"
+                    Padding="14,6"
+                    BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+                    BorderThickness="0,0,0,1">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <Button x:Name="DetailsTabSummaryBtn" Classes="mac-pill-tab active" Tag="Summary" Click="DetailsTabButton_Click" Content="{l10n:Loc DownloadDetailsTabSummary}" AutomationProperties.AutomationId="DownloadsDetailsTabSummary" />
+                  <Button x:Name="DetailsTabFilesBtn" Classes="mac-pill-tab" Tag="Files" Click="DetailsTabButton_Click" Content="{l10n:Loc DownloadDetailsTabFiles}" AutomationProperties.AutomationId="DownloadsDetailsTabFiles" />
+                  <Button x:Name="DetailsTabTrackersBtn" Classes="mac-pill-tab" Tag="Trackers" Click="DetailsTabButton_Click" Content="{l10n:Loc DownloadDetailsTabTrackers}" AutomationProperties.AutomationId="DownloadsDetailsTabTrackers" />
+                  <Button x:Name="DetailsTabPeersBtn" Classes="mac-pill-tab" Tag="Peers" Click="DetailsTabButton_Click" Content="{l10n:Loc DownloadDetailsTabPeers}" AutomationProperties.AutomationId="DownloadsDetailsTabPeers" />
+                </StackPanel>
+
+                <TextBlock x:Name="DetailsHeaderTitle"
+                           Grid.Column="1"
+                           FontSize="12.5"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                  <Button x:Name="RefreshDetailsButton"
+                          Classes="mac-ghost"
+                          Width="26" Height="26" Padding="0"
+                          HorizontalContentAlignment="Center"
+                          VerticalContentAlignment="Center"
+                          Click="RefreshDetailsButton_Click"
+                          ToolTip.Tip="{l10n:Loc FilesRefreshButton.Content}"
+                          AutomationProperties.Name="{l10n:Loc FilesRefreshButton.Content}"
+                          AutomationProperties.AutomationId="DownloadsDetailsRefreshButton">
+                    <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Refresh}" />
+                  </Button>
+
+                  <Button x:Name="CloseDetailsButton"
+                          Classes="mac-ghost"
+                          Width="26" Height="26" Padding="0"
+                          HorizontalContentAlignment="Center"
+                          VerticalContentAlignment="Center"
+                          Click="CloseDetailsButton_Click"
+                          ToolTip.Tip="{l10n:Loc ActionClose}"
+                          AutomationProperties.Name="{l10n:Loc ActionClose}"
+                          AutomationProperties.AutomationId="DownloadsDetailsCloseButton">
+                    <PathIcon Width="11" Height="11" Data="{x:Static icons:MacIcons.Close}" />
+                  </Button>
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <!-- 检查器内容区 -->
+            <Grid Grid.Row="1" Margin="14,8">
+              <TextBlock x:Name="DetailsNoSelectionText"
+                         Text="{l10n:Loc DownloadDetailsSelectTaskHint}"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center"
+                         FontSize="12.5"
+                         Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+
+              <ProgressBar x:Name="DetailsLoadingBar"
+                           IsVisible="False"
+                           IsIndeterminate="True"
+                           Width="160"
+                           Height="4"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center" />
+
+              <StackPanel x:Name="DetailsErrorPanel"
+                          IsVisible="False"
+                          HorizontalAlignment="Center"
+                          VerticalAlignment="Center"
+                          Spacing="8">
+                <TextBlock x:Name="DetailsErrorText"
+                           FontSize="12.5"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           Foreground="{DynamicResource LanStashDangerBrush}" />
+                <Button Classes="mac-secondary"
+                        HorizontalAlignment="Center"
+                        Content="{l10n:Loc ActionRetry}"
+                        Click="RefreshDetailsButton_Click" />
+              </StackPanel>
+
+              <!-- 选项卡 1：摘要（含错误详情横幅、分享率/做种时长/节点连接/优先级/三时间戳/Tracker 健康；非 BT 任务自动隐藏 BT 专属项） -->
+              <ScrollViewer x:Name="DetailsSummaryScroll" IsVisible="False" Padding="0,0,14,0" VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="7">
+                  <Border x:Name="DetailsErrorGuidanceBanner" IsVisible="False" Classes="mac-banner-danger" Padding="10,6">
+                    <TextBlock x:Name="DetailsErrorGuidanceText"
+                               Text="{l10n:Loc DownloadDetailsErrorGuidance}"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource LanStashDangerBrush}" />
+                  </Border>
+
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="20">
+                    <StackPanel Grid.Column="0" Spacing="3">
+                      <Grid ColumnDefinitions="116,*" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadDetailFieldTitle}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        <SelectableTextBlock x:Name="DetailTitleText" Grid.Column="1" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      </Grid>
+                      <Grid ColumnDefinitions="116,*" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadDetailFieldStatus}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        <TextBlock x:Name="DetailStatusText" Grid.Column="1" FontSize="12.5" />
+                      </Grid>
+                      <Grid ColumnDefinitions="116,*" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadDetailFieldType}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        <TextBlock x:Name="DetailTypeText" Grid.Column="1" FontSize="12.5" />
+                      </Grid>
+                      <Grid ColumnDefinitions="116,*" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadDetailFieldPriority}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        <TextBlock x:Name="DetailPriorityText" Grid.Column="1" FontSize="12.5" />
+                      </Grid>
+                      <Grid ColumnDefinitions="116,*" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadDetailFieldSize}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        <TextBlock x:Name="DetailSizeText" Grid.Column="1" FontSize="12.5" />
+                      </Grid>
+                      <Grid ColumnDefinitions="116,*" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadDetailFieldProgress}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        <TextBlock x:Name="DetailProgressText" Grid.Column="1" FontSize="12.5" />
+                      </Grid>
+                      <Grid x:Name="DetailTrackerHealthRow" ColumnDefinitions="116,*" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadDetailFieldTrackerHealth}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        <TextBlock x:Name="DetailTrackerHealthText" Grid.Column="1" FontSize="12.5" />
+                      </Grid>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Spacing="3">
+                      <Grid ColumnDefinitions="132,*" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadDetailFieldTransferred}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        <TextBlock x:Name="DetailTransferredText" Grid.Column="1" FontSize="12.5" />
+                      </Grid>
+                      <Grid x:Name="DetailRatioRow" ColumnDefinitions="132,*" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadDetailFieldShareRatio}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        <TextBlock x:Name="DetailRatioText" Grid.Column="1" FontSize="12.5" />
+                      </Grid>
+                      <Grid x:Name="DetailSeedElapsedRow" ColumnDefinitions="132,*" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadDetailFieldSeedElapsed}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        <TextBlock x:Name="DetailSeedElapsedText" Grid.Column="1" FontSize="12.5" />
+                      </Grid>
+                      <Grid x:Name="DetailSeedsPeersRow" ColumnDefinitions="132,*" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadDetailFieldSeedsPeers}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        <TextBlock x:Name="DetailSeedsPeersText" Grid.Column="1" FontSize="12.5" TextWrapping="Wrap" />
+                      </Grid>
+                      <Grid ColumnDefinitions="132,*" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadDetailFieldCreated}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        <TextBlock x:Name="DetailCreatedText" Grid.Column="1" FontSize="12.5" />
+                      </Grid>
+                      <Grid ColumnDefinitions="132,*" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadDetailFieldStarted}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        <TextBlock x:Name="DetailStartedText" Grid.Column="1" FontSize="12.5" />
+                      </Grid>
+                      <Grid ColumnDefinitions="132,*" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadDetailFieldCompleted}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                        <TextBlock x:Name="DetailCompletedText" Grid.Column="1" FontSize="12.5" />
+                      </Grid>
+                    </StackPanel>
+                  </Grid>
+
+                  <!-- 保存位置 + 行内修改位置按钮 -->
+                  <Grid ColumnDefinitions="116,*,Auto" ColumnSpacing="8">
+                    <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadDetailFieldDestination}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource LanStashSecondaryTextBrush}" VerticalAlignment="Center" />
+                    <SelectableTextBlock x:Name="DetailDestinationText" Grid.Column="1" FontSize="12.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <Button x:Name="DetailChangeDestinationButton"
+                            Grid.Column="2"
+                            Classes="mac-secondary"
+                            Padding="10,3"
+                            MinHeight="24"
+                            Content="{l10n:Loc DownloadChangeLocationButton}"
+                            Click="DetailChangeDestinationButton_Click"
+                            AutomationProperties.AutomationId="DownloadsDetailChangeLocationButton" />
+                  </Grid>
+
+                  <!-- 来源链接 + 复制按钮 -->
+                  <Grid x:Name="DetailUriRow" ColumnDefinitions="116,*,Auto" ColumnSpacing="8" IsVisible="False">
+                    <TextBlock Grid.Column="0" Text="{l10n:Loc DownloadDetailFieldUri}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource LanStashSecondaryTextBrush}" VerticalAlignment="Center" />
+                    <SelectableTextBlock x:Name="DetailUriText" Grid.Column="1" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <Button x:Name="DetailCopyUriButton"
+                            Grid.Column="2"
+                            Classes="mac-ghost"
+                            Padding="8,3"
+                            MinHeight="24"
+                            Content="{l10n:Loc ActionCopy}"
+                            Click="DetailCopyUriButton_Click"
+                            AutomationProperties.AutomationId="DownloadsDetailCopyUriButton" />
+                  </Grid>
+                </StackPanel>
+              </ScrollViewer>
+
+              <!-- 选项卡 2：子文件 -->
+              <Grid x:Name="DetailsFilesContainer" IsVisible="False">
+                <TextBlock x:Name="DetailsFilesEmptyText"
+                           Text="{l10n:Loc DownloadDetailsFilesEmpty}"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Classes="mac-muted"
+                           IsVisible="False" />
+                <ScrollViewer Padding="0,0,14,0" VerticalScrollBarVisibility="Auto">
+                  <ItemsControl x:Name="DetailsFilesList">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border Classes="mac-zebra-row" Classes.alt="{Binding IsAlternateRow}" Padding="8,5">
+                          <Grid ColumnDefinitions="*,96,120,80" ColumnSpacing="10">
+                            <TextBlock Grid.Column="0" Text="{Binding FileName}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="{Binding FormattedSize}" FontSize="11.5" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                              <ProgressBar Value="{Binding ProgressPercent}" Minimum="0" Maximum="100" Width="64" Height="4" VerticalAlignment="Center" />
+                              <TextBlock Text="{Binding PercentText}" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="3" Text="{Binding PriorityLabel}" FontSize="11.5" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </Grid>
+
+              <!-- 选项卡 3：Trackers -->
+              <Grid x:Name="DetailsTrackersContainer" IsVisible="False">
+                <TextBlock x:Name="DetailsTrackersEmptyText"
+                           Text="{l10n:Loc DownloadDetailsTrackersEmpty}"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Classes="mac-muted"
+                           IsVisible="False" />
+                <ScrollViewer Padding="0,0,14,0" VerticalScrollBarVisibility="Auto">
+                  <ItemsControl x:Name="DetailsTrackersList">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border Classes="mac-zebra-row" Classes.alt="{Binding IsAlternateRow}" Padding="8,5">
+                          <Grid ColumnDefinitions="*,140,120" ColumnSpacing="10">
+                            <SelectableTextBlock Grid.Column="0" Text="{Binding OriginUrl}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="{Binding Status}" FontSize="11.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                            <TextBlock Grid.Column="2" Text="{Binding PeersSummary}" FontSize="11.5" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </Grid>
+
+              <!-- 选项卡 4：Peers -->
+              <Grid x:Name="DetailsPeersContainer" IsVisible="False">
+                <TextBlock x:Name="DetailsPeersEmptyText"
+                           Text="{l10n:Loc DownloadDetailsPeersEmpty}"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Classes="mac-muted"
+                           IsVisible="False" />
+                <ScrollViewer Padding="0,0,14,0" VerticalScrollBarVisibility="Auto">
+                  <ItemsControl x:Name="DetailsPeersList">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border Classes="mac-zebra-row" Classes.alt="{Binding IsAlternateRow}" Padding="8,5">
+                          <Grid ColumnDefinitions="140,*,70,96,96" ColumnSpacing="10">
+                            <TextBlock Grid.Column="0" Text="{Binding Address}" FontSize="12" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="{Binding Agent}" FontSize="11.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                            <TextBlock Grid.Column="2" Text="{Binding ProgressText}" FontSize="11.5" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                            <TextBlock Grid.Column="3" Text="{Binding DownloadSpeedText}" FontSize="11.5" HorizontalAlignment="Right" VerticalAlignment="Center" Classes="dl-speed-text" Classes.active="{Binding HasDownloadSpeed}" />
+                            <TextBlock Grid.Column="4" Text="{Binding UploadSpeedText}" FontSize="11.5" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </Grid>
+            </Grid>
+          </Grid>
+        </Border>
+
+        <!-- 底部状态统计栏 -->
+        <Border Grid.Row="3"
+                Padding="14,6"
+                BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+                BorderThickness="0,1,0,0">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBlock x:Name="FooterSummaryText"
+                       Grid.Column="0"
+                       FontSize="11.5"
+                       Foreground="{DynamicResource LanStashMutedTextBrush}"
+                       VerticalAlignment="Center" />
+            <TextBlock x:Name="FooterSelectionText"
+                       Grid.Column="1"
+                       FontSize="11.5"
+                       Foreground="{DynamicResource LanStashSecondaryTextBrush}"
+                       VerticalAlignment="Center" />
+          </Grid>
+        </Border>
+      </Grid>
+    </Grid>
+  </Grid>
+</UserControl>

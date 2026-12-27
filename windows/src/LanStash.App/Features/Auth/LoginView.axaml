@@ -1,0 +1,420 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l10n="using:LanStash.App.Localization"
+             xmlns:icons="using:LanStash.App.Common"
+             x:Class="LanStash.App.Features.Auth.LoginView">
+  <UserControl.Styles>
+    <Style Selector="Border.radar-ring-1">
+      <Style.Animations>
+        <Animation Duration="0:0:2.2" IterationCount="INFINITE" Easing="CubicEaseOut">
+          <KeyFrame Cue="0%">
+            <Setter Property="Opacity" Value="0.65" />
+            <Setter Property="ScaleTransform.ScaleX" Value="0.88" />
+            <Setter Property="ScaleTransform.ScaleY" Value="0.88" />
+          </KeyFrame>
+          <KeyFrame Cue="100%">
+            <Setter Property="Opacity" Value="0.0" />
+            <Setter Property="ScaleTransform.ScaleX" Value="2.05" />
+            <Setter Property="ScaleTransform.ScaleY" Value="2.05" />
+          </KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+    <Style Selector="Border.radar-ring-2">
+      <Style.Animations>
+        <Animation Duration="0:0:2.2" Delay="0:0:0.7" IterationCount="INFINITE" Easing="CubicEaseOut">
+          <KeyFrame Cue="0%">
+            <Setter Property="Opacity" Value="0.52" />
+            <Setter Property="ScaleTransform.ScaleX" Value="0.88" />
+            <Setter Property="ScaleTransform.ScaleY" Value="0.88" />
+          </KeyFrame>
+          <KeyFrame Cue="100%">
+            <Setter Property="Opacity" Value="0.0" />
+            <Setter Property="ScaleTransform.ScaleX" Value="2.05" />
+            <Setter Property="ScaleTransform.ScaleY" Value="2.05" />
+          </KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+    <Style Selector="Border.radar-ring-3">
+      <Style.Animations>
+        <Animation Duration="0:0:2.2" Delay="0:0:1.4" IterationCount="INFINITE" Easing="CubicEaseOut">
+          <KeyFrame Cue="0%">
+            <Setter Property="Opacity" Value="0.40" />
+            <Setter Property="ScaleTransform.ScaleX" Value="0.88" />
+            <Setter Property="ScaleTransform.ScaleY" Value="0.88" />
+          </KeyFrame>
+          <KeyFrame Cue="100%">
+            <Setter Property="Opacity" Value="0.0" />
+            <Setter Property="ScaleTransform.ScaleX" Value="2.05" />
+            <Setter Property="ScaleTransform.ScaleY" Value="2.05" />
+          </KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+  </UserControl.Styles>
+
+  <Grid>
+    <Grid ColumnDefinitions="254,*">
+      <!-- 左侧已保存 NAS 设备列表与快捷语言/主题栏 -->
+      <Border Grid.Column="0" Padding="14,8,10,12">
+        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
+          <TextBlock Grid.Row="0"
+                     Text="{l10n:Loc LoginSavedDevicesHeader.Text}"
+                     FontSize="12"
+                     FontWeight="SemiBold"
+                     Margin="4,2,0,0"
+                     Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+
+          <ListBox x:Name="SavedProfilesList"
+                   Grid.Row="1"
+                   Background="Transparent"
+                   SelectionChanged="SavedProfilesList_SelectionChanged"
+                   DoubleTapped="SavedProfilesList_DoubleTapped"
+                   AutomationProperties.AutomationId="LoginSavedProfilesList">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Border Padding="8,8" CornerRadius="10" Background="Transparent">
+                  <Border.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem Header="{l10n:Loc LoginContextConnect}"
+                                Tag="{Binding ProfileId}"
+                                Click="ProfileContextConnect_Click" />
+                      <MenuItem Header="{l10n:Loc ActionMoveUp}"
+                                IsEnabled="{Binding CanMoveUp}"
+                                Tag="{Binding ProfileId}"
+                                Click="ProfileContextMoveUp_Click" />
+                      <MenuItem Header="{l10n:Loc ActionMoveDown}"
+                                IsEnabled="{Binding CanMoveDown}"
+                                Tag="{Binding ProfileId}"
+                                Click="ProfileContextMoveDown_Click" />
+                      <Separator />
+                      <MenuItem Header="{l10n:Loc ActionDelete}"
+                                Tag="{Binding ProfileId}"
+                                Click="ProfileContextDelete_Click" />
+                    </ContextMenu>
+                  </Border.ContextMenu>
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                    <Border Grid.Column="0"
+                            Width="38"
+                            Height="38"
+                            CornerRadius="10"
+                            Background="{DynamicResource LanStashCardBrush}">
+                      <PathIcon Width="18" Height="18" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Server}" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                      <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="13.5" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Host}" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <Ellipse Grid.Column="2"
+                             Width="8"
+                             Height="8"
+                             VerticalAlignment="Center"
+                             Fill="{DynamicResource LanStashSuccessBrush}"
+                             IsVisible="{Binding IsConnected}"
+                             ToolTip.Tip="{l10n:Loc LoginDeviceOnlineTooltip}" />
+                    <Ellipse Grid.Column="2"
+                             Width="8"
+                             Height="8"
+                             VerticalAlignment="Center"
+                             Fill="{DynamicResource LanStashMutedTextBrush}"
+                             Opacity="0.45"
+                             IsVisible="{Binding IsOffline}"
+                             ToolTip.Tip="{l10n:Loc LoginDeviceOfflineTooltip}" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+
+          <StackPanel Grid.Row="2" Spacing="8">
+            <Border Height="1" Background="{DynamicResource LanStashSeparatorBrush}" />
+            <Button x:Name="AddDeviceButton"
+                    Classes="mac-secondary"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Content="{l10n:Loc LoginAddDeviceButton.Content}"
+                    Click="NewProfileButton_Click"
+                    AutomationProperties.AutomationId="LoginAddDeviceButton" />
+
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <ComboBox x:Name="LoginLanguageCombo"
+                        Grid.Column="0"
+                        HorizontalAlignment="Stretch"
+                        FontSize="12"
+                        SelectionChanged="LoginLanguageCombo_SelectionChanged"
+                        ToolTip.Tip="{l10n:Loc LanguageTitle.Text}"
+                        AutomationProperties.AutomationId="LoginLanguageCombo"
+                        AutomationProperties.Name="{l10n:Loc LanguageTitle.Text}">
+                <ComboBoxItem Tag="System" Content="{l10n:Loc LanguageFollowSystem.Content}" />
+                <ComboBoxItem Tag="English" Content="{l10n:Loc LanguageEnglish.Content}" />
+                <ComboBoxItem Tag="SimplifiedChinese" Content="{l10n:Loc LanguageSimplifiedChinese.Content}" />
+              </ComboBox>
+
+              <Button x:Name="LoginThemeToggleButton"
+                      Grid.Column="1"
+                      Classes="mac-icon-btn"
+                      Width="32"
+                      Height="32"
+                      Click="LoginThemeToggleButton_Click"
+                      AutomationProperties.AutomationId="LoginThemeToggleButton"
+                      AutomationProperties.Name="{l10n:Loc SettingsAppearanceSectionTitle.Text}">
+                <PathIcon x:Name="LoginThemeToggleIcon" Width="15" Height="15" Data="{x:Static icons:MacIcons.Monitor}" />
+              </Button>
+            </Grid>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- 右侧大圆角表单工作区卡片 -->
+      <Border Grid.Column="1"
+              Margin="4,0,12,12"
+              CornerRadius="16"
+              Background="{DynamicResource LanStashContentBrush}"
+              BorderBrush="{DynamicResource LanStashEdgeBrush}"
+              BorderThickness="1">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Width="540"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Margin="24,28"
+                      Spacing="16">
+            <!-- 顶部返回工作区条（仅在已有至少一台在线 NAS 时展示，避免死胡同） -->
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" Spacing="6">
+                <TextBlock Text="{l10n:Loc TitleBarAppName.Text}"
+                           FontSize="28"
+                           FontWeight="Bold"
+                           Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <PathIcon Width="15" Height="15" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Server}" />
+                  <TextBlock Text="{l10n:Loc LoginTitle.Text}"
+                             FontSize="14"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+                </StackPanel>
+              </StackPanel>
+
+              <Button x:Name="BackToWorkspaceButton"
+                      Grid.Column="1"
+                      Classes="mac-secondary"
+                      IsVisible="False"
+                      VerticalAlignment="Top"
+                      Click="BackToWorkspaceButton_Click"
+                      ToolTip.Tip="{l10n:Loc LoginBackToWorkspaceTooltip}"
+                      AutomationProperties.AutomationId="LoginBackToWorkspaceButton">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Back}" />
+                  <TextBlock Text="{l10n:Loc LoginBackToWorkspaceButton}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </Grid>
+
+            <!-- 主连接表单卡片 -->
+            <Border Classes="mac-card" Padding="20,18" CornerRadius="14">
+              <StackPanel Spacing="12">
+                <StackPanel Spacing="5">
+                  <TextBlock Text="{l10n:Loc LoginDisplayNameBox.Header}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  <TextBox x:Name="DisplayNameBox"
+                           Classes="mac-input"
+                           PlaceholderText="{l10n:Loc LoginDisplayNameBox.PlaceholderText}"
+                           KeyDown="SubmitField_KeyDown"
+                           AutomationProperties.AutomationId="LoginDisplayNameInput" />
+                </StackPanel>
+
+                <StackPanel Spacing="5">
+                  <TextBlock Text="{l10n:Loc LoginHostBox.Header}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  <TextBox x:Name="HostBox"
+                           Classes="mac-input"
+                           PlaceholderText="{l10n:Loc LoginHostBox.PlaceholderText}"
+                           KeyDown="SubmitField_KeyDown"
+                           AutomationProperties.AutomationId="LoginHostInput" />
+                </StackPanel>
+
+                <StackPanel Spacing="5">
+                  <TextBlock Text="{l10n:Loc LoginAccountBox.Header}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  <TextBox x:Name="AccountBox"
+                           Classes="mac-input"
+                           KeyDown="SubmitField_KeyDown"
+                           AutomationProperties.AutomationId="LoginUsernameInput" />
+                </StackPanel>
+
+                <!-- 密码与登录偏好组合框 -->
+                <StackPanel Spacing="5">
+                  <TextBlock Text="{l10n:Loc LoginPasswordBox.Header}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  <Border CornerRadius="10"
+                          Padding="10"
+                          Background="{DynamicResource LanStashSearchFieldBrush}"
+                          BorderBrush="{DynamicResource LanStashCardBorderBrush}"
+                          BorderThickness="1">
+                    <StackPanel Spacing="8">
+                      <TextBox x:Name="PasswordBox"
+                               BorderThickness="0"
+                               Background="Transparent"
+                               PasswordChar="●"
+                               Classes="revealPasswordButton"
+                               KeyDown="SubmitField_KeyDown"
+                               AutomationProperties.AutomationId="LoginPasswordInput" />
+                      <Border Height="1" Background="{DynamicResource LanStashSeparatorBrush}" />
+                      <WrapPanel Orientation="Horizontal">
+                        <CheckBox x:Name="RememberPasswordCheck"
+                                  IsChecked="True"
+                                  FontSize="12.5"
+                                  Margin="0,0,18,4"
+                                  Content="{l10n:Loc LoginRememberPasswordCheck.Content}"
+                                  IsCheckedChanged="RememberPasswordCheck_IsCheckedChanged"
+                                  AutomationProperties.AutomationId="LoginRememberPasswordCheck" />
+                        <CheckBox x:Name="AutoLoginCheck"
+                                  IsChecked="False"
+                                  FontSize="12.5"
+                                  Margin="0,0,18,4"
+                                  Content="{l10n:Loc LoginAutoLoginCheck.Content}"
+                                  IsCheckedChanged="AutoLoginCheck_IsCheckedChanged"
+                                  AutomationProperties.AutomationId="LoginAutoLoginCheck" />
+                        <CheckBox x:Name="RememberDeviceCheck"
+                                  IsChecked="False"
+                                  FontSize="12.5"
+                                  Margin="0,0,0,4"
+                                  Content="{l10n:Loc LoginRememberDeviceCheck}"
+                                  AutomationProperties.AutomationId="LoginRememberDeviceCheck" />
+                      </WrapPanel>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+
+                <StackPanel x:Name="OtpPanel" Spacing="5" IsVisible="False">
+                  <TextBlock Text="{l10n:Loc LoginOtpBox.Header}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                  <TextBox x:Name="OtpBox"
+                           Classes="mac-input"
+                           PasswordChar="●"
+                           KeyDown="SubmitField_KeyDown"
+                           AutomationProperties.AutomationId="LoginOtpInput" />
+                </StackPanel>
+
+                <Border Height="1" Margin="0,2" Background="{DynamicResource LanStashSeparatorBrush}" />
+
+                <Expander Header="{l10n:Loc LoginAdvancedExpander.Header}" HorizontalAlignment="Stretch" Padding="0">
+                  <StackPanel Spacing="5" Margin="0,8,0,0">
+                    <TextBlock Text="{l10n:Loc LoginPortBox.Header}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+                    <TextBox x:Name="PortBox"
+                             Classes="mac-input"
+                             KeyDown="SubmitField_KeyDown"
+                             AutomationProperties.AutomationId="LoginPortInput" />
+                  </StackPanel>
+                </Expander>
+              </StackPanel>
+            </Border>
+
+            <!-- 说明提示横幅 -->
+            <Border Classes="mac-banner-info">
+              <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <PathIcon Width="15" Height="15" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Info}" />
+                <TextBlock Text="{l10n:Loc LoginSubtitle.Text}"
+                           FontSize="12.5"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+              </StackPanel>
+            </Border>
+
+            <!-- 错误提示横幅 -->
+            <Border x:Name="StatusBanner" Classes="mac-banner-danger" IsVisible="False">
+              <TextBlock x:Name="StatusMessageText"
+                         FontSize="12.5"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource LanStashDangerBrush}" />
+            </Border>
+
+            <!-- 底部操作栏：主连接按钮 + 警示色移除设备按钮 -->
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Button x:Name="ConnectButton"
+                      Grid.Column="0"
+                      Classes="mac-primary"
+                      MinWidth="148"
+                      Height="38"
+                      HorizontalContentAlignment="Center"
+                      FontSize="13.5"
+                      Content="{l10n:Loc LoginConnectButton.Content}"
+                      Click="ConnectButton_Click"
+                      AutomationProperties.AutomationId="LoginConnectButton" />
+              <Button x:Name="DeleteProfileButton"
+                      Grid.Column="2"
+                      Classes="mac-danger"
+                      Height="38"
+                      IsEnabled="False"
+                      Content="{l10n:Loc LoginDeleteDeviceButton.Content}"
+                      Click="DeleteProfileButton_Click"
+                      AutomationProperties.AutomationId="LoginDeleteDeviceButton" />
+            </Grid>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </Grid>
+
+    <!-- 全屏分步实时连接雷达遮罩 -->
+    <Grid x:Name="ConnectingOverlay"
+          IsVisible="False"
+          Background="{DynamicResource LanStashModalScrimBrush}">
+      <Border HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Width="360"
+              Padding="32,34"
+              CornerRadius="20"
+              Background="{DynamicResource LanStashContentBrush}"
+              BorderBrush="{DynamicResource LanStashEdgeBrush}"
+              BorderThickness="1"
+              BoxShadow="0 20 60 0 #55000000">
+        <StackPanel HorizontalAlignment="Center" Spacing="16">
+          <Grid Width="132" Height="132" HorizontalAlignment="Center">
+            <Border Classes="radar-ring-1"
+                    Width="74" Height="74" CornerRadius="37"
+                    BorderBrush="{DynamicResource LanStashAccentBrush}" BorderThickness="2"
+                    Background="{DynamicResource LanStashAccentSoftBrush}"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Border Classes="radar-ring-2"
+                    Width="74" Height="74" CornerRadius="37"
+                    BorderBrush="{DynamicResource LanStashAccentBrush}" BorderThickness="2"
+                    Background="{DynamicResource LanStashAccentSoftBrush}"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Border Classes="radar-ring-3"
+                    Width="74" Height="74" CornerRadius="37"
+                    BorderBrush="{DynamicResource LanStashAccentBrush}" BorderThickness="1.5"
+                    Background="Transparent"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Border Width="66" Height="66" CornerRadius="16" ClipToBounds="True"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    BoxShadow="0 8 24 0 #38000000">
+              <Image Source="/Assets/AppIcon.png" Stretch="UniformToFill" />
+            </Border>
+          </Grid>
+
+          <StackPanel Spacing="6" HorizontalAlignment="Center">
+            <TextBlock x:Name="ConnectingOverlayTitle"
+                       FontSize="17" FontWeight="SemiBold"
+                       HorizontalAlignment="Center" TextAlignment="Center"
+                       Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+            <TextBlock x:Name="ConnectingOverlaySubtitle"
+                       FontSize="12.5"
+                       HorizontalAlignment="Center" TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+            <TextBlock x:Name="ConnectingOverlayStepText"
+                       FontSize="11.5"
+                       HorizontalAlignment="Center" TextAlignment="Center"
+                       Foreground="{DynamicResource LanStashMutedTextBrush}" />
+          </StackPanel>
+
+          <ProgressBar IsIndeterminate="True" Width="196" Height="4" HorizontalAlignment="Center" />
+
+          <Button x:Name="CancelConnectButton"
+                  Classes="mac-secondary"
+                  HorizontalAlignment="Center"
+                  MinWidth="112"
+                  CornerRadius="18"
+                  Content="{l10n:Loc ActionCancelButton.Content}"
+                  Click="CancelConnectButton_Click"
+                  AutomationProperties.AutomationId="LoginCancelConnectButton" />
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>
