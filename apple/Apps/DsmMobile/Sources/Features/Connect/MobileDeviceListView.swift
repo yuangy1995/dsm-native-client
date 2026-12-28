@@ -2,6 +2,78 @@ import DsmCore
 import DsmLocalization
 import SwiftUI
 
+private struct MobileConnectingOverlay: View {
+    let profileName: String
+    let stageTitle: String
+    let onCancel: () -> Void
+    @State private var pulse = false
+    @Environment(\.lsPalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            Color(red: 0.04, green: 0.06, blue: 0.10)
+                .opacity(0.48)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+
+            VStack(spacing: 14) {
+                ZStack {
+                    if !reduceMotion {
+                        Circle()
+                            .fill(palette.accent.opacity(pulse ? 0.0 : 0.14))
+                            .overlay(Circle().stroke(palette.accent.opacity(pulse ? 0.0 : 0.55), lineWidth: 2))
+                            .frame(width: 68, height: 68)
+                            .scaleEffect(pulse ? 1.8 : 0.85)
+                            .animation(.easeOut(duration: 1.8).repeatForever(autoreverses: false), value: pulse)
+
+                        Circle()
+                            .fill(palette.accent.opacity(pulse ? 0.0 : 0.10))
+                            .overlay(Circle().stroke(palette.accent.opacity(pulse ? 0.0 : 0.42), lineWidth: 2))
+                            .frame(width: 68, height: 68)
+                            .scaleEffect(pulse ? 1.8 : 0.85)
+                            .animation(.easeOut(duration: 1.8).delay(0.9).repeatForever(autoreverses: false), value: pulse)
+                    }
+
+                    ProgressView()
+                        .controlSize(.large)
+                        .tint(palette.accent)
+                        .scaleEffect(1.3)
+
+                    Image(systemName: "externaldrive.connected.to.line.below")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundStyle(palette.accent)
+                }
+                .frame(width: 112, height: 112)
+
+                if !profileName.isEmpty {
+                    Text(profileName)
+                        .font(.headline)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                }
+
+                Text(stageTitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+
+                Button(L10n.string("ios.common.cancel"), role: .cancel, action: onCancel)
+                    .buttonStyle(.bordered)
+                    .padding(.top, 4)
+            }
+            .padding(.horizontal, 26)
+            .padding(.vertical, 26)
+            .frame(maxWidth: 320)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(palette.separator, lineWidth: 1))
+            .shadow(color: .black.opacity(0.24), radius: 22, y: 10)
+            .padding(.horizontal, 32)
+        }
+        .onAppear { pulse = true }
+    }
+}
+
 enum MobileDeviceRoute: Hashable {
     case add
     case edit(UUID)
@@ -113,6 +185,17 @@ struct MobileDeviceListView: View {
         .lsDialog(item: $pendingRemoval) { profile in
             MobileRemoveDeviceDialog(profile: profile) { session.remove(profile) }
         }
+        .overlay {
+            if session.isConnecting, let progress = session.progress {
+                MobileConnectingOverlay(
+                    profileName: progress.profileName,
+                    stageTitle: progress.stage.title,
+                    onCancel: { session.cancelConnection() }
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+        }
+        .animation(.easeOut(duration: 0.22), value: session.isConnecting)
     }
 
     @ViewBuilder private var content: some View {

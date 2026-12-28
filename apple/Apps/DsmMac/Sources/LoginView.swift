@@ -114,6 +114,20 @@ struct LoginView: View {
         .background(MacGlassSurface(role: .sidebar).ignoresSafeArea())
         .background(MacWorkspaceWindowChrome(fullSize: true))
         .ignoresSafeArea(.container, edges: .top)
+        .overlay {
+            if model.isBusy {
+                MacLoginConnectingOverlay(
+                    targetName: model.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? model.host
+                        : model.displayName,
+                    statusMessage: model.statusMessage,
+                    palette: palette,
+                    onCancel: { model.cancelLogin() }
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+        }
+        .animation(.easeOut(duration: 0.22), value: model.isBusy)
         .navigationTitle("")
         .toolbar(.visible, for: .windowToolbar)
         .macSheet(item: $model.pendingCertificate) { prompt in
@@ -353,11 +367,13 @@ struct LoginView: View {
                     Label(L10n.string("ui.878a54914634ff30"), systemImage: "lock.shield")
                 }
 
-                StatusBanner(
-                    message: model.statusMessage,
-                    isError: model.statusIsError,
-                    isBusy: model.isBusy
-                )
+                if !model.isBusy {
+                    StatusBanner(
+                        message: model.statusMessage,
+                        isError: model.statusIsError,
+                        isBusy: false
+                    )
+                }
 
                 HStack(spacing: 12) {
                     if model.isBusy {
@@ -426,6 +442,80 @@ struct LoginView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+}
+
+private struct MacLoginConnectingOverlay: View {
+    let targetName: String
+    let statusMessage: String
+    let palette: MacAppearancePalette
+    let onCancel: () -> Void
+    @State private var pulse = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            Color(red: 0.04, green: 0.06, blue: 0.10)
+                .opacity(0.46)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+
+            VStack(spacing: 16) {
+                ZStack {
+                    if !reduceMotion {
+                        Circle()
+                            .fill(Color.accentColor.opacity(pulse ? 0.0 : 0.14))
+                            .overlay(Circle().stroke(Color.accentColor.opacity(pulse ? 0.0 : 0.55), lineWidth: 2))
+                            .frame(width: 68, height: 68)
+                            .scaleEffect(pulse ? 1.8 : 0.85)
+                            .animation(.easeOut(duration: 1.8).repeatForever(autoreverses: false), value: pulse)
+
+                        Circle()
+                            .fill(Color.accentColor.opacity(pulse ? 0.0 : 0.10))
+                            .overlay(Circle().stroke(Color.accentColor.opacity(pulse ? 0.0 : 0.42), lineWidth: 2))
+                            .frame(width: 68, height: 68)
+                            .scaleEffect(pulse ? 1.8 : 0.85)
+                            .animation(.easeOut(duration: 1.8).delay(0.9).repeatForever(autoreverses: false), value: pulse)
+                    }
+
+                    ProgressView()
+                        .controlSize(.large)
+                        .scaleEffect(1.35)
+
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: 48, height: 48)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .frame(width: 116, height: 116)
+
+                if !targetName.isEmpty {
+                    Text(targetName)
+                        .font(.headline)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                }
+
+                Text(statusMessage)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Button(L10n.string("ui.531c764f9b4eea01"), role: .cancel, action: onCancel)
+                    .keyboardShortcut(.cancelAction)
+                    .controlSize(.regular)
+                    .padding(.top, 4)
+            }
+            .padding(.horizontal, 28)
+            .padding(.vertical, 28)
+            .frame(width: 320)
+            .background(palette.content, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(palette.edge, lineWidth: 1))
+            .shadow(color: .black.opacity(0.24), radius: 24, y: 12)
+        }
+        .onAppear { pulse = true }
     }
 }
 

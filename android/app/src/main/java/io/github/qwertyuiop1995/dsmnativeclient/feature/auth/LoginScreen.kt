@@ -1,7 +1,19 @@
 package io.github.qwertyuiop1995.dsmnativeclient.feature.auth
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -64,6 +76,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -574,17 +587,44 @@ fun LoginScreen(
                 }
             }
 
-            // 全屏阻塞式连接加载动效：设备列表与表单登录统一生效，显示具体目标 NAS 名称并拦截底层一切误触。
-            if (uiState.isConnecting) {
+            // 全屏阻塞式连接加载动效：双层错峰雷达脉动光环 + 品牌图标 + 旋转进度环，统一覆盖设备列表与登录表单。
+            AnimatedVisibility(
+                visible = uiState.isConnecting,
+                enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.94f, animationSpec = tween(220)),
+                exit = fadeOut(tween(180)),
+                modifier = Modifier.fillMaxSize(),
+            ) {
                 val targetName = uiState.connectingProfileName
                     ?: uiState.profiles.firstOrNull { it.id == (uiState.connectingProfileId ?: connectingProfileId) }?.name
                     ?: displayName.trim().ifBlank { address.trim() }
                 val statusText = uiState.connectionStatus?.let { connectionStatusLabel(it) }
                     ?: stringResource(R.string.auth_connecting_short)
+                val pulseTransition = rememberInfiniteTransition(label = "connectPulse")
+                val ring1Progress by pulseTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                    label = "ring1",
+                )
+                val ring2Progress by pulseTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Restart,
+                        initialStartOffset = StartOffset(900),
+                    ),
+                    label = "ring2",
+                )
+                val accentColor = LanStashTheme.palette.accent
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.44f))
+                        .background(Color(0xFF0B1018).copy(alpha = 0.48f))
                         .pointerInput(Unit) {
                             awaitPointerEventScope {
                                 while (true) {
@@ -595,26 +635,56 @@ fun LoginScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(26.dp),
                         color = LanStashTheme.palette.surface,
                         border = BorderStroke(1.dp, LanStashTheme.palette.separator),
-                        shadowElevation = 12.dp,
+                        shadowElevation = 16.dp,
                         modifier = Modifier
-                            .padding(horizontal = 36.dp)
-                            .widthIn(min = 240.dp, max = 320.dp),
+                            .padding(horizontal = 32.dp)
+                            .widthIn(min = 264.dp, max = 330.dp),
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 24.dp),
+                                .padding(horizontal = 26.dp, vertical = 28.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(40.dp),
-                                strokeWidth = 3.5.dp,
-                                color = LanStashTheme.palette.accent,
-                            )
+                            Box(
+                                modifier = Modifier.size(116.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val baseRadius = size.minDimension * 0.28f
+                                    val maxExtra = size.minDimension * 0.22f
+                                    listOf(ring1Progress, ring2Progress).forEach { p ->
+                                        val radius = baseRadius + maxExtra * p
+                                        val alpha = (1f - p) * 0.50f
+                                        drawCircle(
+                                            color = accentColor.copy(alpha = alpha * 0.22f),
+                                            radius = radius,
+                                        )
+                                        drawCircle(
+                                            color = accentColor.copy(alpha = alpha),
+                                            radius = radius,
+                                            style = Stroke(width = 2.dp.toPx()),
+                                        )
+                                    }
+                                }
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(72.dp),
+                                    strokeWidth = 3.dp,
+                                    color = accentColor,
+                                    trackColor = accentColor.copy(alpha = 0.14f),
+                                )
+                                Image(
+                                    painter = painterResource(id = R.drawable.brand_logo),
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .size(50.dp)
+                                        .clip(RoundedCornerShape(14.dp)),
+                                )
+                            }
                             Text(
                                 text = if (targetName.isNotBlank()) {
                                     stringResource(R.string.auth_connecting_device_title, targetName)
@@ -632,12 +702,13 @@ fun LoginScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
                             )
-                            TextButton(
+                            OutlinedButton(
                                 onClick = {
                                     activeConnectJob?.cancel()
                                     activeConnectJob = null
                                     sessionManager.cancelConnectingState()
                                 },
+                                shape = RoundedCornerShape(12.dp),
                             ) {
                                 Text(text = stringResource(R.string.action_cancel))
                             }
