@@ -1381,14 +1381,16 @@ public sealed partial class DsmNasAdminRepository(Func<NasProfile, DsmApiClient>
                     from = connection.From,
                 },
             });
+            parameters["service_conn"] = "[]";
         }
         else if (connection.Pid is { } pid)
         {
+            parameters["http_conn"] = "[]";
             parameters["service_conn"] = JsonSerializer.Serialize(new[]
             {
                 new
                 {
-                    pid,
+                    pid = pid.ToString(CultureInfo.InvariantCulture),
                     type = connection.Type,
                     who = connection.Who,
                     from = connection.From,
@@ -1397,6 +1399,8 @@ public sealed partial class DsmNasAdminRepository(Func<NasProfile, DsmApiClient>
         }
         else
         {
+            parameters["http_conn"] = "[]";
+            parameters["service_conn"] = "[]";
             parameters["who"] = DsmServiceJson.EncodeString(cap.RequestFormat, connection.Who);
             parameters["from"] = DsmServiceJson.EncodeString(cap.RequestFormat, connection.From);
             parameters["type"] = DsmServiceJson.EncodeString(cap.RequestFormat, connection.Type);

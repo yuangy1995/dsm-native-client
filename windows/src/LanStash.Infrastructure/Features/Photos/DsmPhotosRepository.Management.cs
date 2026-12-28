@@ -20,11 +20,8 @@ public sealed partial class DsmPhotosRepository
         var parameters = new Dictionary<string, string>
         {
             ["name"] = DsmFileRepository.FormatStringParam(cap.RequestFormat, name),
+            ["item"] = JsonSerializer.Serialize(initialItemIds ?? []),
         };
-        if (initialItemIds is { Count: > 0 })
-        {
-            parameters["item"] = JsonSerializer.Serialize(initialItemIds);
-        }
 
         using var client = clientFactory(profile);
         var data = await client.SendJsonAsync(
@@ -81,7 +78,7 @@ public sealed partial class DsmPhotosRepository
 
         var cap = capabilities.Require("SYNO.Foto.Browse.NormalAlbum", 1, 4);
         using var client = clientFactory(profile);
-        await client.SendJsonAsync(
+        var resp = await client.SendJsonAsync(
             profile, cap.Path, cap.Name, "add_item", 1, cap.RequestFormat,
             new Dictionary<string, string>
             {
@@ -90,7 +87,7 @@ public sealed partial class DsmPhotosRepository
             },
             session, cancellationToken: ct).ConfigureAwait(false);
 
-        return new MutationResult(MutationResultStatus.ConfirmedSuccess, "photos.album_add_items", true, true, new MutationResultCounts(itemIds.Count, 0, 0));
+        return EvaluateBatchErrorList("photos.album_add_items", itemIds.Count, resp);
     }
 
     public async Task<MutationResult> RemoveItemsFromAlbumAsync(
@@ -104,7 +101,7 @@ public sealed partial class DsmPhotosRepository
 
         var cap = capabilities.Require("SYNO.Foto.Browse.NormalAlbum", 1, 4);
         using var client = clientFactory(profile);
-        await client.SendJsonAsync(
+        var resp = await client.SendJsonAsync(
             profile, cap.Path, cap.Name, "delete_item", 1, cap.RequestFormat,
             new Dictionary<string, string>
             {
@@ -113,7 +110,7 @@ public sealed partial class DsmPhotosRepository
             },
             session, cancellationToken: ct).ConfigureAwait(false);
 
-        return new MutationResult(MutationResultStatus.ConfirmedSuccess, "photos.album_remove_items", true, true, new MutationResultCounts(itemIds.Count, 0, 0));
+        return EvaluateBatchErrorList("photos.album_remove_items", itemIds.Count, resp);
     }
 
     public async Task<MutationResult> SetAlbumCoverAsync(
@@ -227,7 +224,7 @@ public sealed partial class DsmPhotosRepository
 
         var cap = capabilities.Require($"{Ns(space)}.Browse.Item", 1, 7);
         using var client = clientFactory(profile);
-        await client.SendJsonAsync(
+        var resp = await client.SendJsonAsync(
             profile, cap.Path, cap.Name, "add_tag", 1, cap.RequestFormat,
             new Dictionary<string, string>
             {
@@ -236,7 +233,7 @@ public sealed partial class DsmPhotosRepository
             },
             session, cancellationToken: ct).ConfigureAwait(false);
 
-        return new MutationResult(MutationResultStatus.ConfirmedSuccess, "photos.tag_add", true, true, new MutationResultCounts(itemIds.Count, 0, 0));
+        return EvaluateBatchErrorList("photos.tag_add", itemIds.Count, resp);
     }
 
     public async Task<MutationResult> RemoveTagFromItemsAsync(
@@ -250,7 +247,7 @@ public sealed partial class DsmPhotosRepository
 
         var cap = capabilities.Require($"{Ns(space)}.Browse.Item", 1, 7);
         using var client = clientFactory(profile);
-        await client.SendJsonAsync(
+        var resp = await client.SendJsonAsync(
             profile, cap.Path, cap.Name, "remove_tag", 1, cap.RequestFormat,
             new Dictionary<string, string>
             {
@@ -259,7 +256,7 @@ public sealed partial class DsmPhotosRepository
             },
             session, cancellationToken: ct).ConfigureAwait(false);
 
-        return new MutationResult(MutationResultStatus.ConfirmedSuccess, "photos.tag_remove", true, true, new MutationResultCounts(itemIds.Count, 0, 0));
+        return EvaluateBatchErrorList("photos.tag_remove", itemIds.Count, resp);
     }
 
     public async Task<PhotoFolder?> CreateFolderAsync(
@@ -347,6 +344,15 @@ public sealed partial class DsmPhotosRepository
             ["target_folder_id"] = targetFolderId.ToString(CultureInfo.InvariantCulture),
             ["action"] = DsmFileRepository.FormatStringParam(cap.RequestFormat, action),
         };
+        if (move)
+        {
+            var extraInfoJson = JsonSerializer.Serialize(new
+            {
+                version = 2,
+                source_library = space == PhotoSpace.Shared ? "shared_space" : "personal_space",
+            });
+            parameters["extra_info"] = DsmFileRepository.FormatStringParam(cap.RequestFormat, extraInfoJson);
+        }
 
         using var client = clientFactory(profile);
         await client.SendJsonAsync(
@@ -438,7 +444,7 @@ public sealed partial class DsmPhotosRepository
 
         var cap = capabilities.Require($"{Ns(space)}.Browse.Item", 2, 7);
         using var client = clientFactory(profile);
-        await client.SendJsonAsync(
+        var resp = await client.SendJsonAsync(
             profile, cap.Path, cap.Name, "set", 2, cap.RequestFormat,
             new Dictionary<string, string>
             {
@@ -447,7 +453,7 @@ public sealed partial class DsmPhotosRepository
             },
             session, cancellationToken: ct).ConfigureAwait(false);
 
-        return new MutationResult(MutationResultStatus.ConfirmedSuccess, "photos.item_rating", true, true, new MutationResultCounts(itemIds.Count, 0, 0));
+        return EvaluateBatchErrorList("photos.item_rating", itemIds.Count, resp);
     }
 
     public async Task<MutationResult> UpdateItemMetadataAsync(
@@ -472,11 +478,11 @@ public sealed partial class DsmPhotosRepository
         if (orientation is not null) parameters["orientation"] = orientation.Value.ToString(CultureInfo.InvariantCulture);
 
         using var client = clientFactory(profile);
-        await client.SendJsonAsync(
+        var resp = await client.SendJsonAsync(
             profile, cap.Path, cap.Name, "set", 2, cap.RequestFormat,
             parameters, session, cancellationToken: ct).ConfigureAwait(false);
 
-        return new MutationResult(MutationResultStatus.ConfirmedSuccess, "photos.item_update", true, true, new MutationResultCounts(1, 0, 0));
+        return EvaluateBatchErrorList("photos.item_update", 1, resp);
     }
 
     public async Task<PhotoRotateResult> RotateItemAsync(
@@ -554,15 +560,43 @@ public sealed partial class DsmPhotosRepository
             return ValidationFailure("photos.item_delete", "photos.delete.empty");
         }
 
-        // 按 docs/api/reference/photos.md：删除主流程必须走 BackgroundTask.File.delete v1
+        // 按 docs/api/discovery/endpoints/photos-management.md 与 macOS 实现：
+        // BackgroundTask.File.delete v1 必须同时传入 item_id 与 folder_id（即使删除纯照片也必须传 folder_id=[]，否则 DSM 返回错误 120）。
         var cap = capabilities.Require($"{Ns(space)}.BackgroundTask.File", 1, 1);
         using var client = clientFactory(profile);
         await client.SendJsonAsync(
             profile, cap.Path, cap.Name, "delete", 1, cap.RequestFormat,
-            new Dictionary<string, string> { ["item_id"] = JsonSerializer.Serialize(itemIds) },
+            new Dictionary<string, string>
+            {
+                ["item_id"] = JsonSerializer.Serialize(itemIds),
+                ["folder_id"] = "[]",
+            },
             session, cancellationToken: ct).ConfigureAwait(false);
 
         return new MutationResult(MutationResultStatus.ConfirmedSuccess, "photos.item_delete", true, true, new MutationResultCounts(itemIds.Count, 0, 0));
+    }
+
+    private static MutationResult EvaluateBatchErrorList(string operation, int totalCount, JsonElement data)
+    {
+        if (data.ValueKind == JsonValueKind.Object &&
+            data.TryGetProperty("error_list", out var errArr) &&
+            errArr.ValueKind == JsonValueKind.Array)
+        {
+            var failedCount = errArr.GetArrayLength();
+            if (failedCount > 0)
+            {
+                var succeeded = Math.Max(0, totalCount - failedCount);
+                return new MutationResult(
+                    succeeded > 0 ? MutationResultStatus.PartialSuccess : MutationResultStatus.ConfirmedFailure,
+                    operation,
+                    submitted: true,
+                    requiresRefresh: succeeded > 0,
+                    new MutationResultCounts(succeeded, failedCount, 0),
+                    MutationErrorCategory.Server);
+            }
+        }
+
+        return new MutationResult(MutationResultStatus.ConfirmedSuccess, operation, true, true, new MutationResultCounts(totalCount, 0, 0));
     }
 
     public async Task<IReadOnlyList<PhotoSharedItem>> ListSharedWithMeAsync(
@@ -674,20 +708,41 @@ public sealed partial class DsmPhotosRepository
                 ValidationFailure("photos.share_create", "photos.share.invalid_album"));
         }
 
+        // 对齐 macOS：若设置了密码或有效期，先确保关闭分享并写入公开权限/密码/有效期后再启用，避免无密码裸露窗口。
+        var hasProtectionParams = password is not null || expirationUnixSeconds is not null;
         var cap = capabilities.Require("SYNO.Foto.Sharing.Passphrase", 1, 1);
         using var client = clientFactory(profile);
-        var openData = await client.SendJsonAsync(
-            profile, cap.Path, cap.Name, "set_shared", 1, cap.RequestFormat,
-            new Dictionary<string, string>
-            {
-                ["policy"] = DsmFileRepository.FormatStringParam(cap.RequestFormat, "album"),
-                ["album_id"] = albumId.ToString(CultureInfo.InvariantCulture),
-                ["enabled"] = "true",
-            },
-            session, cancellationToken: ct).ConfigureAwait(false);
+        string? passphrase = null;
+        string? sharingLink = null;
 
-        var passphrase = DsmFileRepository.ReadString(openData, "passphrase");
-        var sharingLink = DsmFileRepository.ReadString(openData, "sharing_link");
+        if (hasProtectionParams)
+        {
+            var disableData = await client.SendJsonAsync(
+                profile, cap.Path, cap.Name, "set_shared", 1, cap.RequestFormat,
+                new Dictionary<string, string>
+                {
+                    ["policy"] = DsmFileRepository.FormatStringParam(cap.RequestFormat, "album"),
+                    ["album_id"] = albumId.ToString(CultureInfo.InvariantCulture),
+                    ["enabled"] = "false",
+                },
+                session, cancellationToken: ct).ConfigureAwait(false);
+            passphrase = DsmFileRepository.ReadString(disableData, "passphrase");
+            sharingLink = DsmFileRepository.ReadString(disableData, "sharing_link");
+        }
+        else
+        {
+            var openData = await client.SendJsonAsync(
+                profile, cap.Path, cap.Name, "set_shared", 1, cap.RequestFormat,
+                new Dictionary<string, string>
+                {
+                    ["policy"] = DsmFileRepository.FormatStringParam(cap.RequestFormat, "album"),
+                    ["album_id"] = albumId.ToString(CultureInfo.InvariantCulture),
+                    ["enabled"] = "true",
+                },
+                session, cancellationToken: ct).ConfigureAwait(false);
+            passphrase = DsmFileRepository.ReadString(openData, "passphrase");
+            sharingLink = DsmFileRepository.ReadString(openData, "sharing_link");
+        }
 
         // 若 set_shared 未直接返回 passphrase，则通过 Browse.Album.get v4 只读补全。
         if (string.IsNullOrEmpty(passphrase) && capabilities.TryFind("SYNO.Foto.Browse.Album", out var albumCap) && albumCap.SupportsVersion(4))
@@ -724,11 +779,29 @@ public sealed partial class DsmPhotosRepository
             }
         }
 
-        if (!string.IsNullOrEmpty(passphrase) && (password is not null || expirationUnixSeconds is not null))
+        if (hasProtectionParams && string.IsNullOrEmpty(passphrase))
+        {
+            // 安全门禁（对齐 macOS）：设置了密码或有效期但未能取得 passphrase 时绝不开启裸奔公开分享。
+            return new PhotoShareLinkResult(
+                AlbumId: albumId,
+                Passphrase: null,
+                SharingLink: null,
+                Enabled: false,
+                Mutation: new MutationResult(
+                    MutationResultStatus.ConfirmedFailure,
+                    "photos.share_create",
+                    submitted: true,
+                    requiresRefresh: false,
+                    new MutationResultCounts(0, 1, 0),
+                    MutationErrorCategory.Unknown));
+        }
+
+        if (!string.IsNullOrEmpty(passphrase))
         {
             var updateParams = new Dictionary<string, string>
             {
                 ["passphrase"] = DsmFileRepository.FormatStringParam(cap.RequestFormat, passphrase),
+                ["permission"] = """[{"action":"update","role":"view","member":{"type":"public"}}]""",
             };
             if (password is not null)
             {
@@ -743,6 +816,21 @@ public sealed partial class DsmPhotosRepository
             await client.SendJsonAsync(
                 profile, cap.Path, cap.Name, "update", 1, cap.RequestFormat,
                 updateParams, session, cancellationToken: ct).ConfigureAwait(false);
+        }
+
+        if (hasProtectionParams)
+        {
+            var enableData = await client.SendJsonAsync(
+                profile, cap.Path, cap.Name, "set_shared", 1, cap.RequestFormat,
+                new Dictionary<string, string>
+                {
+                    ["policy"] = DsmFileRepository.FormatStringParam(cap.RequestFormat, "album"),
+                    ["album_id"] = albumId.ToString(CultureInfo.InvariantCulture),
+                    ["enabled"] = "true",
+                },
+                session, cancellationToken: ct).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(passphrase)) passphrase = DsmFileRepository.ReadString(enableData, "passphrase");
+            if (string.IsNullOrEmpty(sharingLink)) sharingLink = DsmFileRepository.ReadString(enableData, "sharing_link");
         }
 
         return new PhotoShareLinkResult(
@@ -859,18 +947,30 @@ public sealed partial class DsmPhotosRepository
         PhotoSpace space, long targetFolderId, string fileName, Stream content, CancellationToken ct)
     {
         var cap = capabilities.Require($"{Ns(space)}.Upload.Item", 1, 7);
+        var mtimeSeconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var isFolderTarget = targetFolderId > 0;
+        var uploadMethod = isFolderTarget ? "upload_to_folder" : "upload";
         var fields = new Dictionary<string, string>
         {
             ["name"] = JsonSerializer.Serialize(fileName),
             ["duplicate"] = JsonSerializer.Serialize("rename"),
-            ["target_folder_id"] = targetFolderId.ToString(CultureInfo.InvariantCulture),
+            ["mtime"] = mtimeSeconds.ToString(CultureInfo.InvariantCulture),
         };
+        if (isFolderTarget)
+        {
+            fields["target_folder_id"] = targetFolderId.ToString(CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            fields["folder"] = """["PhotoLibrary"]""";
+            fields["uploadDestination"] = JsonSerializer.Serialize("timeline");
+        }
 
         using var client = clientFactory(profile);
         try
         {
             var data = await client.SendMultipartAsync(
-                profile, cap.Path, cap.Name, "upload", 1,
+                profile, cap.Path, cap.Name, uploadMethod, 1,
                 fields, "file", fileName, content, session, cancellationToken: ct).ConfigureAwait(false);
 
             var itemId = DsmFileRepository.ReadLong(data, "id");

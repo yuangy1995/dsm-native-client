@@ -28,10 +28,41 @@ public sealed partial class DsmFileRepository(Func<NasProfile, DsmApiClient> cli
 
         var enableIso = false;
         var enableRemote = false;
-        if (data.TryGetProperty("support_virtual", out var virt) && virt.ValueKind == JsonValueKind.Object)
+        if (data.TryGetProperty("support_virtual", out var virt))
         {
-            enableIso = ReadBool(virt, "enable_iso_mount");
-            enableRemote = ReadBool(virt, "enable_remote_mount");
+            if (virt.ValueKind == JsonValueKind.Object)
+            {
+                enableIso = ReadBool(virt, "enable_iso_mount");
+                enableRemote = ReadBool(virt, "enable_remote_mount");
+            }
+            else if (virt.ValueKind == JsonValueKind.String)
+            {
+                var text = virt.GetString() ?? string.Empty;
+                enableIso = text.Contains("iso", StringComparison.OrdinalIgnoreCase);
+                enableRemote = text.Contains("cifs", StringComparison.OrdinalIgnoreCase) || text.Contains("nfs", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        if ((!enableIso || !enableRemote) && data.TryGetProperty("support_virtual_protocol", out var vp))
+        {
+            var tokens = new List<string>();
+            if (vp.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var el in vp.EnumerateArray())
+                {
+                    if (el.ValueKind == JsonValueKind.String && el.GetString() is { Length: > 0 } s) tokens.Add(s);
+                }
+            }
+            else if (vp.ValueKind == JsonValueKind.String && vp.GetString() is { Length: > 0 } s)
+            {
+                tokens.AddRange(s.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            }
+
+            foreach (var token in tokens)
+            {
+                if (token.Equals("iso", StringComparison.OrdinalIgnoreCase)) enableIso = true;
+                if (token.Equals("cifs", StringComparison.OrdinalIgnoreCase) || token.Equals("nfs", StringComparison.OrdinalIgnoreCase)) enableRemote = true;
+            }
         }
 
         return new FileServiceInfo(
@@ -135,7 +166,7 @@ public sealed partial class DsmFileRepository(Func<NasProfile, DsmApiClient> cli
         NasProfile profile, CapabilitySet capabilities, AuthSession session,
         string path, string size = "medium", CancellationToken ct = default)
     {
-        var cap = capabilities.Require("SYNO.FileStation.Thumb", 1, 3);
+        var cap = capabilities.Require("SYNO.FileStation.Thumb", 1, 2);
         var parameters = new Dictionary<string, string>
         {
             ["path"] = FormatStringParam(cap.RequestFormat, path),
@@ -146,7 +177,7 @@ public sealed partial class DsmFileRepository(Func<NasProfile, DsmApiClient> cli
         using var client = clientFactory(profile);
         using var response = await client.SendStreamAsync(
             profile, cap.Path, cap.Name, "get", cap.SelectedVersion!.Value,
-            cap.RequestFormat, parameters, session, HttpMethod.Post, errorContext: DsmErrorContext.FileStation, cancellationToken: ct)
+            cap.RequestFormat, parameters, session, HttpMethod.Get, errorContext: DsmErrorContext.FileStation, cancellationToken: ct)
             .ConfigureAwait(false);
 
         var mediaType = response.Content.Headers.ContentType?.MediaType;
@@ -176,20 +207,15 @@ public sealed partial class DsmFileRepository(Func<NasProfile, DsmApiClient> cli
             : null;
 
         var client = clientFactory(profile);
-        HttpResponseMessage? response = null;
         try
         {
-            response = await client.SendStreamAsync(
+            return await client.SendStreamOwnedAsync(
                 profile, cap.Path, cap.Name, "download", cap.SelectedVersion!.Value,
-                cap.RequestFormat, parameters, session, HttpMethod.Get, range, DsmErrorContext.FileStation, ct)
+                cap.RequestFormat, parameters, session, HttpMethod.Get, range, DsmErrorContext.FileStation, ct, extraOwner: client)
                 .ConfigureAwait(false);
-
-            var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            return new OwnedResponseStream(stream, response, client);
         }
         catch
         {
-            response?.Dispose();
             client.Dispose();
             throw;
         }
@@ -974,17 +1000,73 @@ public sealed partial class DsmFileRepository(Func<NasProfile, DsmApiClient> cli
         NasProfile profile, CapabilitySet capabilities, AuthSession session,
         string taskId, bool clean, CancellationToken ct = default)
     {
-        var cap = capabilities.Require("SYNO.FileStation.BackgroundTask", 3, 3);
+        if (string.IsNullOrWhiteSpace(taskId))
+        {
+            return new MutationResult(
+                MutationResultStatus.ConfirmedFailure,
+                clean ? "file.bg_clean" : "file.bg_stop",
+                submitted: false,
+                requiresRefresh: false,
+                new MutationResultCounts(0, 1, 0),
+                MutationErrorCategory.Validation);
+        }
+
+        // 对齐 macOS 与 docs/api/reference/files.md：
+        // SYNO.FileStation.BackgroundTask v3 仅有 list 与 clear_finished（无 stop/clean）；
+        // 清理已完成任务走 clear_finished，停止运行中任务须通过列表识别其真实任务 API 后调用对应 API 的 stop 方法。
+        if (clean)
+        {
+            return await ClearFinishedBackgroundTasksAsync(profile, capabilities, session, [taskId], ct).ConfigureAwait(false);
+        }
+
+        var tasks = await ListBackgroundTasksAsync(profile, capabilities, session, ct).ConfigureAwait(false);
+        var match = tasks.FirstOrDefault(t => string.Equals(t.TaskId, taskId, StringComparison.Ordinal));
+        var taskApiName = ResolveBackgroundTaskStopApi(match?.Api);
+        if (string.IsNullOrEmpty(taskApiName) || !capabilities.TryFind(taskApiName, out var stopCap))
+        {
+            return new MutationResult(
+                MutationResultStatus.Unsupported,
+                "file.bg_stop",
+                submitted: false,
+                requiresRefresh: false,
+                new MutationResultCounts(0, 1, 0),
+                MutationErrorCategory.Unsupported);
+        }
+
+        var stopVersion = stopCap.Name switch
+        {
+            "SYNO.FileStation.CopyMove" or "SYNO.FileStation.Compress" => Math.Min(3, stopCap.MaxVersion),
+            _ => Math.Min(2, stopCap.MaxVersion),
+        };
         using var client = clientFactory(profile);
         await client.SendJsonAsync(
-            profile, cap.Path, cap.Name, clean ? "clean" : "stop", 3, cap.RequestFormat,
-            new Dictionary<string, string> { ["taskid"] = FormatStringParam(cap.RequestFormat, taskId) },
-            session, cancellationToken: ct).ConfigureAwait(false);
+            profile, stopCap.Path, stopCap.Name, "stop", stopVersion, stopCap.RequestFormat,
+            new Dictionary<string, string> { ["taskid"] = FormatStringParam(stopCap.RequestFormat, taskId) },
+            session, errorContext: DsmErrorContext.FileStation, cancellationToken: ct).ConfigureAwait(false);
 
         return new MutationResult(
             MutationResultStatus.ConfirmedSuccess,
-            clean ? "file.bg_clean" : "file.bg_stop",
+            "file.bg_stop",
             true, true, new MutationResultCounts(1, 0, 0));
+    }
+
+    private static string? ResolveBackgroundTaskStopApi(string? apiName)
+    {
+        if (string.IsNullOrWhiteSpace(apiName))
+        {
+            return null;
+        }
+
+        var trimmed = apiName.Trim();
+        return trimmed switch
+        {
+            "SYNO.FileStation.CopyMove" or "SYNO.FileStation.Delete" or "SYNO.FileStation.Compress" or "SYNO.FileStation.Extract" => trimmed,
+            _ when trimmed.Contains("CopyMove", StringComparison.OrdinalIgnoreCase) => "SYNO.FileStation.CopyMove",
+            _ when trimmed.Contains("Delete", StringComparison.OrdinalIgnoreCase) => "SYNO.FileStation.Delete",
+            _ when trimmed.Contains("Compress", StringComparison.OrdinalIgnoreCase) => "SYNO.FileStation.Compress",
+            _ when trimmed.Contains("Extract", StringComparison.OrdinalIgnoreCase) => "SYNO.FileStation.Extract",
+            _ => null,
+        };
     }
 
     public async Task<MutationResult> ClearFinishedBackgroundTasksAsync(

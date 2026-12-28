@@ -1188,8 +1188,17 @@
   <data name="AdminPkgDownloadCancelledToast" xml:space="preserve">
     <value>Download cancellation requested.</value>
   </data>
+  <data name="AdminPkgBetaEmptyState" xml:space="preserve">
+    <value>No beta packages available right now.</value>
+  </data>
+  <data name="AdminPkgCommunityEmptyState" xml:space="preserve">
+    <value>No community package sources configured, or no community packages available.</value>
+  </data>
   <data name="AdminPkgEmptyState" xml:space="preserve">
     <value>No packages available in this category.</value>
+  </data>
+  <data name="AdminPkgUpdatesEmptyState" xml:space="preserve">
+    <value>All installed packages are up to date.</value>
   </data>
   <data name="AdminPkgFieldDependencies" xml:space="preserve">
     <value>Dependencies</value>
@@ -6117,6 +6126,12 @@
   <data name="PhotosSelectGroupButton" xml:space="preserve">
     <value>Select group</value>
   </data>
+  <data name="PhotosSelectModeButton" xml:space="preserve">
+    <value>Select</value>
+  </data>
+  <data name="PhotosSelectModeTooltip" xml:space="preserve">
+    <value>Toggle multi-select mode (or drag to box-select)</value>
+  </data>
   <data name="PhotosSelectTileTooltip" xml:space="preserve">
     <value>Select item</value>
   </data>
@@ -6314,6 +6329,12 @@
   </data>
   <data name="PreviewSaveButton.Content" xml:space="preserve">
     <value>Save</value>
+  </data>
+  <data name="PreviewHeicFallbackNotice" xml:space="preserve">
+    <value>Showing NAS-converted preview because the system HEIF/RAW image codec is not installed. Click Save or Download for the original file.</value>
+  </data>
+  <data name="PreviewHeicMissingCodecMessage" xml:space="preserve">
+    <value>This image format requires the Windows HEIF/RAW Image Extension to decode locally. You can save the file or open it in an external app.</value>
   </data>
   <data name="PreviewUnsupportedType" xml:space="preserve">
     <value>Inline preview is not available for this file type. Download it to open locally.</value>
@@ -7526,5 +7547,137 @@
   </data>
   <data name="WorkspaceConnectedSummary" xml:space="preserve">
     <value>Connected to {0}</value>
+  </data>
+  <data name="ChatVideoBadgeLabel" xml:space="preserve">
+    <value>Video</value>
+  </data>
+  <data name="ChatVideoPreviewTitle" xml:space="preserve">
+    <value>Video Preview</value>
+  </data>
+  <data name="ChatVoiceMessageBadge" xml:space="preserve">
+    <value>Voice message</value>
+  </data>
+  <data name="ChatVoicePlayTooltip" xml:space="preserve">
+    <value>Play or pause voice message</value>
+  </data>
+  <data name="ChatVoiceSeekTooltip" xml:space="preserve">
+    <value>Seek voice position</value>
+  </data>
+  <data name="MediaPlayerAnimatedFramesFormat" xml:space="preserve">
+    <value>{0} frames</value>
+  </data>
+  <data name="MediaPlayerAudioUnsupportedNotice" xml:space="preserve">
+    <value>This audio format cannot be played directly on this device. You can open it with another app or save a copy.</value>
+  </data>
+  <data name="MediaPlayerLoopTooltip" xml:space="preserve">
+    <value>Toggle repeat</value>
+  </data>
+  <data name="MediaPlayerMuteTooltip" xml:space="preserve">
+    <value>Mute or unmute</value>
+  </data>
+  <data name="MediaPlayerOpenExternalFallbackButton" xml:space="preserve">
+    <value>Open with system app</value>
+  </data>
+  <data name="MediaPlayerPauseAction" xml:space="preserve">
+    <value>Pause</value>
+  </data>
+  <data name="MediaPlayerPlayAction" xml:space="preserve">
+    <value>Play</value>
+  </data>
+  <data name="MediaPlayerPlayPauseTooltip" xml:space="preserve">
+    <value>Play or pause</value>
+  </data>
+  <data name="MediaPlayerRuntimeMissingMessage" xml:space="preserve">
+    <value>The Windows built-in web media component is not available on this PC. Install Microsoft Edge WebView2 or open the file with a system app.</value>
+  </data>
+  <data name="MediaPlayerRuntimeMissingTitle" xml:space="preserve">
+    <value>In-app video player unavailable</value>
+  </data>
+  <data name="MediaPlayerSkipBackTooltip" xml:space="preserve">
+    <value>Back 15 seconds</value>
+  </data>
+  <data name="MediaPlayerSkipForwardTooltip" xml:space="preserve">
+    <value>Forward 15 seconds</value>
+  </data>
+  <data name="MediaPlayerSpeedTooltip" xml:space="preserve">
+    <value>Change playback speed</value>
+  </data>
+  <data name="MediaPlayerStopVideoButton" xml:space="preserve">
+    <value>Stop Video</value>
+  </data>
+  <data name="MediaPlayerStreamingReady" xml:space="preserve">
+    <value>Ready to play</value>
+  </data>
+  <data name="MediaPlayerVideoFailedTitle" xml:space="preserve">
+    <value>Unable to play video in app</value>
+  </data>
+  <data name="MediaPlayerVideoLoading" xml:space="preserve">
+    <value>Buffering video...</value>
+  </data>
+  <data name="MediaPlayerVideoUnsupportedNotice" xml:space="preserve">
+    <value>This video codec is not supported by the built-in player on this PC. Try again or open it with a system video player.</value>
+  </data>
+  <data name="MediaTypeAudioLabel" xml:space="preserve">
+    <value>AUDIO</value>
+  </data>
+  <data name="PhotosLiveBadgeLabel" xml:space="preserve">
+    <value>LIVE</value>
+  </data>
+  <data name="PhotosShowStillPhotoButton" xml:space="preserve">
+    <value>Show Photo</value>
+  </data>
+  <data name="VmmConsoleAccessDeniedHint" xml:space="preserve">
+    <value>Your session expired or this account does not have permission to access the virtual machine console. Sign in again and retry.</value>
+  </data>
+  <data name="VmmConsoleCadSentToast" xml:space="preserve">
+    <value>Sent Ctrl+Alt+Del to the virtual machine.</value>
+  </data>
+  <data name="VmmConsoleConnectingHint" xml:space="preserve">
+    <value>Connecting to the virtual machine remote desktop...</value>
+  </data>
+  <data name="VmmConsoleDisconnectedHint" xml:space="preserve">
+    <value>The remote desktop connection has ended. Click Reconnect to open a fresh session.</value>
+  </data>
+  <data name="VmmConsoleFailedHint" xml:space="preserve">
+    <value>Could not establish the remote desktop connection. Confirm the virtual machine is running and try again.</value>
+  </data>
+  <data name="VmmConsoleFullscreenTooltip" xml:space="preserve">
+    <value>Toggle fullscreen</value>
+  </data>
+  <data name="VmmConsoleReconnectButton" xml:space="preserve">
+    <value>Reconnect</value>
+  </data>
+  <data name="VmmConsoleRuntimeMissingHint" xml:space="preserve">
+    <value>The Windows built-in web component (WebView2) is required for the embedded remote desktop. Install WebView2 or open the console in your browser.</value>
+  </data>
+  <data name="VmmConsoleSendCadTooltip" xml:space="preserve">
+    <value>Send Ctrl+Alt+Del to the virtual machine</value>
+  </data>
+  <data name="VmmConsoleStateAccessDenied" xml:space="preserve">
+    <value>Access denied</value>
+  </data>
+  <data name="VmmConsoleStateConnected" xml:space="preserve">
+    <value>Connected</value>
+  </data>
+  <data name="VmmConsoleStateConnecting" xml:space="preserve">
+    <value>Connecting</value>
+  </data>
+  <data name="VmmConsoleStateDisconnected" xml:space="preserve">
+    <value>Disconnected</value>
+  </data>
+  <data name="VmmConsoleStateFailed" xml:space="preserve">
+    <value>Connection failed</value>
+  </data>
+  <data name="VmmConsoleSendCadButton" xml:space="preserve">
+    <value>Ctrl+Alt+Del</value>
+  </data>
+  <data name="VmmConsoleStateRuntimeMissing" xml:space="preserve">
+    <value>Component missing</value>
+  </data>
+  <data name="VmmConsoleStateTrustRequired" xml:space="preserve">
+    <value>Certificate check required</value>
+  </data>
+  <data name="VmmConsoleTrustRequiredHint" xml:space="preserve">
+    <value>The NAS security certificate could not be trusted or has changed. Reconnect to the NAS and review its certificate before retrying.</value>
   </data>
 </root>

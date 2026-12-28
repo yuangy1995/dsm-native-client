@@ -105,15 +105,16 @@ public sealed partial class DsmNasAdminRepository
         NasProfile profile, CapabilitySet capabilities, AuthSession session,
         bool forceReload = false, CancellationToken ct = default)
     {
-        var installedData = await LoadInstalledRawMapAsync(profile, capabilities, session, ct).ConfigureAwait(false);
-        var installedMap = installedData.Installed;
-        var upgradeRawMap = installedData.UpgradeRawElements;
-
         var catalogByCompositeKey = new Dictionary<string, NasPackageCatalogEntry>(StringComparer.Ordinal);
         var categories = new List<NasPackageCategory>();
         var serverCatalogAvailable = false;
         var communityAvailable = true;
 
+        JsonElement? officialResp = null;
+        JsonElement? othersResp = null;
+
+        // 先刷新 SYNO.Core.Package.Server.list（特别是 forceReload=true 时），让 DSM 同步远端目录缓存后再读取
+        // SYNO.Core.Package.list v2，确保 available_operation.upgrade 反映最新可更新候选而非旧缓存。
         if (capabilities.TryFind("SYNO.Core.Package.Server", out var serverCap))
         {
             var serverVer = Math.Min(2, serverCap.MaxVersion);
@@ -127,9 +128,8 @@ public sealed partial class DsmNasAdminRepository
                 },
                 session, cancellationToken: ct).ConfigureAwait(false);
 
+            officialResp = official.Clone();
             serverCatalogAvailable = true;
-            MergeServerPackagesIntoCatalog(official, "packages", forceBeta: false, isCommunity: false, installedMap, catalogByCompositeKey);
-            MergeServerPackagesIntoCatalog(official, "beta_packages", forceBeta: true, isCommunity: false, installedMap, catalogByCompositeKey);
 
             if (DsmServiceJson.TryGetArray(official, out var catArr, "categories"))
             {
@@ -157,7 +157,7 @@ public sealed partial class DsmNasAdminRepository
                     },
                     session, cancellationToken: ct).ConfigureAwait(false);
 
-                MergeServerPackagesIntoCatalog(others, "packages", forceBeta: false, isCommunity: true, installedMap, catalogByCompositeKey);
+                othersResp = others.Clone();
             }
             catch (OperationCanceledException)
             {
@@ -169,7 +169,23 @@ public sealed partial class DsmNasAdminRepository
             }
         }
 
-        // 用 DSM 7.2.1 Package.list 返回的权威 available_operation.upgrade 对象覆盖并补全升级元数据。
+        var installedData = await LoadInstalledRawMapAsync(profile, capabilities, session, ct).ConfigureAwait(false);
+        var installedMap = installedData.Installed;
+        var upgradeRawMap = installedData.UpgradeRawElements;
+
+        if (officialResp is { } offJson)
+        {
+            MergeServerPackagesIntoCatalog(offJson, "packages", forceBeta: false, isCommunity: false, installedMap, catalogByCompositeKey);
+            MergeServerPackagesIntoCatalog(offJson, "beta_packages", forceBeta: true, isCommunity: false, installedMap, catalogByCompositeKey);
+        }
+
+        if (othersResp is { } othJson)
+        {
+            MergeServerPackagesIntoCatalog(othJson, "packages", forceBeta: false, isCommunity: true, installedMap, catalogByCompositeKey);
+        }
+
+        // 用 DSM 7.2.1 Package.list 返回的权威 available_operation.upgrade 对象覆盖并补全升级元数据，
+        // 同时保留社群/来源与下载元数据，避免社群更新被误判为官方快速升级。
         var authoritativeUpgradeByPkgId = new Dictionary<string, NasPackageCatalogEntry>(StringComparer.Ordinal);
         foreach (var (pkgId, rawUpgrade) in upgradeRawMap)
         {
@@ -178,16 +194,42 @@ public sealed partial class DsmNasAdminRepository
                 continue;
             }
 
-            var upgradeEntry = BuildCatalogEntryFromRaw(rawUpgrade, inst, forceBeta: false, isCommunity: false, explicitUpgrade: true);
+            var stableKey = $"{pkgId}:stable";
+            var betaKey = $"{pkgId}:beta";
+            catalogByCompositeKey.TryGetValue(stableKey, out var existingServerEntry);
+            if (existingServerEntry is null)
+            {
+                catalogByCompositeKey.TryGetValue(betaKey, out existingServerEntry);
+            }
+
+            var upgradeEntry = BuildCatalogEntryFromRaw(
+                rawUpgrade,
+                inst,
+                forceBeta: existingServerEntry?.IsBeta ?? false,
+                isCommunity: existingServerEntry?.IsCommunity ?? false,
+                explicitUpgrade: true);
             if (upgradeEntry is null)
             {
                 continue;
             }
 
-            if (catalogByCompositeKey.TryGetValue(upgradeEntry.CatalogKey, out var existingServerEntry))
+            if (existingServerEntry is not null)
             {
+                var explicitSource = DsmServiceJson.ReadString(rawUpgrade, "source");
+                var effectiveIsCommunity = string.IsNullOrWhiteSpace(explicitSource) ? existingServerEntry.IsCommunity : upgradeEntry.IsCommunity;
+                var effectiveIsOfficial = string.IsNullOrWhiteSpace(explicitSource) ? existingServerEntry.IsOfficial : upgradeEntry.IsOfficial;
+                var effectiveSource = string.IsNullOrWhiteSpace(explicitSource) ? existingServerEntry.Source : upgradeEntry.Source;
+
                 upgradeEntry = upgradeEntry with
                 {
+                    IsCommunity = effectiveIsCommunity,
+                    IsOfficial = effectiveIsOfficial,
+                    SupportsQuickInstall = effectiveIsOfficial && upgradeEntry.SupportsQuickInstall,
+                    Source = effectiveSource,
+                    DownloadUrl = !string.IsNullOrWhiteSpace(upgradeEntry.DownloadUrl) ? upgradeEntry.DownloadUrl : existingServerEntry.DownloadUrl,
+                    Checksum = !string.IsNullOrWhiteSpace(upgradeEntry.Checksum) ? upgradeEntry.Checksum : existingServerEntry.Checksum,
+                    FileSizeBytes = upgradeEntry.FileSizeBytes ?? existingServerEntry.FileSizeBytes,
+                    PackageType = upgradeEntry.PackageType ?? existingServerEntry.PackageType,
                     Categories = upgradeEntry.Categories.Count > 0 ? upgradeEntry.Categories : existingServerEntry.Categories,
                     ThumbnailUrls = upgradeEntry.ThumbnailUrls.Count > 0 ? upgradeEntry.ThumbnailUrls : existingServerEntry.ThumbnailUrls,
                     Changelog = !string.IsNullOrWhiteSpace(upgradeEntry.Changelog) ? upgradeEntry.Changelog : existingServerEntry.Changelog,
@@ -820,8 +862,9 @@ public sealed partial class DsmNasAdminRepository
             {
                 ["id"] = DsmServiceJson.EncodeString(cap.RequestFormat, packageId),
             };
-            if (start && dsmApps.Count > 0)
+            if (start)
             {
+                // 对齐 macOS 与 dsm-packages.md：启动无界面套件也须恒传 dsm_apps=[]，避免 DSM 120 缺参。
                 parameters["dsm_apps"] = JsonSerializer.Serialize(dsmApps);
             }
 
@@ -907,11 +950,9 @@ public sealed partial class DsmNasAdminRepository
             var parameters = new Dictionary<string, string>
             {
                 ["id"] = DsmServiceJson.EncodeString(cap.RequestFormat, packageId),
+                // 对齐 macOS 与 dsm-packages.md：卸载始终传入 dsm_apps 数组（无桌面入口时传 []）。
+                ["dsm_apps"] = JsonSerializer.Serialize(dsmApps),
             };
-            if (dsmApps.Count > 0)
-            {
-                parameters["dsm_apps"] = JsonSerializer.Serialize(dsmApps);
-            }
 
             await client.SendJsonAsync(
                 profile, cap.Path, cap.Name, "uninstall", 1, cap.RequestFormat,
@@ -965,15 +1006,25 @@ public sealed partial class DsmNasAdminRepository
 
         var volumes = ParseVolumeList(d);
 
-        string? defaultVolume = null;
-        var hasDefaultVolume = false;
-        if (capabilities.TryFind("SYNO.Core.Package.Setting.Volume", out var volCap))
+        string? defaultVolume = DsmServiceJson.ReadString(d, "default_vol", "volume_path");
+        if (string.Equals(defaultVolume, "no_default_vol", StringComparison.OrdinalIgnoreCase))
+        {
+            defaultVolume = null;
+        }
+
+        var hasDefaultVolume = !string.IsNullOrWhiteSpace(defaultVolume);
+        if (!hasDefaultVolume && capabilities.TryFind("SYNO.Core.Package.Setting.Volume", out var volCap))
         {
             try
             {
                 var volData = await client.SendJsonAsync(profile, volCap.Path, volCap.Name, "get", 1, volCap.RequestFormat, session: session, cancellationToken: ct).ConfigureAwait(false);
-                defaultVolume = DsmServiceJson.ReadString(volData, "default_vol", "volume_path");
-                hasDefaultVolume = !string.IsNullOrWhiteSpace(defaultVolume);
+                var volPath = DsmServiceJson.ReadString(volData, "default_vol", "volume_path");
+                if (!string.IsNullOrWhiteSpace(volPath) &&
+                    !string.Equals(volPath, "no_default_vol", StringComparison.OrdinalIgnoreCase))
+                {
+                    defaultVolume = volPath;
+                    hasDefaultVolume = true;
+                }
             }
             catch (AppErrorException ex) when (ex.DsmCode == PackageNoDefaultVolumeDsmCode)
             {
@@ -1009,6 +1060,12 @@ public sealed partial class DsmNasAdminRepository
         if (update.BetaChannelEnabled is { } beta) settingParams["update_channel"] = beta ? "beta" : "stable";
         if (update.TrustLevel is { } tl) settingParams["trust_level"] = tl.ToString(CultureInfo.InvariantCulture);
         if (update.EmailNotificationEnabled is { } email) settingParams["enable_email"] = email ? "true" : "false";
+        if (update.DefaultVolumePath is not null)
+        {
+            // 对齐 macOS 与 dsm-packages.md：Setting.Volume 仅有 get 无 set，默认安装卷必须通过 SYNO.Core.Package.Setting.set 提交。
+            var trimmedVol = update.DefaultVolumePath.Trim();
+            settingParams["default_vol"] = string.IsNullOrEmpty(trimmedVol) ? "no_default_vol" : trimmedVol;
+        }
 
         if (settingParams.Count > 0)
         {
@@ -1018,19 +1075,12 @@ public sealed partial class DsmNasAdminRepository
                 settingParams["update_channel"] = DsmServiceJson.EncodeString(cap.RequestFormat, channel);
             }
 
-            await client.SendJsonAsync(profile, cap.Path, cap.Name, "set", 1, cap.RequestFormat, settingParams, session, cancellationToken: ct).ConfigureAwait(false);
-            succeeded++;
-        }
+            if (settingParams.TryGetValue("default_vol", out var defVol))
+            {
+                settingParams["default_vol"] = DsmServiceJson.EncodeString(cap.RequestFormat, defVol);
+            }
 
-        if (!string.IsNullOrWhiteSpace(update.DefaultVolumePath))
-        {
-            var volCap = capabilities.Require("SYNO.Core.Package.Setting.Volume", 1, 1);
-            await client.SendJsonAsync(profile, volCap.Path, volCap.Name, "set", 1, volCap.RequestFormat,
-                new Dictionary<string, string>
-                {
-                    ["default_vol"] = DsmServiceJson.EncodeString(volCap.RequestFormat, update.DefaultVolumePath.Trim()),
-                },
-                session, cancellationToken: ct).ConfigureAwait(false);
+            await client.SendJsonAsync(profile, cap.Path, cap.Name, "set", 1, cap.RequestFormat, settingParams, session, cancellationToken: ct).ConfigureAwait(false);
             succeeded++;
         }
 
@@ -1288,7 +1338,7 @@ public sealed partial class DsmNasAdminRepository
 
                 var extraValuesJson = request.ExtraValuesJson ?? BuildDefaultExtraValuesJson(checkResult.Fields);
                 var finalVolume = selectedVolume;
-                var finalStartAfter = request.StartAfterInstall && checkResult.Startable;
+                var finalStartAfter = request.StartAfterInstall && checkResult.Startable && !checkResult.InstallReboot;
 
                 if (!string.IsNullOrWhiteSpace(checkResult.LicenseText) && onWizardPrompt is null)
                 {
@@ -1322,7 +1372,7 @@ public sealed partial class DsmNasAdminRepository
 
                     if (answers.StartAfterInstall is { } overrideStart)
                     {
-                        finalStartAfter = overrideStart && checkResult.Startable;
+                        finalStartAfter = overrideStart && checkResult.Startable && !checkResult.InstallReboot;
                     }
                 }
 
@@ -2528,7 +2578,7 @@ public sealed partial class DsmNasAdminRepository
             return null;
         }
 
-        var isBeta = forceBeta || DsmServiceJson.ReadBool(raw, "beta");
+        var isBeta = forceBeta || DsmServiceJson.ReadBool(raw, "beta", "is_beta");
         var source = DsmServiceJson.ReadString(raw, "source") ?? (isCommunity ? "community" : "syno");
         var isOfficial = string.Equals(source, "syno", StringComparison.OrdinalIgnoreCase);
         var version = DsmServiceJson.ReadString(raw, "version") ?? installed?.Version ?? string.Empty;
@@ -2542,13 +2592,16 @@ public sealed partial class DsmNasAdminRepository
             : null;
         var supportsQuick = isOfficial && topQuickFlag != false && infoBlQinst != false;
 
-        // 权威升级规则：优先 DSM available_operation.upgrade 显式候选；仅在旧版省略 available_operation 对象时按同通道版本差异回退。
+        // 权威升级规则：
+        // 1. 优先采信 DSM Package.list 返回的 available_operation.upgrade 显式候选；
+        // 2. 若 Server.list（含官方/社群源）中存在同通道且严格更新的版本（按 Synology 版本分段数值比较，绝不误判降级或 Beta），
+        //    即使 DSM 7 的 Package.list 返回空 available_operation:{} 也能准确归入「可更新」清单。
         var versionDiffers = isInstalled &&
                              !string.IsNullOrWhiteSpace(version) &&
                              !string.Equals(installed!.Version, version, StringComparison.OrdinalIgnoreCase);
         var hasUpgrade = explicitUpgrade
             ? versionDiffers
-            : (versionDiffers && !installed!.HasAvailableOperationObject && !isBeta);
+            : (versionDiffers && !isBeta && IsSynologyVersionNewer(version, installed!.Version));
 
         var categories = ReadStringArray(raw, "category");
         var (thumbnails, rawInlineIcon) = ExtractThumbnailsAndInlineIcon(raw, default);
@@ -2673,7 +2726,8 @@ public sealed partial class DsmNasAdminRepository
             ?? DsmServiceJson.ReadNullableBool(data, "install_reboot")
             ?? false;
 
-        var rawLicense = ReadMetaString("license");
+        // DSM 7.2.1 许可字段为英式拼写 licence，兼容美式 license。
+        var rawLicense = ReadMetaString("licence", "license");
         var license = string.IsNullOrWhiteSpace(rawLicense) ? null : SanitizePackageText(rawLicense);
 
         var (fields, hasUnsupported) = ParseWizardInstallPages(data, hasAdd ? add : default);
@@ -2748,6 +2802,21 @@ public sealed partial class DsmNasAdminRepository
                     return (fields, true);
                 }
 
+                // DSM install_pages 实际结构为 page.items[] -> item.subitems[]，同时向下兼容旧平铺 page.subitems[]。
+                if (DsmServiceJson.TryGetArray(page, out var pageItems, "items"))
+                {
+                    foreach (var groupItem in pageItems.EnumerateArray())
+                    {
+                        if (groupItem.ValueKind != JsonValueKind.Object) continue;
+                        if (!ParseWizardItemContainer(groupItem, fields))
+                        {
+                            return (fields, true);
+                        }
+                    }
+
+                    continue;
+                }
+
                 if (!DsmServiceJson.TryGetArray(page, out var subitems, "subitems"))
                 {
                     continue;
@@ -2756,67 +2825,9 @@ public sealed partial class DsmNasAdminRepository
                 foreach (var item in subitems.EnumerateArray())
                 {
                     if (item.ValueKind != JsonValueKind.Object) continue;
-
-                    if (DsmServiceJson.ReadBool(item, "hidden") ||
-                        DsmServiceJson.ReadBool(item, "disabled") ||
-                        HasNonEmptyProperty(item, "validator") ||
-                        HasNonEmptyProperty(item, "api_store"))
+                    if (!ParseSingleWizardField(item, item, fields))
                     {
                         return (fields, true);
-                    }
-
-                    var type = (DsmServiceJson.ReadString(item, "type") ?? string.Empty).Trim().ToLowerInvariant();
-                    var key = DsmServiceJson.ReadString(item, "key") ?? string.Empty;
-                    var desc = SanitizePackageText(DsmServiceJson.ReadString(item, "desc", "fieldLabel"));
-                    var defaultText = DsmServiceJson.ReadString(item, "defaultValue") ?? string.Empty;
-                    var defaultBool = DsmServiceJson.ReadBool(item, "defaultValue");
-                    var required = DsmServiceJson.ReadNullableBool(item, "allowBlank") == false;
-
-                    switch (type)
-                    {
-                        case "desc" or "description" or "label":
-                            fields.Add(new NasPackageWizardField(key, desc, NasPackageWizardFieldKind.Description, defaultText, false, false, []));
-                            break;
-                        case "textfield" or "text":
-                            if (string.IsNullOrWhiteSpace(key)) return (fields, true);
-                            var isPwd = string.Equals(DsmServiceJson.ReadString(item, "inputType"), "password", StringComparison.OrdinalIgnoreCase);
-                            fields.Add(new NasPackageWizardField(key, desc, isPwd ? NasPackageWizardFieldKind.Password : NasPackageWizardFieldKind.Text, defaultText, false, required, []));
-                            break;
-                        case "password":
-                            if (string.IsNullOrWhiteSpace(key)) return (fields, true);
-                            fields.Add(new NasPackageWizardField(key, desc, NasPackageWizardFieldKind.Password, defaultText, false, required, []));
-                            break;
-                        case "checkbox" or "toggle":
-                            if (string.IsNullOrWhiteSpace(key)) return (fields, true);
-                            fields.Add(new NasPackageWizardField(key, desc, NasPackageWizardFieldKind.Checkbox, string.Empty, defaultBool, false, []));
-                            break;
-                        case "singleselect" or "radio" or "combobox":
-                            if (string.IsNullOrWhiteSpace(key)) return (fields, true);
-                            var options = new List<NasPackageWizardOption>();
-                            if (DsmServiceJson.TryGetArray(item, out var optArr, "subitems", "store"))
-                            {
-                                foreach (var opt in optArr.EnumerateArray())
-                                {
-                                    var optVal = DsmServiceJson.ReadString(opt, "key", "value");
-                                    if (!string.IsNullOrWhiteSpace(optVal))
-                                    {
-                                        var rawOptLbl = SanitizePackageText(DsmServiceJson.ReadString(opt, "desc", "label", "name"));
-                                        var optLbl = string.IsNullOrWhiteSpace(rawOptLbl) ? optVal : rawOptLbl;
-                                        options.Add(new NasPackageWizardOption(optVal, optLbl));
-                                    }
-                                }
-                            }
-
-                            if (options.Count == 0)
-                            {
-                                return (fields, true);
-                            }
-
-                            var kind = type == "radio" ? NasPackageWizardFieldKind.Radio : NasPackageWizardFieldKind.Choice;
-                            fields.Add(new NasPackageWizardField(key, desc, kind, string.IsNullOrEmpty(defaultText) ? options[0].Value : defaultText, false, required, options));
-                            break;
-                        default:
-                            return (fields, true);
                     }
                 }
             }
@@ -2831,6 +2842,252 @@ public sealed partial class DsmNasAdminRepository
         {
             parsedDoc?.Dispose();
         }
+    }
+
+    private static bool HasUnsupportedValidator(JsonElement element)
+    {
+        if (!element.TryGetProperty("validator", out var val) || val.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            return false;
+        }
+
+        if (val.ValueKind == JsonValueKind.String)
+        {
+            return !string.IsNullOrWhiteSpace(val.GetString());
+        }
+
+        if (val.ValueKind == JsonValueKind.Object)
+        {
+            // 允许仅含基础长度/必填校验的静态 validator；存在自定义 JS 函数或正则时降级标记不支持。
+            return HasNonEmptyProperty(val, "fn") ||
+                   HasNonEmptyProperty(val, "regex") ||
+                   HasNonEmptyProperty(val, "vtype");
+        }
+
+        return false;
+    }
+
+    private static bool ParseWizardItemContainer(JsonElement groupItem, List<NasPackageWizardField> fields)
+    {
+        if (DsmServiceJson.ReadBool(groupItem, "hidden") ||
+            DsmServiceJson.ReadBool(groupItem, "disabled") ||
+            HasUnsupportedValidator(groupItem) ||
+            HasNonEmptyProperty(groupItem, "listeners") ||
+            HasNonEmptyProperty(groupItem, "api_store"))
+        {
+            return false;
+        }
+
+        var groupType = (DsmServiceJson.ReadString(groupItem, "type") ?? string.Empty).Trim().ToLowerInvariant();
+        if (groupType is "singleselect" or "radio" or "combobox")
+        {
+            return ParseSingleWizardField(groupItem, groupItem, fields);
+        }
+
+        if (DsmServiceJson.TryGetArray(groupItem, out var subitems, "subitems"))
+        {
+            foreach (var sub in subitems.EnumerateArray())
+            {
+                if (sub.ValueKind != JsonValueKind.Object) continue;
+                if (!ParseSingleWizardField(groupItem, sub, fields))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        return ParseSingleWizardField(groupItem, groupItem, fields);
+    }
+
+    private static bool ParseSingleWizardField(JsonElement container, JsonElement item, List<NasPackageWizardField> fields)
+    {
+        if (DsmServiceJson.ReadBool(item, "hidden") ||
+            DsmServiceJson.ReadBool(item, "disabled") ||
+            HasUnsupportedValidator(item) ||
+            HasNonEmptyProperty(item, "listeners") ||
+            HasNonEmptyProperty(item, "vtype") ||
+            HasNonEmptyProperty(item, "regex") ||
+            HasNonEmptyProperty(item, "api_store"))
+        {
+            return false;
+        }
+
+        var type = (DsmServiceJson.ReadString(item, "type")
+            ?? DsmServiceJson.ReadString(container, "type")
+            ?? string.Empty).Trim().ToLowerInvariant();
+        var key = DsmServiceJson.ReadString(item, "key") ?? string.Empty;
+        var desc = SanitizePackageText(DsmServiceJson.ReadString(item, "desc", "fieldLabel")
+            ?? DsmServiceJson.ReadString(container, "desc", "fieldLabel"));
+        var defaultText = DsmServiceJson.ReadString(item, "defaultValue") ?? string.Empty;
+        var defaultBool = DsmServiceJson.ReadBool(item, "defaultValue");
+        var allowBlank = DsmServiceJson.ReadNullableBool(item, "allowBlank");
+        if (allowBlank is null && item.TryGetProperty("validator", out var valObj) && valObj.ValueKind == JsonValueKind.Object)
+        {
+            allowBlank = DsmServiceJson.ReadNullableBool(valObj, "allowBlank");
+        }
+
+        var required = allowBlank == false;
+
+        switch (type)
+        {
+            case "desc" or "description" or "label":
+                fields.Add(new NasPackageWizardField(key, desc, NasPackageWizardFieldKind.Description, defaultText, false, false, []));
+                return true;
+            case "textfield" or "text":
+                if (string.IsNullOrWhiteSpace(key)) return false;
+                var isPwd = string.Equals(DsmServiceJson.ReadString(item, "inputType"), "password", StringComparison.OrdinalIgnoreCase);
+                fields.Add(new NasPackageWizardField(key, desc, isPwd ? NasPackageWizardFieldKind.Password : NasPackageWizardFieldKind.Text, defaultText, false, required, []));
+                return true;
+            case "password":
+                if (string.IsNullOrWhiteSpace(key)) return false;
+                fields.Add(new NasPackageWizardField(key, desc, NasPackageWizardFieldKind.Password, defaultText, false, required, []));
+                return true;
+            case "checkbox" or "toggle" or "multiselect":
+                if (string.IsNullOrWhiteSpace(key)) return false;
+                fields.Add(new NasPackageWizardField(key, desc, NasPackageWizardFieldKind.Checkbox, string.Empty, defaultBool, false, []));
+                return true;
+            case "singleselect" or "radio" or "combobox":
+                var options = new List<NasPackageWizardOption>();
+                var effectiveKey = key;
+                if (DsmServiceJson.TryGetArray(item, out var optArr, "subitems", "store"))
+                {
+                    foreach (var opt in optArr.EnumerateArray())
+                    {
+                        if (opt.ValueKind == JsonValueKind.Array && opt.GetArrayLength() >= 1)
+                        {
+                            // DSM combobox store 常见为二维数组 [["val", "Label"], ...]
+                            var v = opt[0].ValueKind == JsonValueKind.String ? opt[0].GetString() : opt[0].GetRawText();
+                            var l = opt.GetArrayLength() >= 2
+                                ? SanitizePackageText(opt[1].ValueKind == JsonValueKind.String ? opt[1].GetString() : opt[1].GetRawText())
+                                : string.Empty;
+                            if (!string.IsNullOrWhiteSpace(v))
+                            {
+                                options.Add(new NasPackageWizardOption(v, string.IsNullOrWhiteSpace(l) ? v : l));
+                            }
+                        }
+                        else if (opt.ValueKind == JsonValueKind.String)
+                        {
+                            var s = opt.GetString();
+                            if (!string.IsNullOrWhiteSpace(s))
+                            {
+                                options.Add(new NasPackageWizardOption(s, s));
+                            }
+                        }
+                        else if (opt.ValueKind == JsonValueKind.Object)
+                        {
+                            var optVal = DsmServiceJson.ReadString(opt, "key", "value");
+                            if (!string.IsNullOrWhiteSpace(optVal))
+                            {
+                                var rawOptLbl = SanitizePackageText(DsmServiceJson.ReadString(opt, "desc", "label", "name"));
+                                var optLbl = string.IsNullOrWhiteSpace(rawOptLbl) ? optVal : rawOptLbl;
+                                options.Add(new NasPackageWizardOption(optVal, optLbl));
+                                if (string.IsNullOrWhiteSpace(effectiveKey))
+                                {
+                                    effectiveKey = optVal;
+                                }
+
+                                if (DsmServiceJson.ReadBool(opt, "defaultValue") && string.IsNullOrEmpty(defaultText))
+                                {
+                                    defaultText = optVal;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(effectiveKey) || options.Count == 0)
+                {
+                    return false;
+                }
+
+                var kind = type is "radio" or "singleselect" ? NasPackageWizardFieldKind.Radio : NasPackageWizardFieldKind.Choice;
+                fields.Add(new NasPackageWizardField(effectiveKey, desc, kind, string.IsNullOrEmpty(defaultText) ? options[0].Value : defaultText, false, required, options));
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// 按 Synology 套件版本号分段数值比较（如 "2.2.2-3412" > "2.2.1-3406"、"1.10.0-100" > "1.9.9-999"）；
+    /// 仅当候选版本严格高于已安装版本时返回 true，防止把降级或开发前缀误判为可更新。
+    /// </summary>
+    internal static bool IsSynologyVersionNewer(string? candidateVersion, string? installedVersion)
+    {
+        if (string.IsNullOrWhiteSpace(candidateVersion) || string.IsNullOrWhiteSpace(installedVersion))
+        {
+            return false;
+        }
+
+        if (string.Equals(candidateVersion.Trim(), installedVersion.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        static List<(bool IsNum, long Num, string Text)> Tokenize(string v)
+        {
+            var tokens = new List<(bool, long, string)>();
+            var i = 0;
+            while (i < v.Length)
+            {
+                if (!char.IsLetterOrDigit(v[i]))
+                {
+                    i++;
+                    continue;
+                }
+
+                var start = i;
+                var isDigit = char.IsDigit(v[i]);
+                while (i < v.Length && char.IsDigit(v[i]) == isDigit && char.IsLetterOrDigit(v[i]))
+                {
+                    i++;
+                }
+
+                var seg = v[start..i];
+                if (isDigit && long.TryParse(seg, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n))
+                {
+                    tokens.Add((true, n, seg));
+                }
+                else
+                {
+                    tokens.Add((false, 0, seg));
+                }
+            }
+
+            return tokens;
+        }
+
+        var candTokens = Tokenize(candidateVersion.Trim());
+        var instTokens = Tokenize(installedVersion.Trim());
+        var count = Math.Max(candTokens.Count, instTokens.Count);
+        for (var i = 0; i < count; i++)
+        {
+            var hasC = i < candTokens.Count;
+            var hasI = i < instTokens.Count;
+            if (!hasC) return false;
+            if (!hasI) return candTokens[i].IsNum ? candTokens[i].Num > 0 : false;
+
+            var c = candTokens[i];
+            var inst = instTokens[i];
+            if (c.IsNum && inst.IsNum)
+            {
+                if (c.Num != inst.Num) return c.Num > inst.Num;
+            }
+            else if (c.IsNum != inst.IsNum)
+            {
+                // 数字段优先于预发布字母段（例如 1.0.0-1 > 1.0.0-beta）
+                return c.IsNum;
+            }
+            else
+            {
+                var cmp = StringComparer.OrdinalIgnoreCase.Compare(c.Text, inst.Text);
+                if (cmp != 0) return cmp > 0;
+            }
+        }
+
+        return false;
     }
 
     private static string BuildDefaultExtraValuesJson(IReadOnlyList<NasPackageWizardField> fields)

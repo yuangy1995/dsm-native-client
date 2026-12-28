@@ -33,6 +33,7 @@ public sealed partial class LoginView : UserControl
     private Guid? _connectingProfileId;
     private int _selectionLoadVersion;
     private bool _isConnecting;
+    private bool _isExternalConnecting;
     private bool _syncingSelectors;
     private CancellationTokenSource? _connectCts;
     private bool _ownsConnectCts;
@@ -101,17 +102,23 @@ public sealed partial class LoginView : UserControl
 
     private void OnConnectionProgressChanged(object? sender, ConnectionProgressEventArgs e)
     {
-        if (!_isConnecting && !ConnectingOverlay.IsVisible)
+        // ConnectionProgressChanged 可能在 ConfigureAwait(false) 后的后台线程触发，
+        // 严禁在 Dispatcher.UIThread.Post 之前读取 ConnectingOverlay.IsVisible 等 Avalonia UI 属性，
+        // 否则启动自动登录期间会抛出 InvalidOperationException 跨线程访问异常。
+        Dispatcher.UIThread.Post(() =>
         {
-            return;
-        }
+            if (!_isConnecting && !_isExternalConnecting && !ConnectingOverlay.IsVisible)
+            {
+                return;
+            }
 
-        if (_connectingProfileId is { } targetId && e.ProfileId != targetId)
-        {
-            return;
-        }
+            if (_connectingProfileId is { } targetId && e.ProfileId != targetId)
+            {
+                return;
+            }
 
-        Dispatcher.UIThread.Post(() => ApplyConnectionStage(e.Stage));
+            ApplyConnectionStage(e.Stage);
+        });
     }
 
     private async void LoginView_Loaded(object? sender, RoutedEventArgs e)
@@ -473,14 +480,15 @@ public sealed partial class LoginView : UserControl
         _connectCts?.Cancel();
     }
 
-    public void SetExternalConnectingOverlay(bool visible, string? targetName = null, CancellationTokenSource? externalCts = null)
+    public void SetExternalConnectingOverlay(bool visible, string? targetName = null, CancellationTokenSource? externalCts = null, Guid? targetProfileId = null)
     {
         if (visible)
         {
             CancelAndDisposeOwnedConnectCts();
             _connectCts = externalCts;
             _ownsConnectCts = false;
-            _connectingProfileId = null;
+            _isExternalConnecting = true;
+            _connectingProfileId = targetProfileId;
             ConnectButton.IsEnabled = false;
             SetConnectingOverlay(true, targetName, LocalizationService.Current.GetString("LoginConnectingStatus"));
         }
@@ -496,6 +504,12 @@ public sealed partial class LoginView : UserControl
                 {
                     _connectCts = null;
                 }
+            }
+
+            _isExternalConnecting = false;
+            if (!_isConnecting)
+            {
+                _connectingProfileId = null;
             }
 
             ConnectButton.IsEnabled = true;

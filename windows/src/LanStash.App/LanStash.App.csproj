@@ -19,6 +19,7 @@
     <PackageReference Include="Avalonia" Version="12.1.6" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.6" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.6" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3719.77" />
     <PackageReference Include="Semi.Avalonia" Version="12.1.0.2" />
     <InternalsVisibleTo Include="LanStash.Tests" />
   </ItemGroup>
@@ -34,4 +35,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
+  <!-- 仅使用原生 CoreWebView2（通过 Avalonia NativeControlHost 托管），排除未使用的 WPF/WinForms 包装以避免 WindowsBase 版本冲突告警 -->
+  <Target Name="ExcludeUnusedWebView2UiWrappers" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf' Or '%(Filename)' == 'Microsoft.Web.WebView2.WinForms'" />
+    </ItemGroup>
+  </Target>
 </Project>

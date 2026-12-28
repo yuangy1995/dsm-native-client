@@ -670,14 +670,15 @@
       <!-- 侧边栏宽度拖拽分割条 -->
       <GridSplitter Grid.Column="1" Width="4" Background="Transparent" ResizeDirection="Columns" />
 
-      <!-- 右侧全高 16px 圆角主内容卡片 -->
+      <!-- 右侧全高 16px 圆角主内容卡片（微阴影浮层提升视觉层次） -->
       <Border Grid.Column="2"
               Margin="4,0,12,12"
               CornerRadius="16"
               ClipToBounds="True"
               Background="{DynamicResource LanStashContentBrush}"
               BorderBrush="{DynamicResource LanStashEdgeBrush}"
-              BorderThickness="1">
+              BorderThickness="1"
+              BoxShadow="0 6 24 0 #140F172A">
         <ContentControl x:Name="WorkspaceContentHost" />
       </Border>
     </Grid>

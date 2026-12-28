@@ -1,5 +1,5 @@
 <!-- doc-role: platform-integration -->
-<!-- last-reviewed: 2026-12-26 -->
+<!-- last-reviewed: 2026-12-28 -->
 
 # 平台集成与恢复边界
 
@@ -38,7 +38,7 @@ Windows 使用独立的 CrossNas、PhotosUpload/PhotosManagement、DownloadActio
 
 ## 虚拟机控制台
 
-控制台只允许固定虚拟机、单窗口来源与必要资源；精确路径见[VMM接口](../api/discovery/endpoints/vmm-internal.md#控制台)。Apple 使用非持久WebKit，Android 使用隔离系统内置 `WebView`（`@JavascriptInterface` + `evaluateJavascript`，`shouldInterceptRequest` 对非白名单请求返回合成 `403` 空响应阻断网络穿透，并支持 RFB Type 4 快捷键转发）；HTTP/WSS 均由原生传输沿原会话与证书读取，网页无 NAS 凭据且不能直接联网。Windows 系统信任连接使用隔离 WebView2 并只向固定页面安装一次 Secure/HttpOnly Cookie；固定指纹连接改用原生资源/WSS 桥，不向网页安装 Cookie，不能靠 WebView 证书错误事件冒充指纹检查。
+控制台只允许固定虚拟机、单窗口来源与必要资源；精确路径见[VMM接口](../api/discovery/endpoints/vmm-internal.md#控制台)。Apple 使用非持久WebKit，Android 使用隔离系统内置 `WebView`（`@JavascriptInterface` + `evaluateJavascript`，`shouldInterceptRequest` 对非白名单请求返回合成 `403` 空响应阻断网络穿透，并支持 RFB Type 4 快捷键转发）；Windows 使用独立临时目录隔离 WebView2（`WebResourceRequested` 对非白名单请求返回合成 `403`、`PostWebMessageAsString` 校验页面来源与原生 4 MiB 上行队列限额，并支持 RFB Type 4 `Ctrl+Alt+Del`）；各端 HTTP/WSS 均由原生传输沿原会话与证书读取，网页无 NAS 凭据且不能直接联网，QuickConnect 中继强制系统信任不放行固定指纹。
 
 原生桥保留NAS CSP并阻止其他来源、frame/object/worker和重定向；语言JSON只读桥不是通用代理。Apple/Android启动HTML限4 MiB、其他静态资源8 MiB、语言1 MiB，画面按256 KiB有序交付，输入单条1 MiB/队列4 MiB；Apple单条原生消息上限32 MiB，Android接收缓冲32 MiB/4帧是在OkHttp完整帧回调后检查，不能宣称分配前保护。关闭、退出账号、切换账号、移动退到后台会停止连接，丢弃迟到结果；重连须主动重新准备原目标，不自动重发输入。窗口缓存由对应宿主清理；Windows等待自己的浏览进程退出后删除其独立目录。Apple现有连接配置只提供主机/端口根地址，策略层的别名测试不等于已提供非根门户入口。
 

@@ -9,11 +9,19 @@
     <Style Selector="Border.photo-tile">
       <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="BorderThickness" Value="2.5" />
-      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="CornerRadius" Value="12" />
       <Setter Property="Background" Value="{DynamicResource LanStashPreviewCanvasBrush}" />
+      <Setter Property="BoxShadow" Value="0 2 8 0 #0D0F172A" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.15" />
+          <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.18" />
+        </Transitions>
+      </Setter>
     </Style>
     <Style Selector="Border.photo-tile:pointerover">
       <Setter Property="BorderBrush" Value="{DynamicResource LanStashSelectionBorderBrush}" />
+      <Setter Property="BoxShadow" Value="0 6 18 0 #220F172A" />
     </Style>
     <Style Selector="Border.photo-tile.selected">
       <Setter Property="BorderBrush" Value="{DynamicResource LanStashAccentFillBrush}" />
@@ -51,6 +59,9 @@
     </Style>
     <Style Selector="Border.photo-tile:pointerover Button.tile-select-btn">
       <Setter Property="Opacity" Value="0.92" />
+    </Style>
+    <Style Selector="ScrollViewer.selection-mode Button.tile-select-btn">
+      <Setter Property="Opacity" Value="0.78" />
     </Style>
     <Style Selector="Border.photo-tile.selected Button.tile-select-btn">
       <Setter Property="Opacity" Value="1" />
@@ -113,17 +124,21 @@
           <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
 
-        <!-- 左：4 分区胶囊 + 仅在多空间可用时显示的空间切换器 -->
+        <!-- 左：4 分区精致分段轨道 + 仅在多空间可用时显示的空间切换器 -->
         <StackPanel x:Name="PhotosNavPanel"
                     Grid.Row="0"
                     Grid.Column="0"
                     Orientation="Horizontal"
-                    Spacing="4"
+                    Spacing="6"
                     VerticalAlignment="Center">
-          <Button x:Name="TabTimelineBtn" Classes="mac-pill-tab photos-nav-tab active" Tag="Timeline" Content="{l10n:Loc PhotosTabTimelineBtn.Content}" Click="TabPill_Click" AutomationProperties.AutomationId="PhotosTabTimeline" />
-          <Button x:Name="TabFoldersBtn" Classes="mac-pill-tab photos-nav-tab" Tag="Folders" Content="{l10n:Loc PhotosTabFoldersBtn.Content}" Click="TabPill_Click" AutomationProperties.AutomationId="PhotosTabFolders" />
-          <Button x:Name="TabAlbumsBtn" Classes="mac-pill-tab photos-nav-tab" Tag="Albums" Content="{l10n:Loc PhotosTabAlbumsBtn.Content}" Click="TabPill_Click" AutomationProperties.AutomationId="PhotosTabAlbums" />
-          <Button x:Name="TabSharingBtn" Classes="mac-pill-tab photos-nav-tab" Tag="Sharing" Content="{l10n:Loc PhotosTabSharingLabel}" Click="TabPill_Click" AutomationProperties.AutomationId="PhotosTabSharing" />
+          <Border Classes="mac-segment-track">
+            <StackPanel Orientation="Horizontal" Spacing="2">
+              <Button x:Name="TabTimelineBtn" Classes="mac-pill-tab photos-nav-tab active" Tag="Timeline" Content="{l10n:Loc PhotosTabTimelineBtn.Content}" Click="TabPill_Click" AutomationProperties.AutomationId="PhotosTabTimeline" />
+              <Button x:Name="TabFoldersBtn" Classes="mac-pill-tab photos-nav-tab" Tag="Folders" Content="{l10n:Loc PhotosTabFoldersBtn.Content}" Click="TabPill_Click" AutomationProperties.AutomationId="PhotosTabFolders" />
+              <Button x:Name="TabAlbumsBtn" Classes="mac-pill-tab photos-nav-tab" Tag="Albums" Content="{l10n:Loc PhotosTabAlbumsBtn.Content}" Click="TabPill_Click" AutomationProperties.AutomationId="PhotosTabAlbums" />
+              <Button x:Name="TabSharingBtn" Classes="mac-pill-tab photos-nav-tab" Tag="Sharing" Content="{l10n:Loc PhotosTabSharingLabel}" Click="TabPill_Click" AutomationProperties.AutomationId="PhotosTabSharing" />
+            </StackPanel>
+          </Border>
 
           <!-- 严格按 UI_GUIDELINES_ZH：仅当个人空间与共享空间同时可用时才显示，使用“我的照片 / 共享照片” -->
           <Border x:Name="SpaceSwitcherPanel"
@@ -161,28 +176,44 @@
           <TextBox x:Name="SearchBox"
                    Classes="mac-search"
                    HorizontalAlignment="Stretch"
-                   Padding="10,0,28,0"
+                   Padding="10,0,54,0"
                    PlaceholderText="{l10n:Loc PhotosSearchBox.PlaceholderText}"
                    KeyDown="SearchBox_KeyDown"
                    TextChanged="SearchBox_TextChanged"
                    AutomationProperties.AutomationId="PhotosSearchBox" />
-          <Button x:Name="ClearSearchButton"
-                  IsVisible="False"
-                  Classes="mac-ghost"
-                  Width="22"
-                  Height="22"
-                  MinWidth="22"
-                  MinHeight="22"
-                  Padding="0"
-                  Margin="0,0,4,0"
-                  HorizontalAlignment="Right"
-                  VerticalAlignment="Center"
-                  Click="ClearSearchButton_Click"
-                  ToolTip.Tip="{l10n:Loc FilesClearSearchTooltip}"
-                  AutomationProperties.AutomationId="PhotosClearSearchButton"
-                  AutomationProperties.Name="{l10n:Loc FilesClearSearchTooltip}">
-            <PathIcon Width="10" Height="10" Data="{x:Static icons:MacIcons.Close}" />
-          </Button>
+          <StackPanel Orientation="Horizontal"
+                      Spacing="2"
+                      Margin="0,0,4,0"
+                      HorizontalAlignment="Right"
+                      VerticalAlignment="Center">
+            <Button x:Name="ClearSearchButton"
+                    IsVisible="False"
+                    Classes="mac-ghost"
+                    Width="22"
+                    Height="22"
+                    MinWidth="22"
+                    MinHeight="22"
+                    Padding="0"
+                    Click="ClearSearchButton_Click"
+                    ToolTip.Tip="{l10n:Loc FilesClearSearchTooltip}"
+                    AutomationProperties.AutomationId="PhotosClearSearchButton"
+                    AutomationProperties.Name="{l10n:Loc FilesClearSearchTooltip}">
+              <PathIcon Width="10" Height="10" Data="{x:Static icons:MacIcons.Close}" />
+            </Button>
+            <Button x:Name="SubmitSearchButton"
+                    Classes="mac-ghost"
+                    Width="22"
+                    Height="22"
+                    MinWidth="22"
+                    MinHeight="22"
+                    Padding="0"
+                    Click="SubmitSearchButton_Click"
+                    ToolTip.Tip="{l10n:Loc ChatSearchAction}"
+                    AutomationProperties.AutomationId="PhotosSubmitSearchButton"
+                    AutomationProperties.Name="{l10n:Loc ChatSearchAction}">
+              <PathIcon Width="11" Height="11" Data="{x:Static icons:MacIcons.Search}" />
+            </Button>
+          </StackPanel>
         </Grid>
 
         <!-- 右：高级筛选切换 + 上传菜单 + 新建 + 刷新 -->
@@ -288,6 +319,20 @@
         </WrapPanel>
 
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <!-- 显式多选模式开关：正常态单击照片直接预览，开启多选/框选/点角标后单击逐张勾选 -->
+          <Button x:Name="ToggleSelectionModeButton"
+                  Classes="mac-pill"
+                  MinHeight="26"
+                  Padding="10,3"
+                  Click="ToggleSelectionModeButton_Click"
+                  ToolTip.Tip="{l10n:Loc PhotosSelectModeTooltip}"
+                  AutomationProperties.AutomationId="PhotosSelectModeButton">
+            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+              <PathIcon Width="11" Height="11" Data="{x:Static icons:MacIcons.Check}" />
+              <TextBlock Text="{l10n:Loc PhotosSelectModeButton}" FontSize="12" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
           <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <TextBlock Text="{l10n:Loc PhotosSortLabel}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
             <ComboBox x:Name="SortOrderCombo"
@@ -525,8 +570,8 @@
       </Grid>
     </Border>
 
-    <!-- Row 4: 主内容区（5 大状态 + 时间线虚拟化分组网格 + 文件夹/相册/智能分类/共享交互卡片 + 悬浮批量栏 + 拖放提示） -->
-    <Grid Grid.Row="4" Margin="14,8,14,4">
+    <!-- Row 4: 主内容区（5 大状态 + 时间线虚拟化分组网格 + 框选浮层 + 文件夹/相册/智能分类/共享交互卡片 + 悬浮批量栏 + 拖放提示） -->
+    <Grid x:Name="PhotosMainContentGrid" Grid.Row="4" Margin="14,8,14,4" Background="Transparent">
       <!-- 状态 1：加载中 -->
       <StackPanel x:Name="LoadingPanel" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
         <ProgressBar IsIndeterminate="True" Width="200" Height="4" />
@@ -559,7 +604,9 @@
       <!-- 状态 5A：照片时间线 / 相册内 / 文件夹内分页虚拟化网格 -->
       <ScrollViewer x:Name="PhotosScrollViewer"
                     IsVisible="False"
+                    Background="Transparent"
                     VerticalScrollBarVisibility="Auto"
+                    PointerPressed="PhotosScrollViewer_PointerPressed"
                     ScrollChanged="PhotosScrollViewer_ScrollChanged">
         <StackPanel Spacing="12" Margin="0,0,0,76">
           <!-- 文件夹内顶部的子文件夹卡片区（含真实目录封面缩略图） -->
@@ -672,6 +719,7 @@
                                 Cursor="Hand"
                                 Tag="{Binding}"
                                 PointerPressed="PhotoTile_PointerPressed"
+                                PointerReleased="PhotoTile_PointerReleased"
                                 DoubleTapped="PhotoTile_DoubleTapped">
                           <Grid>
                             <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
@@ -787,6 +835,8 @@
       <!-- 状态 5B：相册（智能分类 + 用户相册）/ 人物（圆形头像）/ 地点 / 主题 / 标签 / 共享 / 照片收集 交互卡片视图 -->
       <ScrollViewer x:Name="CollectionsScrollViewer"
                     IsVisible="False"
+                    Background="Transparent"
+                    PointerPressed="CollectionsScrollViewer_PointerPressed"
                     VerticalScrollBarVisibility="Auto">
         <StackPanel Spacing="18" Margin="0,4,0,24">
           <!-- 智能分类区（仅在 Albums 根页显示：最近添加 / 人物 / 地点 / 标签 / 视频 / 主题） -->
@@ -932,6 +982,9 @@
           </StackPanel>
         </StackPanel>
       </ScrollViewer>
+
+      <!-- 橡皮筋框选浮层（半透明蓝色选框，不拦截点击） -->
+      <Canvas x:Name="PhotosMarqueeCanvas" IsHitTestVisible="False" />
 
       <!-- 底部悬浮批量操作条（多选 >=1 项时显示） -->
       <Border x:Name="BatchActionBar"

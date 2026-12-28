@@ -42,19 +42,21 @@
       </Grid>
     </Border>
 
-    <!-- 6 个交互分区胶囊导航栏 -->
+    <!-- 6 个交互分区精致分段轨道导航栏 -->
     <Border Grid.Row="1"
             Padding="18,10"
             BorderBrush="{DynamicResource LanStashSeparatorBrush}"
             BorderThickness="0,0,0,1">
-      <WrapPanel Orientation="Horizontal">
-        <Button x:Name="PaneOverviewBtn" Classes="mac-pill-tab active" Margin="0,0,8,4" Tag="Overview" Content="{l10n:Loc ContainerPaneOverview}" Click="PaneTab_Click" AutomationProperties.AutomationId="ContainerPaneOverviewBtn" />
-        <Button x:Name="PaneContainersBtn" Classes="mac-pill-tab" Margin="0,0,8,4" Tag="Containers" Content="{l10n:Loc ContainersPaneContainers.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="ContainerPaneContainersBtn" />
-        <Button x:Name="PaneImagesBtn" Classes="mac-pill-tab" Margin="0,0,8,4" Tag="Images" Content="{l10n:Loc ContainersPaneImages.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="ContainerPaneImagesBtn" />
-        <Button x:Name="PaneNetworksBtn" Classes="mac-pill-tab" Margin="0,0,8,4" Tag="Networks" Content="{l10n:Loc ContainersPaneNetworks.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="ContainerPaneNetworksBtn" />
-        <Button x:Name="PaneProjectsBtn" Classes="mac-pill-tab" Margin="0,0,8,4" Tag="Projects" Content="{l10n:Loc ContainersPaneProjects.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="ContainerPaneProjectsBtn" />
-        <Button x:Name="PaneEventsBtn" Classes="mac-pill-tab" Margin="0,0,0,4" Tag="Events" Content="{l10n:Loc ContainerPaneEvents}" Click="PaneTab_Click" AutomationProperties.AutomationId="ContainerPaneEventsBtn" />
-      </WrapPanel>
+      <Border Classes="mac-segment-track">
+        <WrapPanel Orientation="Horizontal">
+          <Button x:Name="PaneOverviewBtn" Classes="mac-pill-tab active" Margin="0,0,2,0" Tag="Overview" Content="{l10n:Loc ContainerPaneOverview}" Click="PaneTab_Click" AutomationProperties.AutomationId="ContainerPaneOverviewBtn" />
+          <Button x:Name="PaneContainersBtn" Classes="mac-pill-tab" Margin="0,0,2,0" Tag="Containers" Content="{l10n:Loc ContainersPaneContainers.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="ContainerPaneContainersBtn" />
+          <Button x:Name="PaneImagesBtn" Classes="mac-pill-tab" Margin="0,0,2,0" Tag="Images" Content="{l10n:Loc ContainersPaneImages.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="ContainerPaneImagesBtn" />
+          <Button x:Name="PaneNetworksBtn" Classes="mac-pill-tab" Margin="0,0,2,0" Tag="Networks" Content="{l10n:Loc ContainersPaneNetworks.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="ContainerPaneNetworksBtn" />
+          <Button x:Name="PaneProjectsBtn" Classes="mac-pill-tab" Margin="0,0,2,0" Tag="Projects" Content="{l10n:Loc ContainersPaneProjects.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="ContainerPaneProjectsBtn" />
+          <Button x:Name="PaneEventsBtn" Classes="mac-pill-tab" Tag="Events" Content="{l10n:Loc ContainerPaneEvents}" Click="PaneTab_Click" AutomationProperties.AutomationId="ContainerPaneEventsBtn" />
+        </WrapPanel>
+      </Border>
     </Border>
 
     <!-- 上下文敏感操作栏（按当前分区动态显示，避免跨页灰置占位） -->
@@ -421,11 +423,12 @@
         </StackPanel>
       </ScrollViewer>
 
-      <!-- 2. 容器列表（完整右键菜单 + 主题响应状态点） -->
+      <!-- 2. 容器列表（完整右键菜单 + 双击查看详情 + 主题响应状态点） -->
       <ListBox x:Name="ContainersList"
                IsVisible="False"
                Background="Transparent"
                SelectionChanged="ContainersList_SelectionChanged"
+               DoubleTapped="ContainersList_DoubleTapped"
                AutomationProperties.AutomationId="ContainerListBox">
         <ListBox.ItemTemplate>
           <DataTemplate>

@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using LanStash.App.Common;
 using LanStash.App.Localization;
 using LanStash.App.Services;
@@ -49,6 +50,7 @@ public sealed partial class ChatWorkspaceView : UserControl, IDisposable
     private readonly Dictionary<string, Bitmap> _thumbnailCache = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _thumbGate = new(4, 4);
     private readonly DsmChatRealtimeClient _realtimeClient;
+    private readonly ChatVoicePlayerService _voicePlayer = new();
 
     private CancellationTokenSource? _realtimeCts;
     private CancellationTokenSource? _thumbCts;
@@ -116,6 +118,7 @@ public sealed partial class ChatWorkspaceView : UserControl, IDisposable
         LocalizationService.Current.LanguageChanged -= OnLanguageChanged;
 
         StopRealtime();
+        _voicePlayer.Dispose();
         CancelThumbnails();
         DisposeCachedThumbnails();
         _thumbGate.Dispose();
@@ -142,6 +145,7 @@ public sealed partial class ChatWorkspaceView : UserControl, IDisposable
     private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {
         StopRealtime();
+        _voicePlayer.Stop();
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)
@@ -519,6 +523,7 @@ public sealed partial class ChatWorkspaceView : UserControl, IDisposable
         }
 
         _channelSwitchGeneration++;
+        _voicePlayer.Stop();
         _activeChannel = next;
         _hasOlderMessages = false;
         _isNearBottom = true;
@@ -800,12 +805,20 @@ public sealed partial class ChatWorkspaceView : UserControl, IDisposable
     private void PopulatePosts(IReadOnlyList<ChatPost> orderedPosts)
     {
         var selectedIds = _posts.Where(static p => p.IsSelected).Select(static p => p.PostId).ToHashSet(StringComparer.Ordinal);
-        _posts.Clear();
-
         var currentUser = _workspace?.SavedProfile.UsernameHint;
+        var showSenderLabel = _activeChannel?.IsGroup == true;
         DateTimeOffset? prevTime = null;
+        ChatPost? prevVisiblePost = null;
+
+        var desired = new List<ChatPostItem>(orderedPosts.Count);
         foreach (var post in orderedPosts)
         {
+            // 二次兜底过滤空系统/机器人辅助记录，彻底避免空白或占位气泡。
+            if (!ChatPostDisplayRules.ShouldDisplayPost(post))
+            {
+                continue;
+            }
+
             var curTime = ChatTimeFormatter.ToLocalDateTime(post.CreatedAt);
             string? divider = null;
             if (curTime is not null &&
@@ -814,16 +827,150 @@ public sealed partial class ChatWorkspaceView : UserControl, IDisposable
                 divider = ChatTimeFormatter.FormatTimeDivider(post.CreatedAt);
             }
 
-            prevTime = curTime;
-            var item = new ChatPostItem(post, _users, currentUser, divider, _isMultiSelectMode)
+            var groupedWithPrev = string.IsNullOrEmpty(divider) &&
+                                  prevVisiblePost is not null &&
+                                  prevVisiblePost.CreatorId == post.CreatorId &&
+                                  prevTime is not null &&
+                                  curTime is not null &&
+                                  (curTime.Value - prevTime.Value).TotalMinutes < 5;
+
+            var item = new ChatPostItem(
+                post,
+                _users,
+                currentUser,
+                divider,
+                _isMultiSelectMode,
+                isGroupedWithPrevious: groupedWithPrev,
+                showSenderLabel: showSenderLabel)
             {
                 IsSelected = selectedIds.Contains(post.PostId),
             };
-            _posts.Add(item);
+            desired.Add(item);
+
+            prevTime = curTime;
+            prevVisiblePost = item.IsSystemNotice ? null : post;
         }
 
+        // 同会话实时刷新时就地差量合并，避免整表 Clear 导致滚动跳动与文本选区丢失。
+        var sameChannel = _posts.Count > 0 && desired.Count > 0 &&
+                          string.Equals(_posts[0].ChannelId, desired[0].ChannelId, StringComparison.Ordinal);
+        if (!sameChannel)
+        {
+            _posts.Clear();
+            foreach (var item in desired)
+            {
+                _posts.Add(item);
+            }
+        }
+        else
+        {
+            var desiredIds = desired.Select(static d => d.PostId).ToHashSet(StringComparer.Ordinal);
+            for (var i = _posts.Count - 1; i >= 0; i--)
+            {
+                if (!desiredIds.Contains(_posts[i].PostId))
+                {
+                    _posts.RemoveAt(i);
+                }
+            }
+
+            for (var i = 0; i < desired.Count; i++)
+            {
+                var next = desired[i];
+                if (i < _posts.Count && string.Equals(_posts[i].PostId, next.PostId, StringComparison.Ordinal))
+                {
+                    if (!IsEquivalentPostItem(_posts[i], next))
+                    {
+                        _posts[i] = next;
+                    }
+                    else
+                    {
+                        _posts[i].IsSelectionMode = _isMultiSelectMode;
+                        _posts[i].IsSelected = next.IsSelected;
+                    }
+
+                    continue;
+                }
+
+                var existingIdx = -1;
+                for (var j = i + 1; j < _posts.Count; j++)
+                {
+                    if (string.Equals(_posts[j].PostId, next.PostId, StringComparison.Ordinal))
+                    {
+                        existingIdx = j;
+                        break;
+                    }
+                }
+
+                if (existingIdx >= 0)
+                {
+                    var existing = _posts[existingIdx];
+                    _posts.Move(existingIdx, i);
+                    if (!IsEquivalentPostItem(existing, next))
+                    {
+                        _posts[i] = next;
+                    }
+                    else
+                    {
+                        existing.IsSelectionMode = _isMultiSelectMode;
+                        existing.IsSelected = next.IsSelected;
+                    }
+                }
+                else
+                {
+                    _posts.Insert(i, next);
+                }
+            }
+        }
+
+        _voicePlayer.RebindActiveItem(_posts);
         UpdateMultiSelectBarText();
         StartLoadingThumbnails(_posts.ToArray());
+    }
+
+    private static bool IsEquivalentPostItem(ChatPostItem a, ChatPostItem b)
+    {
+        if (!string.Equals(a.Message, b.Message, StringComparison.Ordinal) ||
+            a.IsPinned != b.IsPinned ||
+            a.IsEdited != b.IsEdited ||
+            a.IsDeleted != b.IsDeleted ||
+            a.HasReminder != b.HasReminder ||
+            a.ThreadReplyCount != b.ThreadReplyCount ||
+            a.IsGroupedWithPrevious != b.IsGroupedWithPrevious ||
+            !string.Equals(a.TimeDividerText, b.TimeDividerText, StringComparison.Ordinal) ||
+            a.Attachments.Count != b.Attachments.Count ||
+            a.Reactions.Count != b.Reactions.Count ||
+            a.HasPoll != b.HasPoll)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < a.Reactions.Count; i++)
+        {
+            if (a.Reactions[i] != b.Reactions[i])
+            {
+                return false;
+            }
+        }
+
+        if (a.Poll is not null && b.Poll is not null)
+        {
+            if (a.Poll.IsClosed != b.Poll.IsClosed ||
+                !string.Equals(a.Poll.MetaSummary, b.Poll.MetaSummary, StringComparison.Ordinal) ||
+                a.Poll.Choices.Count != b.Poll.Choices.Count)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < a.Poll.Choices.Count; i++)
+            {
+                if (a.Poll.Choices[i] != b.Poll.Choices[i])
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     private void RebuildPostItemsFromCurrentPosts()
@@ -870,7 +1017,12 @@ public sealed partial class ChatWorkspaceView : UserControl, IDisposable
         {
             foreach (var att in post.Attachments)
             {
-                if (!att.IsImage)
+                if (!att.IsImage && !att.IsVideo)
+                {
+                    continue;
+                }
+
+                if (att.HasThumbnail)
                 {
                     continue;
                 }
@@ -901,52 +1053,88 @@ public sealed partial class ChatWorkspaceView : UserControl, IDisposable
             await _thumbGate.WaitAsync(ct);
             entered = true;
 
-            Stream stream;
-            try
+            byte[]? payload = null;
+            var decodeHintName = "thumb.jpg";
+            var repo = AppRuntimeServices.Current.ChatRepository;
+            var profile = _workspace.ActiveConnectionProfile;
+            var caps = _workspace.Capabilities;
+            var session = _workspace.Session;
+
+            foreach (var thumbType in new[] { "sm", "lg" })
             {
-                stream = await AppRuntimeServices.Current.ChatRepository.OpenAttachmentStreamAsync(
-                    _workspace.ActiveConnectionProfile, _workspace.Capabilities, _workspace.Session,
-                    attachment.PostId, attachment.FileId, thumbnail: true, thumbnailType: "sm", ct: ct);
+                try
+                {
+                    await using var thumbStream = await repo.OpenAttachmentStreamAsync(
+                        profile, caps, session,
+                        attachment.PostId, attachment.FileId, thumbnail: true, thumbnailType: thumbType, ct: ct);
+                    using var ms = new MemoryStream();
+                    await thumbStream.CopyToAsync(ms, ct);
+                    var bytes = ms.ToArray();
+                    if (bytes.Length > 0)
+                    {
+                        payload = bytes;
+                        break;
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch
+                {
+                }
             }
-            catch (OperationCanceledException)
+
+            // 图片附件若服务端无缩略图，回退拉取原图流并走统一解码器（含 WIC HEIC/WebP 支持）；视频不下载整文件作缩略图。
+            if (payload is null && attachment.IsImage)
             {
-                throw;
-            }
-            catch
-            {
-                // 若部分图片（如 .jfif）缩略图端点失败，则回退原图流生成预览。
-                stream = await AppRuntimeServices.Current.ChatRepository.OpenAttachmentStreamAsync(
-                    _workspace.ActiveConnectionProfile, _workspace.Capabilities, _workspace.Session,
+                await using var rawStream = await repo.OpenAttachmentStreamAsync(
+                    profile, caps, session,
                     attachment.PostId, attachment.FileId, thumbnail: false, ct: ct);
+                using var ms = new MemoryStream();
+                await rawStream.CopyToAsync(ms, ct);
+                payload = ms.ToArray();
+                decodeHintName = attachment.FileName;
             }
 
-            await using (stream)
+            if (payload is not { Length: > 0 })
             {
-                using var ms = new MemoryStream();
-                await stream.CopyToAsync(ms, ct);
-                ms.Position = 0;
-                var bitmap = new Bitmap(ms);
-
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (_disposed || ct.IsCancellationRequested)
+                    if (!_disposed)
                     {
-                        bitmap.Dispose();
-                        return;
-                    }
-
-                    if (_thumbnailCache.TryGetValue(cacheKey, out var existing))
-                    {
-                        bitmap.Dispose();
-                        attachment.Thumbnail = existing;
-                    }
-                    else
-                    {
-                        _thumbnailCache[cacheKey] = bitmap;
-                        attachment.Thumbnail = bitmap;
+                        attachment.ThumbnailFailed = true;
                     }
                 });
+                return;
             }
+
+            var decoded = await AnimatedImageDecoder.DecodeAsync(payload, decodeHintName, ct);
+            var bitmap = decoded.PrimaryFrame;
+            for (var i = 1; i < decoded.Frames.Count; i++)
+            {
+                decoded.Frames[i].Dispose();
+            }
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_disposed || ct.IsCancellationRequested)
+                {
+                    bitmap.Dispose();
+                    return;
+                }
+
+                if (_thumbnailCache.TryGetValue(cacheKey, out var existing))
+                {
+                    bitmap.Dispose();
+                    attachment.Thumbnail = existing;
+                }
+                else
+                {
+                    _thumbnailCache[cacheKey] = bitmap;
+                    attachment.Thumbnail = bitmap;
+                }
+            });
         }
         catch (OperationCanceledException)
         {
@@ -1367,6 +1555,27 @@ public sealed partial class ChatWorkspaceView : UserControl, IDisposable
 
     private void MessageSelectionCheck_Click(object? sender, RoutedEventArgs e) => UpdateMultiSelectBarText();
 
+    private void MessageRow_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!_isMultiSelectMode ||
+            !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed ||
+            sender is not Border { DataContext: ChatPostItem item })
+        {
+            return;
+        }
+
+        // 点击行内复选框或按钮时由控件本身处理，其余区域点击即切换勾选状态。
+        if (e.Source is Visual src &&
+            src.GetSelfAndVisualAncestors().Any(static v => v is CheckBox or Button))
+        {
+            return;
+        }
+
+        item.IsSelected = !item.IsSelected;
+        UpdateMultiSelectBarText();
+        e.Handled = true;
+    }
+
     private void UpdateMultiSelectBarText()
     {
         var count = _posts.Count(static p => p.IsSelected);
@@ -1491,6 +1700,40 @@ public sealed partial class ChatWorkspaceView : UserControl, IDisposable
     {
         if (_workspace is null || _hostWindow is null || _activeChannel is null || !TryExtractPostItem(sender, out var item))
         {
+            return;
+        }
+
+        // 从悬浮动作栏按钮触发时使用轻量级就地 Flyout 气泡，避免重量级模态框打断聊天流。
+        if (sender is Control anchor && sender is not MenuItem)
+        {
+            var flyout = new Flyout { Placement = PlacementMode.Top };
+            var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+            foreach (var emoji in ChatDialogs.DefaultQuickEmojis)
+            {
+                var captured = emoji;
+                var btn = new Button
+                {
+                    Classes = { "mac-ghost" },
+                    Content = emoji,
+                    Width = 34,
+                    Height = 34,
+                    Padding = new Thickness(0),
+                    FontSize = 17,
+                    HorizontalContentAlignment = HorizontalAlignment.Center,
+                    VerticalContentAlignment = VerticalAlignment.Center,
+                };
+                btn.Click += async (_, _) =>
+                {
+                    flyout.Hide();
+                    var alreadyMine = item.Reactions.Any(r =>
+                        string.Equals(r.Emoji, captured, StringComparison.Ordinal) && r.SelectedByMe);
+                    await ToggleReactionAsync(item.PostId, captured, alreadyMine);
+                };
+                strip.Children.Add(btn);
+            }
+
+            flyout.Content = strip;
+            flyout.ShowAt(anchor);
             return;
         }
 
@@ -1760,6 +2003,52 @@ public sealed partial class ChatWorkspaceView : UserControl, IDisposable
         }
 
         await ChatDialogs.ShowImageLightboxDialogAsync(_hostWindow, _workspace, att);
+    }
+
+    private async void AttachmentVideoPlay_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_workspace is null || _hostWindow is null || sender is not Button { Tag: ChatAttachmentItem att })
+        {
+            return;
+        }
+
+        _voicePlayer.Stop();
+        await ChatDialogs.ShowVideoPlayerDialogAsync(_hostWindow, _workspace, att);
+    }
+
+    private void AttachmentVoicePlay_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_workspace is null || sender is not Button { Tag: ChatAttachmentItem att })
+        {
+            return;
+        }
+
+        _ = _voicePlayer.ToggleAsync(_workspace, att);
+    }
+
+    private void VoiceWaveformBar_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_workspace is null || sender is not Button { Tag: ChatWaveformBarItem bar })
+        {
+            return;
+        }
+
+        if (!bar.Owner.IsVoicePlaying && bar.Owner.PlaybackProgress <= 0.001)
+        {
+            _ = _voicePlayer.ToggleAsync(_workspace, bar.Owner);
+        }
+        else
+        {
+            _voicePlayer.Seek(bar.Owner, bar.SeekFraction);
+        }
+    }
+
+    private void AttachmentVoiceSpeed_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: ChatAttachmentItem att })
+        {
+            _voicePlayer.CycleSpeed(att);
+        }
     }
 
     private async void AttachmentDownload_Click(object? sender, RoutedEventArgs e)

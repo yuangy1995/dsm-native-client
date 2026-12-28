@@ -133,6 +133,12 @@ public sealed partial class DsmFileRepository
         {
             foreach (var item in arr.EnumerateArray())
             {
+                var itemErr = (int)ReadLong(item, "error");
+                if (itemErr != 0)
+                {
+                    throw DsmErrorMapper.MapDsmCode(itemErr, DsmErrorContext.FileStation, Guid.NewGuid());
+                }
+
                 if (ParseShareLink(item) is { } parsed)
                 {
                     return parsed;
@@ -294,7 +300,8 @@ public sealed partial class DsmFileRepository
         using var client = clientFactory(profile);
         await client.SendJsonAsync(
             profile, cap.Path, cap.Name, "delete", 3, cap.RequestFormat,
-            new Dictionary<string, string> { ["id"] = FormatStringParam(cap.RequestFormat, linkId) },
+            // 对齐 macOS 与 files.md：Sharing.delete v3 要求 id 为字符串数组。
+            new Dictionary<string, string> { ["id"] = JsonSerializer.Serialize(new[] { linkId }) },
             session, errorContext: DsmErrorContext.FileStation, cancellationToken: ct).ConfigureAwait(false);
 
         return new MutationResult(MutationResultStatus.ConfirmedSuccess, "file.share_delete", true, true, new MutationResultCounts(1, 0, 0));
@@ -364,8 +371,11 @@ public sealed partial class DsmFileRepository
         var parameters = new Dictionary<string, string>
         {
             ["file_path"] = FormatStringParam(cap.RequestFormat, archivePath),
+            ["offset"] = "0",
+            ["limit"] = "500",
             ["sort_by"] = FormatStringParam(cap.RequestFormat, "name"),
             ["sort_direction"] = FormatStringParam(cap.RequestFormat, "asc"),
+            ["item_id"] = (itemId ?? -1).ToString(CultureInfo.InvariantCulture),
         };
         if (!string.IsNullOrEmpty(password))
         {
@@ -375,11 +385,6 @@ public sealed partial class DsmFileRepository
         if (!string.IsNullOrWhiteSpace(codepage))
         {
             parameters["codepage"] = FormatStringParam(cap.RequestFormat, codepage.Trim());
-        }
-
-        if (itemId is { } parentItemId)
-        {
-            parameters["item_id"] = parentItemId.ToString(CultureInfo.InvariantCulture);
         }
 
         using var client = clientFactory(profile);
@@ -953,8 +958,13 @@ public sealed partial class DsmFileRepository
     {
         var cap = capabilities.Require("SYNO.FileStation.VFS.Profile", 1, 1);
         using var client = clientFactory(profile);
+        // 对齐 macOS：DSM 7.2.1 省略 protocol="all" 时 VFS.Profile.list 会持续挂起直至超时。
         var data = await client.SendJsonAsync(
             profile, cap.Path, cap.Name, "list", 1, cap.RequestFormat,
+            new Dictionary<string, string>
+            {
+                ["protocol"] = FormatStringParam(cap.RequestFormat, "all"),
+            },
             session: session, errorContext: DsmErrorContext.FileStation, cancellationToken: ct).ConfigureAwait(false);
 
         var list = new List<VfsProfileItem>();
@@ -1033,6 +1043,10 @@ public sealed partial class DsmFileRepository
         }
 
         var cap = capabilities.Require("SYNO.FileStation.VFS.Profile", 1, 1);
+        var normalizedUriPath = request.Protocol.Equals("dav", StringComparison.OrdinalIgnoreCase) ||
+                                request.Protocol.Equals("davs", StringComparison.OrdinalIgnoreCase)
+            ? (request.UriPath ?? string.Empty).TrimStart('/')
+            : (request.UriPath ?? string.Empty);
         var parameters = new Dictionary<string, string>
         {
             ["protocol"] = FormatStringParam(cap.RequestFormat, request.Protocol),
@@ -1041,7 +1055,7 @@ public sealed partial class DsmFileRepository
             ["alias"] = FormatStringParam(cap.RequestFormat, request.Alias),
             ["account"] = FormatStringParam(cap.RequestFormat, request.Account),
             ["codepage"] = FormatStringParam(cap.RequestFormat, request.Codepage),
-            ["uri_path"] = FormatStringParam(cap.RequestFormat, request.UriPath),
+            ["uri_path"] = FormatStringParam(cap.RequestFormat, normalizedUriPath),
             ["max_connection"] = request.UsesOneConnection ? "1" : "0",
         };
 

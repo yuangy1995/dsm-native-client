@@ -151,23 +151,35 @@ public sealed partial class DsmNasAdminRepository
             succeeded++;
         }
 
-        if (update.SsdpEnabled is not null || update.BonjourEnabled is not null || update.TimeMachineEnabled is not null)
+        var hasWebDsmCap = capabilities.TryFind("SYNO.Core.Web.DSM", out var webCapRaw);
+
+        // DSM 7.2.1 实测：Time Machine 走 SYNO.Core.FileServ.ServiceDiscovery.set (enable_smb_time_machine)，
+        // SSDP / Bonjour (Avahi) 与 HTTP/HTTPS 端口同属 SYNO.Core.Web.DSM.set v2。
+        if (update.TimeMachineEnabled is not null ||
+            (!hasWebDsmCap && (update.SsdpEnabled is not null || update.BonjourEnabled is not null)))
         {
             var cap = capabilities.Require("SYNO.Core.FileServ.ServiceDiscovery", 1, 1);
             var p = new Dictionary<string, string>();
-            if (update.SsdpEnabled is { } ssdp) p["enable_ssdp"] = ssdp ? "true" : "false";
-            if (update.BonjourEnabled is { } bonjour) p["enable_bonjour"] = bonjour ? "true" : "false";
-            if (update.TimeMachineEnabled is { } tm) p["enable_bonjour_timemachine"] = tm ? "true" : "false";
+            if (update.TimeMachineEnabled is { } tm) p["enable_smb_time_machine"] = tm ? "true" : "false";
+            if (!hasWebDsmCap)
+            {
+                if (update.SsdpEnabled is { } ssdp) p["enable_ssdp"] = ssdp ? "true" : "false";
+                if (update.BonjourEnabled is { } bonjour) p["enable_bonjour"] = bonjour ? "true" : "false";
+            }
+
             await client.SendJsonAsync(profile, cap.Path, cap.Name, "set", 1, cap.RequestFormat, p, session, cancellationToken: ct).ConfigureAwait(false);
             succeeded++;
         }
 
-        if (update.DsmHttpPort is not null || update.DsmHttpsPort is not null)
+        if (update.DsmHttpPort is not null || update.DsmHttpsPort is not null ||
+            (hasWebDsmCap && (update.SsdpEnabled is not null || update.BonjourEnabled is not null)))
         {
             var cap = capabilities.Require("SYNO.Core.Web.DSM", 1, 2);
             var p = new Dictionary<string, string>();
             if (update.DsmHttpPort is { } hp) p["http_port"] = hp.ToString(CultureInfo.InvariantCulture);
             if (update.DsmHttpsPort is { } hsp) p["https_port"] = hsp.ToString(CultureInfo.InvariantCulture);
+            if (update.SsdpEnabled is { } ssdp) p["enable_ssdp"] = ssdp ? "true" : "false";
+            if (update.BonjourEnabled is { } bonjour) p["enable_avahi"] = bonjour ? "true" : "false";
             await client.SendJsonAsync(profile, cap.Path, cap.Name, "set", cap.SelectedVersion!.Value, cap.RequestFormat, p, session, cancellationToken: ct).ConfigureAwait(false);
             succeeded++;
         }
@@ -277,13 +289,19 @@ public sealed partial class DsmNasAdminRepository
         {
             ["enable"] = desired.ProxyEnabled ? "true" : "false",
             ["http_host"] = DsmServiceJson.EncodeString(cap.RequestFormat, desired.HttpProxyHost ?? string.Empty),
-            // 实测 Network.Proxy 端口在启用与禁用态下均为数字字符串。
-            ["http_port"] = DsmServiceJson.EncodeString(cap.RequestFormat, desired.HttpProxyPort is > 0 ? desired.HttpProxyPort.Value.ToString(CultureInfo.InvariantCulture) : string.Empty),
             ["https_host"] = DsmServiceJson.EncodeString(cap.RequestFormat, desired.HttpsProxyHost ?? string.Empty),
-            ["https_port"] = DsmServiceJson.EncodeString(cap.RequestFormat, desired.HttpsProxyPort is > 0 ? desired.HttpsProxyPort.Value.ToString(CultureInfo.InvariantCulture) : string.Empty),
             ["auth_enabled"] = desired.ProxyAuthEnabled ? "true" : "false",
             ["bypass_local"] = desired.BypassLocal ? "true" : "false",
         };
+        if (desired.ProxyEnabled && desired.HttpProxyPort is > 0)
+        {
+            p["http_port"] = desired.HttpProxyPort.Value.ToString(CultureInfo.InvariantCulture);
+        }
+
+        if (desired.ProxyEnabled && desired.HttpsProxyPort is > 0)
+        {
+            p["https_port"] = desired.HttpsProxyPort.Value.ToString(CultureInfo.InvariantCulture);
+        }
         if (desired.ProxyAuthEnabled && !string.IsNullOrEmpty(desired.ProxyUsername))
         {
             p["proxy_user"] = DsmServiceJson.EncodeString(cap.RequestFormat, desired.ProxyUsername);
@@ -505,30 +523,34 @@ public sealed partial class DsmNasAdminRepository
             return new MutationResult(MutationResultStatus.ConfirmedFailure, "nas.ethernet_save", false, false, new MutationResultCounts(0, 1, 0), MutationErrorCategory.Validation);
         }
 
+        // SYNO.Core.Network.Ethernet.set 仅支持 v1 且要求 configs JSON 数组包裹单网卡配置对象。
         var cap = capabilities.Require("SYNO.Core.Network.Ethernet", 1, 2);
-        var p = new Dictionary<string, string>
+        var cfg = new Dictionary<string, object>
         {
-            ["ifname"] = DsmServiceJson.EncodeString(cap.RequestFormat, desired.Id),
-            ["use_dhcp"] = desired.DhcpEnabled ? "true" : "false",
-            ["is_default_gateway"] = desired.IsDefaultGateway == true ? "true" : "false",
-            ["mtu"] = desired.Mtu!.Value.ToString(CultureInfo.InvariantCulture),
-            ["enable_vlan"] = desired.VlanEnabled == true ? "true" : "false",
+            ["ifname"] = desired.Id,
+            ["use_dhcp"] = desired.DhcpEnabled,
+            ["is_default_gateway"] = desired.IsDefaultGateway == true,
+            ["mtu"] = desired.Mtu!.Value,
+            ["enable_vlan"] = desired.VlanEnabled == true,
         };
         if (!desired.DhcpEnabled)
         {
-            p["ip"] = DsmServiceJson.EncodeString(cap.RequestFormat, desired.IpAddress!);
-            p["mask"] = DsmServiceJson.EncodeString(cap.RequestFormat, desired.SubnetMask!);
-            p["gateway"] = DsmServiceJson.EncodeString(cap.RequestFormat, desired.Gateway!);
-            p["dns"] = DsmServiceJson.EncodeString(cap.RequestFormat, desired.Dns!);
+            cfg["ip"] = desired.IpAddress!;
+            cfg["mask"] = desired.SubnetMask!;
+            cfg["gateway"] = desired.Gateway!;
+            cfg["dns"] = desired.Dns!;
         }
 
         if (desired.VlanEnabled == true && desired.VlanId is { } vlan)
         {
-            p["vlan_id"] = vlan.ToString(CultureInfo.InvariantCulture);
+            cfg["vlan_id"] = vlan;
         }
 
         using var client = clientFactory(profile);
-        await client.SendJsonAsync(profile, cap.Path, cap.Name, "set", cap.SelectedVersion!.Value, cap.RequestFormat, p, session, cancellationToken: ct).ConfigureAwait(false);
+        await client.SendJsonAsync(
+            profile, cap.Path, cap.Name, "set", 1, cap.RequestFormat,
+            new Dictionary<string, string> { ["configs"] = JsonSerializer.Serialize(new[] { cfg }) },
+            session, cancellationToken: ct).ConfigureAwait(false);
         return new MutationResult(MutationResultStatus.ConfirmedSuccess, "nas.ethernet_save", true, true, new MutationResultCounts(1, 0, 0));
     }
 
@@ -547,7 +569,7 @@ public sealed partial class DsmNasAdminRepository
             {
                 var d = await client.SendJsonAsync(profile, beepCap.Path, beepCap.Name, "get", 1, beepCap.RequestFormat, session: session, cancellationToken: ct).ConfigureAwait(false);
                 beepFan = DsmServiceJson.ReadNullableBool(d, "fan_fail");
-                beepVol = DsmServiceJson.ReadNullableBool(d, "volume_crash");
+                beepVol = DsmServiceJson.ReadNullableBool(d, "volume_or_cache_crash", "volume_crash");
             }
             catch { }
         }
@@ -584,7 +606,7 @@ public sealed partial class DsmNasAdminRepository
             try
             {
                 var d = await client.SendJsonAsync(profile, ledCap.Path, ledCap.Name, "get", 1, ledCap.RequestFormat, session: session, cancellationToken: ct).ConfigureAwait(false);
-                led = DsmServiceJson.ReadNullableInt(d, "brightness", "value");
+                led = DsmServiceJson.ReadNullableInt(d, "led_brightness", "brightness", "value");
             }
             catch { }
         }
@@ -630,7 +652,7 @@ public sealed partial class DsmNasAdminRepository
             var cap = capabilities.Require("SYNO.Core.Hardware.BeepControl", 1, 1);
             var p = new Dictionary<string, string>();
             if (update.BeepOnFanFail is { } bf) p["fan_fail"] = bf ? "true" : "false";
-            if (update.BeepOnVolumeCrash is { } bv) p["volume_crash"] = bv ? "true" : "false";
+            if (update.BeepOnVolumeCrash is { } bv) p["volume_or_cache_crash"] = bv ? "true" : "false";
             await client.SendJsonAsync(profile, cap.Path, cap.Name, "set", 1, cap.RequestFormat, p, session, cancellationToken: ct).ConfigureAwait(false);
             succeeded++;
         }
@@ -671,8 +693,17 @@ public sealed partial class DsmNasAdminRepository
         if (update.LedBrightness is { } led)
         {
             var cap = capabilities.Require("SYNO.Core.Hardware.Led.Brightness", 1, 1);
-            await client.SendJsonAsync(profile, cap.Path, cap.Name, "set", 1, cap.RequestFormat,
-                new Dictionary<string, string> { ["brightness"] = led.ToString(CultureInfo.InvariantCulture) }, session, cancellationToken: ct).ConfigureAwait(false);
+            await client.SendJsonAsync(profile, cap.Path, cap.Name, "set_current_brightness", 1, cap.RequestFormat,
+                new Dictionary<string, string> { ["led_brightness"] = led.ToString(CultureInfo.InvariantCulture) }, session, cancellationToken: ct).ConfigureAwait(false);
+            try
+            {
+                await client.SendJsonAsync(profile, cap.Path, cap.Name, "update", 1, cap.RequestFormat, session: session, cancellationToken: ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                // 部分机型在 set_current_brightness 后无需或不支持 update 提交。
+            }
+
             succeeded++;
         }
 
@@ -796,6 +827,20 @@ public sealed partial class DsmNasAdminRepository
             new Dictionary<string, string> { ["enable_zram"] = enableZram ? "true" : "false" },
             session, cancellationToken: ct).ConfigureAwait(false);
 
+        if (capabilities.TryFind("SYNO.Core.Hardware.NeedReboot", out var rebootCap))
+        {
+            try
+            {
+                await client.SendJsonAsync(
+                    profile, rebootCap.Path, rebootCap.Name, "set", 1, rebootCap.RequestFormat,
+                    session: session, cancellationToken: ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                // 仅标记需重启提示，不阻断 ZRAM 保存结果。
+            }
+        }
+
         var after = await GetZramSettingsAsync(profile, capabilities, session, ct).ConfigureAwait(false);
         return after.Enabled == enableZram
             ? new MutationResult(MutationResultStatus.ConfirmedSuccess, "nas.zram_save", true, true, new MutationResultCounts(1, 0, 0))
@@ -908,9 +953,9 @@ public sealed partial class DsmNasAdminRepository
                 var d = await client.SendJsonAsync(profile, abCap.Path, abCap.Name, "get", 1, abCap.RequestFormat, session: session, cancellationToken: ct).ConfigureAwait(false);
                 autoBlock = DsmServiceJson.ReadNullableBool(d, "enable");
                 attempts = DsmServiceJson.ReadNullableInt(d, "attempts");
-                withinMin = DsmServiceJson.ReadNullableInt(d, "attempts_within_min", "within_min");
-                autoBlockExp = DsmServiceJson.ReadNullableBool(d, "enable_expire");
+                withinMin = DsmServiceJson.ReadNullableInt(d, "within_mins", "attempts_within_min", "within_min");
                 expireDays = DsmServiceJson.ReadNullableInt(d, "expire_day");
+                autoBlockExp = DsmServiceJson.ReadNullableBool(d, "enable_expire") ?? (expireDays is > 0);
             }
             catch { }
         }
@@ -979,9 +1024,16 @@ public sealed partial class DsmNasAdminRepository
             var p = new Dictionary<string, string>();
             if (update.AutoBlockEnabled is { } en) p["enable"] = en ? "true" : "false";
             if (update.AutoBlockAttempts is { } att) p["attempts"] = att.ToString(CultureInfo.InvariantCulture);
-            if (update.AutoBlockWithinMinutes is { } min) p["attempts_within_min"] = min.ToString(CultureInfo.InvariantCulture);
-            if (update.AutoBlockExpirationEnabled is { } exp) p["enable_expire"] = exp ? "true" : "false";
-            if (update.AutoBlockExpireDays is { } days) p["expire_day"] = days.ToString(CultureInfo.InvariantCulture);
+            if (update.AutoBlockWithinMinutes is { } min) p["within_mins"] = min.ToString(CultureInfo.InvariantCulture);
+            if (update.AutoBlockExpirationEnabled == false)
+            {
+                p["expire_day"] = "0";
+            }
+            else if (update.AutoBlockExpireDays is { } days)
+            {
+                p["expire_day"] = days.ToString(CultureInfo.InvariantCulture);
+            }
+
             await client.SendJsonAsync(profile, cap.Path, cap.Name, "set", 1, cap.RequestFormat, p, session, cancellationToken: ct).ConfigureAwait(false);
             succeeded++;
         }
@@ -1030,7 +1082,7 @@ public sealed partial class DsmNasAdminRepository
                             var st = await client.SendJsonAsync(profile, applyCap.Path, applyCap.Name, "status", 1, applyCap.RequestFormat,
                                 new Dictionary<string, string> { ["task_id"] = DsmServiceJson.EncodeString(applyCap.RequestFormat, taskId) },
                                 session, cancellationToken: ct).ConfigureAwait(false);
-                            if (DsmServiceJson.ReadBool(st, "finished", "finish"))
+                            if (DsmServiceJson.ReadBool(st, "finished", "finish", "success"))
                             {
                                 break;
                             }
@@ -1043,8 +1095,8 @@ public sealed partial class DsmNasAdminRepository
                         try
                         {
                             await client.SendJsonAsync(profile, applyCap.Path, applyCap.Name, "stop", 1, applyCap.RequestFormat,
-                                new Dictionary<string, string> { ["task_id"] = DsmServiceJson.EncodeString(applyCap.RequestFormat, taskId) },
-                                session, cancellationToken: CancellationToken.None).ConfigureAwait(false);
+                                parameters: null,
+                                session: session, cancellationToken: CancellationToken.None).ConfigureAwait(false);
                         }
                         catch { }
                     }
@@ -1053,7 +1105,10 @@ public sealed partial class DsmNasAdminRepository
             else
             {
                 var fwCap = capabilities.Require("SYNO.Core.Security.Firewall", 1, 1);
-                var p = new Dictionary<string, string> { ["enable_firewall"] = fwEn ? "true" : "false" };
+                var p = new Dictionary<string, string>
+                {
+                    ["set_type"] = DsmServiceJson.EncodeString(fwCap.RequestFormat, fwEn ? "enable" : "disable"),
+                };
                 if (!string.IsNullOrWhiteSpace(update.FirewallProfileName))
                 {
                     p["profile_name"] = DsmServiceJson.EncodeString(fwCap.RequestFormat, update.FirewallProfileName);
@@ -1150,7 +1205,7 @@ public sealed partial class DsmNasAdminRepository
         var p = new Dictionary<string, string>();
         if (!string.IsNullOrWhiteSpace(server))
         {
-            p["server"] = DsmServiceJson.EncodeString(cap.RequestFormat, server.Trim());
+            p["servers"] = JsonSerializer.Serialize(new[] { server.Trim() });
         }
 
         using var client = clientFactory(profile);

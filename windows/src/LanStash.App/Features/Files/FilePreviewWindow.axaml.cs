@@ -42,6 +42,7 @@ public sealed partial class FilePreviewWindow : Window
     private readonly ScaleTransform _imageScaleTransform = new(1, 1);
     private readonly RotateTransform _imageRotateTransform = new(0);
     private readonly TranslateTransform _imageTranslateTransform = new(0, 0);
+    private AnimatedImagePlayer? _animatedImagePlayer;
     private int _currentIndex;
     private CancellationTokenSource? _loadCts;
 
@@ -55,6 +56,8 @@ public sealed partial class FilePreviewWindow : Window
     private double _panOriginY;
 
     private PdfDocument? _pdfDocument;
+    private Bitmap? _pdfPageBitmap;
+    private CancellationTokenSource? _pdfRenderCts;
     private int _pdfPageIndex;
     private double _pdfZoom = 1.25;
 
@@ -90,11 +93,28 @@ public sealed partial class FilePreviewWindow : Window
 
         InitializeComponent();
         AttachImageTransformGroup();
+        _animatedImagePlayer = new AnimatedImagePlayer(PreviewImage);
+        _animatedImagePlayer.PlaybackStateChanged += (_, _) => UpdateAnimPlaybackUi();
+        VideoPlayerControl.EscapePressed += (_, _) => Close();
+        VideoPlayerControl.NavigatePrevRequested += (_, _) =>
+        {
+            if (PrevFileButton.IsVisible) PrevFileButton_Click(this, new RoutedEventArgs());
+        };
+        VideoPlayerControl.NavigateNextRequested += (_, _) =>
+        {
+            if (NextFileButton.IsVisible) NextFileButton_Click(this, new RoutedEventArgs());
+        };
         Closing += FilePreviewWindow_Closing;
         Closed += (_, _) =>
         {
             _loadCts?.Cancel();
             _loadCts?.Dispose();
+            _pdfRenderCts?.Cancel();
+            _pdfRenderCts?.Dispose();
+            DisposePdfPageBitmap();
+            _animatedImagePlayer?.Dispose();
+            AudioPlayerControl.Dispose();
+            VideoPlayerControl.Dispose();
             _pdfDocument = null;
         };
 
@@ -153,7 +173,7 @@ public sealed partial class FilePreviewWindow : Window
                     break;
             }
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (IsCancellationError(ex, ct))
         {
         }
         catch (Exception ex)
@@ -162,12 +182,34 @@ public sealed partial class FilePreviewWindow : Window
         }
         finally
         {
-            LoadingPanel.IsVisible = false;
+            if (!ct.IsCancellationRequested)
+            {
+                LoadingPanel.IsVisible = false;
+            }
+        }
+    }
+
+    private static bool IsCancellationError(Exception ex, CancellationToken ct) =>
+        ct.IsCancellationRequested ||
+        ex is OperationCanceledException ||
+        ex is AppErrorException { Category: AppErrorCategory.Cancelled };
+
+    private void DisposePdfPageBitmap()
+    {
+        PdfPageImage.Source = null;
+        if (_pdfPageBitmap is not null)
+        {
+            _pdfPageBitmap.Dispose();
+            _pdfPageBitmap = null;
         }
     }
 
     private void ResetVisualStateForNewItem(FileItem item)
     {
+        _pdfRenderCts?.Cancel();
+        _pdfRenderCts?.Dispose();
+        _pdfRenderCts = null;
+        DisposePdfPageBitmap();
         _pdfDocument = null;
         _pdfPageIndex = 0;
         _pdfZoom = 1.25;
@@ -186,13 +228,19 @@ public sealed partial class FilePreviewWindow : Window
         PreviewNoticeBanner.IsVisible = false;
 
         ImageToolbarPanel.IsVisible = false;
+        AnimPlayPauseButton.IsVisible = false;
         PdfToolbarPanel.IsVisible = false;
         TextToolbarPanel.IsVisible = false;
+
+        _animatedImagePlayer?.StopAndDisposeAsset();
+        AudioPlayerControl.StopAndRelease();
+        VideoPlayerControl.StopPlayback();
 
         ImageViewport.IsVisible = false;
         PdfScrollViewer.IsVisible = false;
         OfficeReadOnlyPanel.IsVisible = false;
-        MediaPlayerPanel.IsVisible = false;
+        AudioPlayerControl.IsVisible = false;
+        VideoPlayerFrame.IsVisible = false;
         TextEditorBox.IsVisible = false;
         FallbackCardPanel.IsVisible = false;
         FallbackOpenExternalButton.IsVisible = false;
@@ -254,7 +302,7 @@ public sealed partial class FilePreviewWindow : Window
         }
     }
 
-    // ==================== 图片预览（含 .jfif / 缩放 / 拖拽 / 旋转） ====================
+    // ==================== 图片与动图预览（含 GIF / 动态 WebP / HEIC / .jfif / 缩放 / 拖拽 / 旋转） ====================
 
     private async Task LoadImageAsync(FileItem item, CancellationToken ct)
     {
@@ -273,45 +321,100 @@ public sealed partial class FilePreviewWindow : Window
 
         using var mem = new MemoryStream();
         await stream.CopyToAsync(mem, ct);
-        mem.Position = 0;
+        var rawBytes = mem.ToArray();
+        if (ct.IsCancellationRequested)
+        {
+            return;
+        }
 
-        Bitmap bitmap;
+        DecodedImageAsset asset;
+        var usedServerFallback = false;
         try
         {
-            bitmap = new Bitmap(mem);
+            asset = await AnimatedImageDecoder.DecodeAsync(rawBytes, item.Name, ct);
         }
-        catch
+        catch (OperationCanceledException)
         {
-            // HEIC / 特殊编码图片回退至 NAS 生成的高清缩略图。
-            var thumbBytes = await AppRuntimeServices.Current.FileRepository.GetThumbnailAsync(
-                _workspace.ActiveConnectionProfile,
-                _workspace.Capabilities,
-                _workspace.Session,
-                item.Path,
-                "large",
-                ct);
-            if (thumbBytes is not { Length: > 0 })
+            throw;
+        }
+        catch (Exception decodeEx)
+        {
+            // HEIC / RAW / 特殊编码图片在系统缺少编解码器时回退至 NAS 生成的高清缩略图。
+            byte[]? thumbBytes = null;
+            try
+            {
+                thumbBytes = await AppRuntimeServices.Current.FileRepository.GetThumbnailAsync(
+                    _workspace.ActiveConnectionProfile,
+                    _workspace.Capabilities,
+                    _workspace.Session,
+                    item.Path,
+                    "large",
+                    ct);
+            }
+            catch (OperationCanceledException)
             {
                 throw;
             }
+            catch
+            {
+            }
 
-            using var thumbMs = new MemoryStream(thumbBytes);
-            bitmap = new Bitmap(thumbMs);
+            if (thumbBytes is not { Length: > 0 })
+            {
+                if (decodeEx is UnsupportedImageCodecException)
+                {
+                    await CacheRawPreviewFileAsync(item, rawBytes, ct);
+                    ShowFallbackCard(LocalizationService.Current.GetString("PreviewHeicMissingCodecMessage"), allowExternal: true);
+                    return;
+                }
+
+                throw;
+            }
+
+            asset = await AnimatedImageDecoder.DecodeAsync(thumbBytes, "thumb.jpg", ct);
+            usedServerFallback = decodeEx is UnsupportedImageCodecException;
         }
 
         if (ct.IsCancellationRequested)
         {
-            bitmap.Dispose();
+            asset.Dispose();
             return;
         }
 
-        PreviewImage.Source = bitmap;
+        _animatedImagePlayer?.SetAsset(asset, autoPlay: true);
         PreviewImage.Stretch = Stretch.Uniform;
         ImageViewport.IsVisible = true;
         ImageToolbarPanel.IsVisible = true;
         UpdateImageZoomUi();
+        UpdateAnimPlaybackUi();
+        if (usedServerFallback)
+        {
+            ShowNoticeBanner(LocalizationService.Current.GetString("PreviewHeicFallbackNotice"));
+        }
 
-        FooterInfoText.Text = $"{bitmap.PixelSize.Width} × {bitmap.PixelSize.Height} · {DisplayFormatters.FormatBytes(item.Size)} · {DisplayFormatters.FormatUnixSeconds(item.Time?.ModifiedTime ?? 0)}";
+        var frameSuffix = asset.IsAnimated
+            ? $" · {LocalizationService.Current.Format("MediaPlayerAnimatedFramesFormat", asset.Frames.Count)}"
+            : string.Empty;
+        FooterInfoText.Text = $"{asset.PixelWidth} × {asset.PixelHeight}{frameSuffix} · {DisplayFormatters.FormatBytes(item.Size)} · {DisplayFormatters.FormatUnixSeconds(item.Time?.ModifiedTime ?? 0)}";
+    }
+
+    private void UpdateAnimPlaybackUi()
+    {
+        var isAnimated = _animatedImagePlayer?.IsAnimated == true;
+        AnimPlayPauseButton.IsVisible = isAnimated;
+        if (!isAnimated || _animatedImagePlayer is null)
+        {
+            return;
+        }
+
+        AnimPlayPauseIcon.Data = MacIcons.Parse(_animatedImagePlayer.IsPlaying ? MacIcons.Pause : MacIcons.Play);
+        AnimBadgeText.Text = LocalizationService.Current.GetString(
+            _animatedImagePlayer.IsPlaying ? "MediaPlayerPauseAction" : "MediaPlayerPlayAction");
+    }
+
+    private void AnimPlayPauseButton_Click(object? sender, RoutedEventArgs e)
+    {
+        _animatedImagePlayer?.TogglePlayPause();
     }
 
     private void AttachImageTransformGroup()
@@ -373,6 +476,36 @@ public sealed partial class FilePreviewWindow : Window
     {
         _imageRotationDegrees = (_imageRotationDegrees + 90) % 360;
         ApplyImageTransforms();
+    }
+
+    private async Task CacheRawPreviewFileAsync(FileItem item, byte[] rawBytes, CancellationToken ct)
+    {
+        try
+        {
+            var cacheDir = AppPaths.PreviewCacheDirectory;
+            Directory.CreateDirectory(cacheDir);
+            var key = $"{_workspace?.Owner.ProfileId:D}:{item.Path}:{item.Size}";
+            var prefix = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..16].ToLowerInvariant();
+            var safeName = string.Join("_", item.Name.Split(Path.GetInvalidFileNameChars()));
+            var targetPath = Path.Combine(cacheDir, $"file_{prefix}_{safeName}");
+            await File.WriteAllBytesAsync(targetPath, rawBytes, ct);
+            _cachedLocalPath = targetPath;
+            AppPaths.CleanupPreviewCache();
+        }
+        catch
+        {
+        }
+    }
+
+    private void ImageViewport_DoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (!ImageViewport.IsVisible)
+        {
+            return;
+        }
+
+        ImageFitToggleButton_Click(sender, new RoutedEventArgs());
+        e.Handled = true;
     }
 
     private void ImageViewport_PointerWheelChanged(object? sender, PointerWheelEventArgs e)
@@ -457,18 +590,26 @@ public sealed partial class FilePreviewWindow : Window
             PdfScrollViewer.IsVisible = true;
             await RenderCurrentPdfPageAsync(ct);
         }
+        catch (Exception ex) when (IsCancellationError(ex, ct))
+        {
+        }
         catch
         {
             ShowFallbackCard(LocalizationService.Current.GetString("FilesPreviewPdfFallbackError"), allowExternal: true);
         }
     }
 
-    private async Task RenderCurrentPdfPageAsync(CancellationToken ct)
+    private async Task RenderCurrentPdfPageAsync(CancellationToken outerCt)
     {
         if (_pdfDocument is null || _pdfDocument.PageCount == 0)
         {
             return;
         }
+
+        _pdfRenderCts?.Cancel();
+        _pdfRenderCts?.Dispose();
+        _pdfRenderCts = CancellationTokenSource.CreateLinkedTokenSource(outerCt);
+        var ct = _pdfRenderCts.Token;
 
         var totalPages = (int)_pdfDocument.PageCount;
         _pdfPageIndex = Math.Clamp(_pdfPageIndex, 0, totalPages - 1);
@@ -477,31 +618,51 @@ public sealed partial class FilePreviewWindow : Window
         PdfNextPageButton.IsEnabled = _pdfPageIndex < totalPages - 1;
         PdfZoomText.Text = $"{Math.Round(_pdfZoom * 100):0}%";
 
-        using var page = _pdfDocument.GetPage((uint)_pdfPageIndex);
-        using var randomStream = new InMemoryRandomAccessStream();
-        var destWidth = (uint)Math.Clamp(Math.Round(page.Size.Width * _pdfZoom * 1.5), 320, 4200);
-        var options = new PdfPageRenderOptions
+        try
         {
-            DestinationWidth = destWidth,
-            BackgroundColor = global::Windows.UI.Color.FromArgb(255, 255, 255, 255),
-        };
+            using var page = _pdfDocument.GetPage((uint)_pdfPageIndex);
+            using var randomStream = new InMemoryRandomAccessStream();
+            var destWidth = (uint)Math.Clamp(Math.Round(page.Size.Width * _pdfZoom * 1.5), 320, 4200);
+            var options = new PdfPageRenderOptions
+            {
+                DestinationWidth = destWidth,
+                BackgroundColor = global::Windows.UI.Color.FromArgb(255, 255, 255, 255),
+            };
 
-        await page.RenderToStreamAsync(randomStream, options);
-        if (ct.IsCancellationRequested)
-        {
-            return;
+            await page.RenderToStreamAsync(randomStream, options);
+            if (ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            var byteCount = checked((uint)randomStream.Size);
+            using var reader = new DataReader(randomStream.GetInputStreamAt(0));
+            await reader.LoadAsync(byteCount);
+            if (ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            var bytes = new byte[byteCount];
+            reader.ReadBytes(bytes);
+
+            using var ms = new MemoryStream(bytes);
+            var bmp = new Bitmap(ms);
+            if (ct.IsCancellationRequested)
+            {
+                bmp.Dispose();
+                return;
+            }
+
+            var previous = _pdfPageBitmap;
+            _pdfPageBitmap = bmp;
+            PdfPageImage.Source = bmp;
+            previous?.Dispose();
+            PdfScrollViewer.Offset = new Vector(0, 0);
         }
-
-        var byteCount = checked((uint)randomStream.Size);
-        using var reader = new DataReader(randomStream.GetInputStreamAt(0));
-        await reader.LoadAsync(byteCount);
-        var bytes = new byte[byteCount];
-        reader.ReadBytes(bytes);
-
-        using var ms = new MemoryStream(bytes);
-        var bmp = new Bitmap(ms);
-        PdfPageImage.Source = bmp;
-        PdfScrollViewer.Offset = new Vector(0, 0);
+        catch (OperationCanceledException)
+        {
+        }
     }
 
     private void PdfPrevPageButton_Click(object? sender, RoutedEventArgs e)
@@ -581,23 +742,85 @@ public sealed partial class FilePreviewWindow : Window
         }
     }
 
-    // ==================== 音视频受控缓存与播放 ====================
+    // ==================== 应用内流式音视频播放（免整文件下载，支持 Range 秒开与拖拽） ====================
 
-    private async Task PrepareMediaAsync(FileItem item, FilePreviewKind kind, CancellationToken ct)
+    private Task PrepareMediaAsync(FileItem item, FilePreviewKind kind, CancellationToken ct)
     {
-        LoadingHintText.Text = LocalizationService.Current.GetString("PreviewCachingVideo");
-        var localPath = await DownloadToPreviewCacheAsync(item, ct);
-        if (ct.IsCancellationRequested)
+        if (_workspace is null || ct.IsCancellationRequested)
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        _cachedLocalPath = localPath;
-        MediaTypeIcon.Data = MacIcons.Parse(kind == FilePreviewKind.Audio ? MacIcons.Audio : MacIcons.Play);
-        MediaFileNameText.Text = item.Name;
-        MediaStatusText.Text = LocalizationService.Current.GetString(
-            kind == FilePreviewKind.Audio ? "FilesPreviewAudioReadyHint" : "PreviewVideoReadyHint");
-        MediaPlayerPanel.IsVisible = true;
+        var profile = _workspace.ActiveConnectionProfile;
+        var caps = _workspace.Capabilities;
+        var session = _workspace.Session;
+        var filePath = item.Path;
+        var contentType = FilePreviewClassifier.GetMediaContentType(item.Name, kind)
+            ?? (kind == FilePreviewKind.Audio ? "audio/mpeg" : "video/mp4");
+
+        Task<Stream> StreamOpener(long? rangeStart, long? rangeEnd, CancellationToken streamCt) =>
+            AppRuntimeServices.Current.FileRepository.OpenDownloadStreamAsync(
+                profile, caps, session, [filePath], "open", rangeStart, rangeEnd, streamCt);
+
+        Action externalFallback = () => _ = OpenMediaExternalFallbackAsync(item);
+
+        if (kind == FilePreviewKind.Audio)
+        {
+            AudioPlayerControl.IsVisible = true;
+            AudioPlayerControl.LoadRemoteStream(
+                title: item.Name,
+                contentType: contentType,
+                fileSizeBytes: item.Size > 0 ? item.Size : null,
+                streamOpener: StreamOpener,
+                autoPlay: true,
+                externalFallback: externalFallback);
+        }
+        else
+        {
+            VideoPlayerFrame.IsVisible = true;
+            VideoPlayerControl.LoadRemoteStream(
+                title: item.Name,
+                contentType: contentType,
+                fileSizeBytes: item.Size > 0 ? item.Size : null,
+                streamOpener: StreamOpener,
+                isLivePhoto: false,
+                autoPlay: true,
+                externalFallback: externalFallback);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private async Task OpenMediaExternalFallbackAsync(FileItem item)
+    {
+        var ct = _loadCts?.Token ?? CancellationToken.None;
+        try
+        {
+            LoadingHintText.Text = LocalizationService.Current.GetString("PreviewCachingVideo");
+            LoadingPanel.IsVisible = true;
+            var localPath = await DownloadToPreviewCacheAsync(item, ct);
+            if (ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            _cachedLocalPath = localPath;
+            LaunchExternalFile(localPath);
+        }
+        catch (Exception ex) when (IsCancellationError(ex, ct))
+        {
+        }
+        catch (Exception ex)
+        {
+            ShowNoticeBanner(LocalizationService.Current.GetErrorMessage(ex));
+        }
+        finally
+        {
+            if (!ct.IsCancellationRequested)
+            {
+                LoadingPanel.IsVisible = false;
+            }
+        }
     }
 
     private async Task<string> DownloadToPreviewCacheAsync(FileItem item, CancellationToken ct)
@@ -650,6 +873,11 @@ public sealed partial class FilePreviewWindow : Window
                             var pct = Math.Clamp((double)copied / item.Size * 100.0, 0, 100);
                             Dispatcher.UIThread.Post(() =>
                             {
+                                if (ct.IsCancellationRequested)
+                                {
+                                    return;
+                                }
+
                                 LoadingBar.Value = pct;
                                 LoadingHintText.Text = $"{DisplayFormatters.FormatBytes(copied)} / {DisplayFormatters.FormatBytes(item.Size)}";
                             });
@@ -1067,6 +1295,20 @@ public sealed partial class FilePreviewWindow : Window
             Close();
             e.Handled = true;
         }
+        else if (ctrl && (e.Key == Key.D0 || e.Key == Key.NumPad0))
+        {
+            if (_currentKind == FilePreviewKind.Image)
+            {
+                _imageIsActualSize = false;
+                PreviewImage.Stretch = Stretch.Uniform;
+                _imageZoom = 1.0;
+                _imageTranslateTransform.X = 0;
+                _imageTranslateTransform.Y = 0;
+                UpdateImageZoomUi();
+            }
+
+            e.Handled = true;
+        }
         else if (ctrl && (e.Key == Key.OemPlus || e.Key == Key.Add))
         {
             if (_currentKind == FilePreviewKind.Image) ZoomInButton_Click(sender, new RoutedEventArgs());
@@ -1088,6 +1330,19 @@ public sealed partial class FilePreviewWindow : Window
         {
             NextFileButton_Click(sender, new RoutedEventArgs());
             e.Handled = true;
+        }
+        else if (!isTypingInText && e.Key == Key.Space)
+        {
+            if (_currentKind == FilePreviewKind.Audio && AudioPlayerControl.IsVisible)
+            {
+                AudioPlayerControl.TogglePlayPause();
+                e.Handled = true;
+            }
+            else if (_currentKind == FilePreviewKind.Image && _animatedImagePlayer?.IsAnimated == true)
+            {
+                _animatedImagePlayer.TogglePlayPause();
+                e.Handled = true;
+            }
         }
         else if (!isTypingInText && _currentKind == FilePreviewKind.Pdf && e.Key == Key.PageUp)
         {

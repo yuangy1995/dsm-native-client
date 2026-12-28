@@ -107,9 +107,56 @@ public sealed record ChatPost(
     public string? ReminderId { get; init; }
 }
 
-/// <summary>Chat 消息展示纯领域规则（例如投票气泡标题去重）。</summary>
+/// <summary>Chat 消息展示纯领域规则（投票标题去重、空辅助记录过滤与系统通知识别）。</summary>
 public static class ChatPostDisplayRules
 {
+    /// <summary>
+    /// 判断服务端返回的消息记录是否属于应向用户展示的有效消息（对齐 macOS DsmChatRepository.makeMessage）：
+    /// 服务端在附件/置顶等操作后会产生无正文、无附件、无投票且未删除的辅助记录，不应生成空消息气泡。
+    /// </summary>
+    public static bool ShouldDisplayPost(ChatPost post)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        if (post.DeletedAt is > 0)
+        {
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(post.Message))
+        {
+            return true;
+        }
+
+        if (post.Attachments.Count > 0 || post.Poll is not null)
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 判断消息是否应渲染为居中轻量的系统/机器人提示条（仅当为系统或 synobot 且不含普通媒体附件与投票时）。
+    /// </summary>
+    public static bool IsSystemOrBotNotice(ChatPost post, string? senderUsername)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        if (post.DeletedAt is > 0 || post.Attachments.Count > 0 || post.Poll is not null)
+        {
+            return false;
+        }
+
+        var postType = (post.PostType ?? string.Empty).Trim();
+        if (postType.StartsWith("system", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(postType, "bot", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(postType, "chatbot", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return string.Equals(senderUsername?.Trim(), "synobot", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>
     /// 判断气泡外层正文文本是否需要渲染：若正文为空白，或与内嵌投票标题完全重复，则隐藏外层正文避免重复显示两次。
     /// </summary>
@@ -139,7 +186,12 @@ public sealed record ChatAdminSettings(
     long FileSizeLimitBytes);
 
 /// <summary>Chat 投票选项模型。</summary>
-public sealed record ChatVoteChoice(string ChoiceId, string Text, int Count, bool SelectedByMe);
+public sealed record ChatVoteChoice(
+    string ChoiceId,
+    string Text,
+    int Count,
+    bool SelectedByMe,
+    IReadOnlyList<int>? VoterIds = null);
 
 /// <summary>Chat 消息提醒条目。</summary>
 public sealed record ChatReminderItem(string PostId, string ChannelId, long RemindAt, string PreviewText);
@@ -245,10 +297,11 @@ public interface IChatRepository
         NasProfile profile, CapabilitySet capabilities, AuthSession session,
         string channelId, CancellationToken ct = default);
 
-    /// <summary>打开附件原件或缩略图读取流（托管流在关闭时自动释放 HTTP 响应与客户端）。</summary>
+    /// <summary>打开附件原件或缩略图读取流（托管流在关闭时自动释放 HTTP 响应与客户端；支持 HTTP Range）。</summary>
     Task<Stream> OpenAttachmentStreamAsync(
         NasProfile profile, CapabilitySet capabilities, AuthSession session,
-        string postId, string? fileId = null, bool thumbnail = false, string thumbnailType = "sm", CancellationToken ct = default);
+        string postId, string? fileId = null, bool thumbnail = false, string thumbnailType = "sm",
+        long? rangeStart = null, long? rangeEnd = null, CancellationToken ct = default);
 
     /// <summary>读取指定根消息下的线程回复列表。</summary>
     Task<IReadOnlyList<ChatPost>> ListThreadPostsAsync(

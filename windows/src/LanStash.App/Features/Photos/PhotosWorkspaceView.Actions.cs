@@ -5,6 +5,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using LanStash.App.Common;
 using LanStash.App.Localization;
 using LanStash.App.Services;
@@ -23,6 +24,14 @@ public sealed partial class PhotosWorkspaceView
     private void UpdateBatchActionBar()
     {
         var count = _tiles.Count(static t => t.IsSelected);
+        if (count > 0)
+        {
+            _isSelectionMode = true;
+        }
+
+        var inSelectMode = _isSelectionMode || count > 0;
+        PhotosScrollViewer.Classes.Set("selection-mode", inSelectMode);
+        ToggleSelectionModeButton.Classes.Set("active", inSelectMode);
         BatchActionBar.IsVisible = count > 0;
         if (count > 0)
         {
@@ -35,6 +44,19 @@ public sealed partial class PhotosWorkspaceView
         }
     }
 
+    private void ToggleSelectionModeButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_isSelectionMode || SelectedTiles.Count > 0)
+        {
+            ClearPhotoSelection();
+        }
+        else
+        {
+            _isSelectionMode = true;
+            UpdateBatchActionBar();
+        }
+    }
+
     private void SelectDateGroup_Click(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: PhotoDateGroup group })
@@ -43,9 +65,19 @@ public sealed partial class PhotosWorkspaceView
         }
 
         var shouldSelect = !group.AllSelected;
+        if (shouldSelect)
+        {
+            _isSelectionMode = true;
+        }
+
         foreach (var tile in group.Tiles)
         {
             tile.IsSelected = shouldSelect;
+        }
+
+        if (!shouldSelect && SelectedTiles.Count == 0)
+        {
+            _isSelectionMode = false;
         }
 
         UpdateBatchActionBar();
@@ -59,6 +91,12 @@ public sealed partial class PhotosWorkspaceView
         }
 
         tile.IsSelected = !tile.IsSelected;
+        _isSelectionMode = _isSelectionMode || tile.IsSelected;
+        if (!tile.IsSelected && SelectedTiles.Count == 0)
+        {
+            _isSelectionMode = false;
+        }
+
         _lastClickedTileIndex = _tiles.IndexOf(tile);
         UpdateBatchActionBar();
         e.Handled = true;
@@ -66,6 +104,7 @@ public sealed partial class PhotosWorkspaceView
 
     private void ClearPhotoSelection()
     {
+        _isSelectionMode = false;
         foreach (var tile in _tiles)
         {
             tile.IsSelected = false;
@@ -77,6 +116,7 @@ public sealed partial class PhotosWorkspaceView
 
     private void SelectAllPhotosButton_Click(object? sender, RoutedEventArgs e)
     {
+        _isSelectionMode = true;
         foreach (var tile in _tiles)
         {
             tile.IsSelected = true;
@@ -96,20 +136,48 @@ public sealed partial class PhotosWorkspaceView
         }
 
         var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
-        if (ctrl && e.Key == Key.A && PhotosScrollViewer.IsVisible)
+        if (ctrl && e.Key == Key.F)
+        {
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+            e.Handled = true;
+        }
+        else if (ctrl && e.Key == Key.A && PhotosScrollViewer.IsVisible)
         {
             SelectAllPhotosButton_Click(sender, new RoutedEventArgs());
             e.Handled = true;
         }
         else if (e.Key == Key.Escape)
         {
-            ClearPhotoSelection();
-            e.Handled = true;
+            _marqueeController?.Cancel();
+            if (_isSelectionMode || SelectedTiles.Count > 0)
+            {
+                ClearPhotoSelection();
+                e.Handled = true;
+            }
         }
         else if (e.Key == Key.Delete && SelectedTiles.Count > 0)
         {
             DeleteSelectedPhotosButton_Click(sender, new RoutedEventArgs());
             e.Handled = true;
+        }
+        else if ((e.Key == Key.Enter || e.Key == Key.Space) && SelectedTiles is [var singleSelected])
+        {
+            OpenPhotoPreview(singleSelected);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Back)
+        {
+            if (DrillDownHeaderPanel.IsVisible)
+            {
+                DrillDownBackButton_Click(sender, new RoutedEventArgs());
+                e.Handled = true;
+            }
+            else if (FolderBreadcrumbPanel.IsVisible && FolderBackButton.IsEnabled)
+            {
+                FolderBackButton_Click(sender, new RoutedEventArgs());
+                e.Handled = true;
+            }
         }
         else if (e.Key == Key.F5)
         {
@@ -118,7 +186,106 @@ public sealed partial class PhotosWorkspaceView
         }
     }
 
-    // ==================== 照片卡片点击 / 多选 / 双击预览 ====================
+    // ==================== 照片卡片点击 / 自然多选 / 橡皮筋框选 / 单击预览 ====================
+
+    private static bool IsInsideControl(Visual? source, Visual target)
+    {
+        var cur = source;
+        while (cur is not null)
+        {
+            if (ReferenceEquals(cur, target))
+            {
+                return true;
+            }
+
+            cur = cur.GetVisualParent();
+        }
+
+        return false;
+    }
+
+    private static PhotoTileItem? FindAncestorPhotoTile(Visual? source)
+    {
+        var cur = source;
+        while (cur is not null)
+        {
+            if (cur is Border { Tag: PhotoTileItem tile })
+            {
+                return tile;
+            }
+
+            cur = cur.GetVisualParent();
+        }
+
+        return null;
+    }
+
+    private static PhotoCollectionCard? FindAncestorCollectionCard(Visual? source)
+    {
+        var cur = source;
+        while (cur is not null)
+        {
+            if (cur is Border { Tag: PhotoCollectionCard card })
+            {
+                return card;
+            }
+
+            cur = cur.GetVisualParent();
+        }
+
+        return null;
+    }
+
+    private IReadOnlyList<object> HitTestPhotoTilesInOverlayRect(Rect selectionRect)
+    {
+        var hits = new List<object>();
+        foreach (var visual in PhotoGroupsControl.GetVisualDescendants())
+        {
+            if (visual is Border { Tag: PhotoTileItem tile, IsVisible: true } border && border.Bounds.Width > 0 && border.Bounds.Height > 0)
+            {
+                var topLeft = border.TranslatePoint(default, PhotosMarqueeCanvas);
+                if (topLeft is not null)
+                {
+                    var itemRect = new Rect(topLeft.Value, border.Bounds.Size);
+                    if (MarqueeGeometry.Intersects(selectionRect, itemRect))
+                    {
+                        hits.Add(tile);
+                    }
+                }
+            }
+        }
+
+        return hits;
+    }
+
+    private void ApplyPhotoMarqueeSelection(IReadOnlyList<object> hitObjects, bool isAdditive)
+    {
+        var hitSet = hitObjects.OfType<PhotoTileItem>().ToHashSet();
+        foreach (var tile in _tiles)
+        {
+            tile.IsSelected = isAdditive
+                ? _marqueeBaselineSelection.Contains(tile) || hitSet.Contains(tile)
+                : hitSet.Contains(tile);
+        }
+
+        UpdateBatchActionBar();
+    }
+
+    private void PhotosScrollViewer_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed && FindAncestorPhotoTile(e.Source as Visual) is null)
+        {
+            _contextPhotoTile = null;
+        }
+    }
+
+    private void CollectionsScrollViewer_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed && FindAncestorCollectionCard(e.Source as Visual) is null)
+        {
+            _contextCollectionCard = null;
+        }
+    }
 
     private void PhotoTile_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
@@ -147,37 +314,87 @@ public sealed partial class PhotosWorkspaceView
             return;
         }
 
+        // 若点击在右上角圆形勾选按钮上，交由 PhotoTileSelectBadge_Click 处理。
+        if (e.Source is Visual src && src.GetSelfAndVisualAncestors().Any(static v => v is Button))
+        {
+            return;
+        }
+
+        _pressedPhotoTile = tile;
+        _pressedTileOrigin = e.GetPosition(this);
+    }
+
+    private void PhotoTile_PointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_suppressNextTileRelease || _marqueeController?.IsDragging == true)
+        {
+            _pressedPhotoTile = null;
+            return;
+        }
+
+        if (sender is not Border { Tag: PhotoTileItem tile } || !ReferenceEquals(_pressedPhotoTile, tile))
+        {
+            _pressedPhotoTile = null;
+            return;
+        }
+
+        _pressedPhotoTile = null;
+        var delta = e.GetPosition(this) - _pressedTileOrigin;
+        if (Math.Sqrt(delta.X * delta.X + delta.Y * delta.Y) >= 8.0)
+        {
+            return;
+        }
+
+        var idx = _tiles.IndexOf(tile);
         var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
 
         if (shift && _lastClickedTileIndex >= 0 && idx >= 0)
         {
+            _isSelectionMode = true;
             var start = Math.Min(_lastClickedTileIndex, idx);
             var end = Math.Max(_lastClickedTileIndex, idx);
             for (var i = 0; i < _tiles.Count; i++)
             {
-                _tiles[i].IsSelected = i >= start && i <= end;
+                if (i >= start && i <= end)
+                {
+                    _tiles[i].IsSelected = true;
+                }
             }
-        }
-        else if (ctrl)
-        {
-            tile.IsSelected = !tile.IsSelected;
-            _lastClickedTileIndex = idx;
-        }
-        else
-        {
-            foreach (var t in _tiles) t.IsSelected = ReferenceEquals(t, tile);
-            _lastClickedTileIndex = idx;
+
+            UpdateBatchActionBar();
+            return;
         }
 
-        UpdateBatchActionBar();
+        if (ctrl || _isSelectionMode || SelectedTiles.Count > 0)
+        {
+            // 多选模式下单击任意照片即逐张勾选/取消勾选，想选 3 张就点 3 下，无需“全选此组”。
+            tile.IsSelected = !tile.IsSelected;
+            _lastClickedTileIndex = idx;
+            if (!tile.IsSelected && SelectedTiles.Count == 0 && !ctrl)
+            {
+                _isSelectionMode = false;
+            }
+            else if (tile.IsSelected)
+            {
+                _isSelectionMode = true;
+            }
+
+            UpdateBatchActionBar();
+            return;
+        }
+
+        // 普通浏览态下单击照片直接打开灯箱预览，不再意外勾选并弹出底部批量栏。
+        _lastClickedTileIndex = idx;
+        OpenPhotoPreview(tile);
     }
 
     private void PhotoTile_DoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (sender is Border { Tag: PhotoTileItem tile })
+        if (sender is Border { Tag: PhotoTileItem tile } && (_isSelectionMode || SelectedTiles.Count > 0))
         {
             OpenPhotoPreview(tile);
+            e.Handled = true;
         }
     }
 
@@ -195,7 +412,8 @@ public sealed partial class PhotosWorkspaceView
         }
 
         var preview = new PhotoPreviewWindow(_workspace, _tiles.Select(static t => t.Item).ToArray(), idx, _drillAlbum?.Id);
-        preview.LibraryChanged += (_, _) => _ = LoadCurrentViewAsync(resetPagination: true);
+        preview.ItemDeleted += (_, deleted) => RemovePhotoTileInPlace(deleted);
+        preview.ItemUpdated += (_, updated) => UpdatePhotoTileInPlace(updated);
         if (ResolveHostWindow() is { } owner)
         {
             preview.Show(owner);
@@ -203,6 +421,52 @@ public sealed partial class PhotosWorkspaceView
         else
         {
             preview.Show();
+        }
+    }
+
+    private void RemovePhotoTileInPlace(PhotoItem deleted)
+    {
+        var tile = _tiles.FirstOrDefault(t => t.Item.Id == deleted.Id && t.Item.Space == deleted.Space);
+        if (tile is null)
+        {
+            return;
+        }
+
+        _tiles.Remove(tile);
+        for (var i = _dateGroups.Count - 1; i >= 0; i--)
+        {
+            var grp = _dateGroups[i];
+            if (grp.Tiles.Remove(tile))
+            {
+                if (grp.Tiles.Count == 0)
+                {
+                    _dateGroups.RemoveAt(i);
+                }
+                else
+                {
+                    grp.RefreshSelectionState();
+                }
+
+                break;
+            }
+        }
+
+        if (tile.Thumbnail is { } bmp)
+        {
+            tile.Thumbnail = null;
+            bmp.Dispose();
+        }
+
+        PhotoCountText.Text = LocalizationService.Current.Format("FilesItemCount", _tiles.Count);
+        UpdateBatchActionBar();
+    }
+
+    private void UpdatePhotoTileInPlace(PhotoItem updated)
+    {
+        var tile = _tiles.FirstOrDefault(t => t.Item.Id == updated.Id && t.Item.Space == updated.Space);
+        if (tile is not null)
+        {
+            tile.Item = updated;
         }
     }
 

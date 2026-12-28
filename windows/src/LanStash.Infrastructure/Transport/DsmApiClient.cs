@@ -191,6 +191,45 @@ public sealed class DsmApiClient : IDisposable
         return bytes.Length > 0 ? bytes : null;
     }
 
+    /// <summary>
+    /// VMM 隔离控制台专用同源 GET 读取：仅接受已通过安全策略校验的 HTTPS 地址，
+    /// 沿原会话 Cookie / X-SYNO-TOKEN 与固定证书指纹校验发起请求，严禁重定向。
+    /// </summary>
+    public async Task<HttpResponseMessage> SendConsoleResourceGetAsync(
+        NasProfile profile,
+        Uri exactUri,
+        AuthSession session,
+        string acceptMediaType,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(exactUri);
+
+        // 纵深防御：附加会话凭据前再次独立核验目标为 HTTPS 且与目标 NAS 规范化主机（兼容 IPv6/IDN）和端口精确一致。
+        var expectedHost = profile.BuildBaseUri().IdnHost;
+        var targetPort = exactUri.IsDefaultPort ? 443 : exactUri.Port;
+        if (!exactUri.IsAbsoluteUri ||
+            !string.Equals(exactUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(exactUri.IdnHost, expectedHost, StringComparison.OrdinalIgnoreCase) ||
+            targetPort != profile.EffectivePort)
+        {
+            throw new AppErrorException(AppErrorCategory.PermissionDenied, false, "ErrorPermissionDenied");
+        }
+
+        var requestId = Guid.NewGuid();
+        using var request = new HttpRequestMessage(HttpMethod.Get, exactUri);
+        ApplySessionHeaders(request, session);
+        request.Headers.CacheControl = new CacheControlHeaderValue { NoStore = true };
+        if (!string.IsNullOrWhiteSpace(acceptMediaType))
+        {
+            request.Headers.TryAddWithoutValidation("Accept", acceptMediaType);
+        }
+
+        using var timeoutScope = CreateTimeoutScope(JsonTimeout, cancellationToken);
+        return await SendCoreAsync(profile, request, requestId, timeoutScope.Token, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     public async Task<JsonElement> SendJsonAsync(
         NasProfile profile,
         string relativeApiPath,
@@ -295,7 +334,8 @@ public sealed class DsmApiClient : IDisposable
         HttpMethod? httpMethod = null,
         RangeHeaderValue? range = null,
         DsmErrorContext errorContext = DsmErrorContext.General,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IDisposable? extraOwner = null)
     {
         var requestId = Guid.NewGuid();
         var response = await SendStreamAsync(
@@ -330,11 +370,11 @@ public sealed class DsmApiClient : IDisposable
                     cancellationToken).ConfigureAwait(false);
 
                 ThrowIfDsmJsonErrorEnvelope(bodyBytes, errorContext, requestId);
-                return new OwnedHttpResponseStream(new MemoryStream(bodyBytes, writable: false), response);
+                return new OwnedHttpResponseStream(new MemoryStream(bodyBytes, writable: false), response, extraOwner);
             }
 
             var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            return new OwnedHttpResponseStream(stream, response);
+            return new OwnedHttpResponseStream(stream, response, extraOwner);
         }
         catch
         {
@@ -434,7 +474,7 @@ public sealed class DsmApiClient : IDisposable
         CancellationToken cancellationToken = default)
     {
         var requestId = Guid.NewGuid();
-        var uri = BuildApiUri(profile, relativeApiPath, requestId);
+        var uri = BuildMultipartApiUri(profile, relativeApiPath, api, version, method, requestId);
 
         using var idleTimeoutScope = CreateTimeoutScope(StreamTimeout, cancellationToken);
         using var multipart = CreateMultipartPrefix(api, version, method, fields, fileFieldName, session);
@@ -489,7 +529,7 @@ public sealed class DsmApiClient : IDisposable
     {
         ArgumentNullException.ThrowIfNull(fileBytes);
         var requestId = Guid.NewGuid();
-        var uri = BuildApiUri(profile, relativeApiPath, requestId);
+        var uri = BuildMultipartApiUri(profile, relativeApiPath, api, version, method, requestId);
 
         using var timeoutScope = CreateTimeoutScope(StreamTimeout, cancellationToken);
         using var multipart = CreateMultipartPrefix(api, version, method, fields, fileFieldName, session);
@@ -519,6 +559,20 @@ public sealed class DsmApiClient : IDisposable
             timeoutScope.Token,
             cancellationToken).ConfigureAwait(false);
         return ParseDsmEnvelope(bodyBytes, errorContext, requestId, api);
+    }
+
+    private static Uri BuildMultipartApiUri(
+        NasProfile profile,
+        string relativeApiPath,
+        string api,
+        int version,
+        string method,
+        Guid requestId)
+    {
+        var baseUri = BuildApiUri(profile, relativeApiPath, requestId);
+        // DSM CGI multipart 接口要求在 URL 查询串附带 api/version/method 以便解析 body 前完成路由，凭据仍严禁入 URL。
+        var query = $"api={Uri.EscapeDataString(api)}&version={version.ToString(CultureInfo.InvariantCulture)}&method={Uri.EscapeDataString(method)}";
+        return new UriBuilder(baseUri) { Query = query }.Uri;
     }
 
     internal HttpClient ResolveHttpClient(NasProfile profile)

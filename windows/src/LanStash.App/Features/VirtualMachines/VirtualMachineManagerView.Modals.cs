@@ -304,9 +304,27 @@ public sealed partial class VirtualMachineManagerView
 
     private async Task ShowConsoleModalAsync(VirtualMachineItem item)
     {
-        if (_workspace is null || ResolveHostWindow() is not { } owner) return;
+        if (_workspace is null || _isOpeningConsole || ResolveHostWindow() is not { } owner) return;
         var l10n = LocalizationService.Current;
 
+        // 若该虚拟机已打开独立交互控制台窗口，则直接激活置顶，避免重复建立并发会话。
+        foreach (var owned in owner.OwnedWindows)
+        {
+            if (owned is VirtualMachineConsoleWindow existing &&
+                existing.ProfileId == _workspace.SavedProfile.Id &&
+                string.Equals(existing.GuestId, item.GuestId, StringComparison.OrdinalIgnoreCase))
+            {
+                if (existing.WindowState == WindowState.Minimized)
+                {
+                    existing.WindowState = WindowState.Normal;
+                }
+
+                existing.Activate();
+                return;
+            }
+        }
+
+        _isOpeningConsole = true;
         VmmConsoleSession sessionInfo;
         try
         {
@@ -323,119 +341,20 @@ public sealed partial class VirtualMachineManagerView
             NotifyUser(l10n.GetErrorMessage(ex), ToastKind.Error);
             return;
         }
-
-        // 安全底线：严禁将 Cookie/SID/SynoToken 拼接到 URL 中；仅使用干净的同源 HTTPS noVNC 导航地址。
-        var body = new StackPanel { Spacing = 10 };
-
-        var noticeBanner = new Border { Classes = { "mac-banner-info" }, Padding = new Thickness(12, 8) };
-        noticeBanner.Child = new TextBlock
+        finally
         {
-            Text = l10n.GetString("VmmConsoleIsolationNotice"),
-            FontSize = 12,
-            TextWrapping = TextWrapping.Wrap,
-        };
-        body.Children.Add(noticeBanner);
+            _isOpeningConsole = false;
+        }
 
-        var (sessionCard, sessionHost) = SettingsFormBuilder.CreateSectionCard(l10n.GetString("VmmConsoleSessionSectionTitle"));
-        SettingsFormBuilder.AddKvRow(sessionHost, l10n.GetString("VmmFieldName"), sessionInfo.GuestName);
-        SettingsFormBuilder.AddKvRow(
-            sessionHost,
-            l10n.GetString("VmmFieldKeyboard"),
-            string.Equals(sessionInfo.KeyboardLayout, "Default", StringComparison.OrdinalIgnoreCase)
-                ? l10n.GetString("VmmKeyboardDefault")
-                : sessionInfo.KeyboardLayout);
-        SettingsFormBuilder.AddKvRow(sessionHost, l10n.GetString("VmmConsoleOriginLabel"), sessionInfo.NavigationUri.GetLeftPart(UriPartial.Authority));
-        SettingsFormBuilder.AddKvRow(sessionHost, l10n.GetString("VmmConsoleStatusLabel"), l10n.GetString("VmmConsoleSessionReady"));
-        SettingsFormBuilder.AddKvRow(
-            sessionHost,
-            l10n.GetString("VmmConsoleSecurityPolicyLabel"),
-            l10n.Format(
-                "VmmConsoleSecurityLimitsSummary",
-                VmmConsoleSecurityRules.MaxHtmlBytes / (1024 * 1024),
-                VmmConsoleSecurityRules.MaxStaticAssetBytes / (1024 * 1024),
-                VmmConsoleSecurityRules.MaxLocaleBytes / (1024 * 1024)));
-        SettingsFormBuilder.FinalizeRows(sessionHost);
-        body.Children.Add(sessionCard);
-
-        var copyUrlBtn = new Button
+        // 异步获取会话期间若用户已切换账号、登出或释放工作区，则立即丢弃过期会话不再弹窗。
+        if (_disposed || !_workspace.Lease.IsCurrent || ResolveHostWindow() is not { } currentOwner)
         {
-            Classes = { "mac-secondary" },
-            MinHeight = 26,
-            Padding = new Thickness(10, 3),
-            FontSize = 12,
-            Content = l10n.GetString("VmmConsoleCopyUrlButton"),
-        };
-        AutomationProperties.SetAutomationId(copyUrlBtn, "VmmConsoleCopyUrlButton");
-        copyUrlBtn.Click += async (_, _) =>
-        {
-            if (owner.Clipboard is { } clipboard)
-            {
-                await clipboard.SetTextAsync(sessionInfo.NavigationUri.AbsoluteUri);
-                NotifyUser(l10n.GetString("ActionCopied"), ToastKind.Success);
-            }
-        };
+            return;
+        }
 
-        var endpointHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
-        var endpointLabel = new TextBlock
-        {
-            Text = l10n.GetString("VmmConsoleEndpointLabel"),
-            FontSize = 12,
-            FontWeight = FontWeight.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        Grid.SetColumn(endpointLabel, 0);
-        Grid.SetColumn(copyUrlBtn, 1);
-        endpointHeader.Children.Add(endpointLabel);
-        endpointHeader.Children.Add(copyUrlBtn);
-
-        var endpointBox = new Border { Classes = { "mac-code-box" }, Padding = new Thickness(10, 7) };
-        endpointBox.Child = new SelectableTextBlock
-        {
-            Text = sessionInfo.NavigationUri.GetLeftPart(UriPartial.Path),
-            FontFamily = new FontFamily("Consolas, Cascadia Mono, Courier New"),
-            FontSize = 12,
-            TextWrapping = TextWrapping.Wrap,
-        };
-
-        var endpointSection = new StackPanel { Spacing = 5 };
-        endpointSection.Children.Add(endpointHeader);
-        endpointSection.Children.Add(endpointBox);
-        body.Children.Add(endpointSection);
-
-        // 将主操作固定在弹窗底部操作栏，避免被内容滚动区域折叠遮挡；复制地址紧贴路径展示区，首屏全部可见。
-        await DialogHelper.ShowCustomContentAsync(
-            owner,
-            l10n.Format("VmmConsoleModalTitle", item.Name),
-            body,
-            width: 600,
-            height: 540,
-            primaryLabel: l10n.GetString("VmmConsoleOpenInBrowserButton"),
-            onPrimary: () =>
-            {
-                // 仅允许打开已校验的纯 HTTPS noVNC 导航 URL（不含 SID/Cookie/SynoToken 查询参数）。
-                var cleanOrigin = new Uri(sessionInfo.NavigationUri.GetLeftPart(UriPartial.Authority));
-                if (!VmmConsoleSecurityRules.IsSecureOrigin(cleanOrigin) ||
-                    !VmmConsoleSecurityRules.AllowsNavigation(sessionInfo.NavigationUri, sessionInfo.NavigationUri))
-                {
-                    return Task.FromResult(false);
-                }
-
-                try
-                {
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = sessionInfo.NavigationUri.AbsoluteUri,
-                        UseShellExecute = true,
-                    });
-                }
-                catch
-                {
-                    NotifyUser(l10n.GetString("VmmConsoleOpenBrowserFailedToast"), ToastKind.Warning);
-                }
-
-                return Task.FromResult(false);
-            },
-            closeLabel: l10n.GetString("ActionClose"));
+        // 打开独立隔离的 WebView2 + 原生 HTTP/WSS 桥接远程桌面窗口（对齐 macOS VirtualMachineConsoleWindow）。
+        var consoleWindow = new VirtualMachineConsoleWindow(_workspace, sessionInfo);
+        consoleWindow.Show(currentOwner);
     }
 
     private void CreateNetworkButton_Click(object? sender, RoutedEventArgs e) =>

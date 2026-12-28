@@ -48,6 +48,7 @@ public sealed partial class DownloadStationView : UserControl, IDisposable
     private bool _detailsPaneVisible;
     private bool _isLoading;
     private bool _isDeletingTasks;
+    private bool _isSyncingSelection;
     private bool _hasLoadedOnce;
     private int _openModalCount;
     private bool _disposed;
@@ -172,7 +173,7 @@ public sealed partial class DownloadStationView : UserControl, IDisposable
 
     private void AutoRefreshTimer_Tick(object? sender, EventArgs e)
     {
-        if (_disposed || _workspace is null || !_autoRefreshEnabled || _openModalCount > 0 || _isLoading)
+        if (_disposed || _workspace is null || !_autoRefreshEnabled || _openModalCount > 0 || _isLoading || TasksList.ContextMenu?.IsOpen == true)
         {
             return;
         }
@@ -303,33 +304,86 @@ public sealed partial class DownloadStationView : UserControl, IDisposable
 
         var sorted = ApplySorting(filtered).ToArray();
 
-        _visibleTasks.Clear();
-        for (var i = 0; i < sorted.Length; i++)
+        _isSyncingSelection = true;
+        try
         {
-            _visibleTasks.Add(new DownloadTaskRow(sorted[i], isAlternateRow: i % 2 == 1));
-        }
-
-        if (_allTasks.Count == 0)
-        {
-            SetTableState(empty: true);
-        }
-        else if (_visibleTasks.Count == 0)
-        {
-            SetTableState(filteredEmpty: true);
-        }
-        else
-        {
-            SetTableState(normal: true);
-            if (selectedIds.Count > 0 && TasksList.SelectedItems is not null)
+            // 就地差量更新行对象，3 秒轮询不再重建全部控件，保留滚动位置、悬停态与多选。
+            var desiredIds = sorted.Select(static s => s.Id).ToHashSet(StringComparer.Ordinal);
+            for (var i = _visibleTasks.Count - 1; i >= 0; i--)
             {
-                foreach (var row in _visibleTasks)
+                if (!desiredIds.Contains(_visibleTasks[i].Id))
                 {
-                    if (selectedIds.Contains(row.Id))
+                    _visibleTasks.RemoveAt(i);
+                }
+            }
+
+            for (var i = 0; i < sorted.Length; i++)
+            {
+                var task = sorted[i];
+                var isAlt = i % 2 == 1;
+                if (i < _visibleTasks.Count && string.Equals(_visibleTasks[i].Id, task.Id, StringComparison.Ordinal))
+                {
+                    _visibleTasks[i].UpdateFrom(task, isAlt);
+                    continue;
+                }
+
+                var existingIdx = -1;
+                for (var j = i + 1; j < _visibleTasks.Count; j++)
+                {
+                    if (string.Equals(_visibleTasks[j].Id, task.Id, StringComparison.Ordinal))
                     {
-                        TasksList.SelectedItems.Add(row);
+                        existingIdx = j;
+                        break;
+                    }
+                }
+
+                if (existingIdx >= 0)
+                {
+                    var row = _visibleTasks[existingIdx];
+                    _visibleTasks.Move(existingIdx, i);
+                    row.UpdateFrom(task, isAlt);
+                }
+                else
+                {
+                    _visibleTasks.Insert(i, new DownloadTaskRow(task, isAlt));
+                }
+            }
+
+            if (_allTasks.Count == 0)
+            {
+                SetTableState(empty: true);
+            }
+            else if (_visibleTasks.Count == 0)
+            {
+                SetTableState(filteredEmpty: true);
+            }
+            else
+            {
+                SetTableState(normal: true);
+                if (TasksList.SelectedItems is not null)
+                {
+                    if (!preserveSelection)
+                    {
+                        TasksList.SelectedItems.Clear();
+                    }
+                    else if (selectedIds.Count > 0)
+                    {
+                        var currentlySelected = TasksList.SelectedItems.OfType<DownloadTaskRow>()
+                            .Select(static r => r.Id).ToHashSet(StringComparer.Ordinal);
+                        foreach (var row in _visibleTasks)
+                        {
+                            if (selectedIds.Contains(row.Id) && !currentlySelected.Contains(row.Id))
+                            {
+                                TasksList.SelectedItems.Add(row);
+                            }
+                        }
                     }
                 }
             }
+        }
+        finally
+        {
+            _isSyncingSelection = false;
         }
 
         UpdateSelectionButtons();
@@ -474,6 +528,11 @@ public sealed partial class DownloadStationView : UserControl, IDisposable
 
     private void TasksList_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
+        if (_isSyncingSelection)
+        {
+            return;
+        }
+
         UpdateSelectionButtons();
         UpdateFooterSummary();
 
@@ -523,10 +582,73 @@ public sealed partial class DownloadStationView : UserControl, IDisposable
 
     private void DownloadStationView_KeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.F5 || (e.Key == Key.R && e.KeyModifiers.HasFlag(KeyModifiers.Control)))
+        if (e.Source is TextBox && e.Key != Key.Escape)
+        {
+            return;
+        }
+
+        var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        if (e.Key == Key.F5 || (ctrl && e.Key == Key.R))
         {
             e.Handled = true;
             _ = LoadAsync(showLoadingSpinner: false);
+        }
+        else if (ctrl && e.Key == Key.F)
+        {
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+            e.Handled = true;
+        }
+        else if (ctrl && e.Key == Key.A && TasksList.IsVisible && TasksList.SelectedItems is not null)
+        {
+            TasksList.SelectedItems.Clear();
+            foreach (var row in _visibleTasks)
+            {
+                TasksList.SelectedItems.Add(row);
+            }
+
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Delete && SelectedTaskRows.Count > 0)
+        {
+            _ = ConfirmAndRemoveTasksAsync(SelectedTaskRows, moveIncompleteToDestination: false);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Space && SelectedTaskRows.Count > 0)
+        {
+            if (SelectedTaskRows.Any(static r => r.IsPaused || r.IsWaiting))
+            {
+                ResumeButton_Click(sender, new RoutedEventArgs());
+            }
+            else
+            {
+                PauseButton_Click(sender, new RoutedEventArgs());
+            }
+
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Enter && SelectedTaskRows is [var single])
+        {
+            SetDetailsPaneVisible(!_detailsPaneVisible || !string.Equals(_activeDetailsTaskId, single.Id, StringComparison.Ordinal));
+            if (_detailsPaneVisible)
+            {
+                _ = LoadTaskDetailsAsync(single.Id, showLoading: true);
+            }
+
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            if (SearchBox.IsFocused && !string.IsNullOrEmpty(SearchBox.Text))
+            {
+                SearchBox.Text = string.Empty;
+            }
+            else
+            {
+                TasksList.SelectedItems?.Clear();
+            }
+
+            e.Handled = true;
         }
     }
 

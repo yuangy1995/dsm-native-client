@@ -493,6 +493,19 @@ public sealed partial class AppSettingsView : UserControl, ISectionNavigable
         MountsSection.IsVisible = tag == "Mounts";
         SecuritySection.IsVisible = tag == "Security";
 
+        Control? activeSection = tag switch
+        {
+            "General" => GeneralSection,
+            "Connection" => ConnectionSection,
+            "Appearance" => AppearanceSection,
+            "Features" => FeaturesSection,
+            "Storage" => StorageSection,
+            "Mounts" => MountsSection,
+            "Security" => SecuritySection,
+            _ => null,
+        };
+        MotionTransitions.AnimateEnter(activeSection, slideY: 8, durationMs: 180);
+
         if (tag == "Connection")
         {
             SyncConnectionSection();

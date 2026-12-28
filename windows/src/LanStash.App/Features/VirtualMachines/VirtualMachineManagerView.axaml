@@ -33,20 +33,22 @@
       </Grid>
     </Border>
 
-    <!-- 7 个交互分区胶囊导航栏 -->
+    <!-- 7 个交互分区精致分段轨道导航栏 -->
     <Border Grid.Row="1"
             Padding="18,10"
             BorderBrush="{DynamicResource LanStashSeparatorBrush}"
             BorderThickness="0,0,0,1">
-      <WrapPanel Orientation="Horizontal">
-        <Button x:Name="PaneGuestsBtn" Classes="mac-pill-tab active" Margin="0,0,8,4" Tag="Guests" Content="{l10n:Loc VmPaneGuests.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="VmmPaneGuestsBtn" />
-        <Button x:Name="PaneHostsBtn" Classes="mac-pill-tab" Margin="0,0,8,4" Tag="Hosts" Content="{l10n:Loc VmmPaneHosts}" Click="PaneTab_Click" AutomationProperties.AutomationId="VmmPaneHostsBtn" />
-        <Button x:Name="PaneStoragesBtn" Classes="mac-pill-tab" Margin="0,0,8,4" Tag="Storages" Content="{l10n:Loc VmmPaneStorages}" Click="PaneTab_Click" AutomationProperties.AutomationId="VmmPaneStoragesBtn" />
-        <Button x:Name="PaneNetworksBtn" Classes="mac-pill-tab" Margin="0,0,8,4" Tag="Networks" Content="{l10n:Loc VmPaneNetworks.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="VmmPaneNetworksBtn" />
-        <Button x:Name="PaneImagesBtn" Classes="mac-pill-tab" Margin="0,0,8,4" Tag="Images" Content="{l10n:Loc VmPaneImages.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="VmmPaneImagesBtn" />
-        <Button x:Name="PaneProtectionBtn" Classes="mac-pill-tab" Margin="0,0,8,4" Tag="Protection" Content="{l10n:Loc VmPaneProtection.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="VmmPaneProtectionBtn" />
-        <Button x:Name="PaneEventsBtn" Classes="mac-pill-tab" Margin="0,0,0,4" Tag="Events" Content="{l10n:Loc VmPaneEvents.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="VmmPaneEventsBtn" />
-      </WrapPanel>
+      <Border Classes="mac-segment-track">
+        <WrapPanel Orientation="Horizontal">
+          <Button x:Name="PaneGuestsBtn" Classes="mac-pill-tab active" Margin="0,0,2,0" Tag="Guests" Content="{l10n:Loc VmPaneGuests.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="VmmPaneGuestsBtn" />
+          <Button x:Name="PaneHostsBtn" Classes="mac-pill-tab" Margin="0,0,2,0" Tag="Hosts" Content="{l10n:Loc VmmPaneHosts}" Click="PaneTab_Click" AutomationProperties.AutomationId="VmmPaneHostsBtn" />
+          <Button x:Name="PaneStoragesBtn" Classes="mac-pill-tab" Margin="0,0,2,0" Tag="Storages" Content="{l10n:Loc VmmPaneStorages}" Click="PaneTab_Click" AutomationProperties.AutomationId="VmmPaneStoragesBtn" />
+          <Button x:Name="PaneNetworksBtn" Classes="mac-pill-tab" Margin="0,0,2,0" Tag="Networks" Content="{l10n:Loc VmPaneNetworks.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="VmmPaneNetworksBtn" />
+          <Button x:Name="PaneImagesBtn" Classes="mac-pill-tab" Margin="0,0,2,0" Tag="Images" Content="{l10n:Loc VmPaneImages.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="VmmPaneImagesBtn" />
+          <Button x:Name="PaneProtectionBtn" Classes="mac-pill-tab" Margin="0,0,2,0" Tag="Protection" Content="{l10n:Loc VmPaneProtection.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="VmmPaneProtectionBtn" />
+          <Button x:Name="PaneEventsBtn" Classes="mac-pill-tab" Tag="Events" Content="{l10n:Loc VmPaneEvents.Content}" Click="PaneTab_Click" AutomationProperties.AutomationId="VmmPaneEventsBtn" />
+        </WrapPanel>
+      </Border>
     </Border>
 
     <!-- 上下文敏感操作栏 -->
@@ -113,10 +115,10 @@
                   <TextBlock Text="{l10n:Loc VmmActionEditSettings}" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
-              <Button x:Name="OpenConsoleButton" Classes="mac-secondary" Margin="0,0,0,4" IsEnabled="False" Click="OpenConsoleButton_Click" AutomationProperties.AutomationId="VmmOpenConsoleButton">
-                <StackPanel Orientation="Horizontal" Spacing="5">
-                  <PathIcon Width="12" Height="12" Data="{x:Static icons:MacIcons.Monitor}" />
-                  <TextBlock Text="{l10n:Loc VmmActionOpenConsole}" VerticalAlignment="Center" />
+              <Button x:Name="OpenConsoleButton" Classes="mac-primary" Margin="0,0,0,4" IsEnabled="False" Click="OpenConsoleButton_Click" AutomationProperties.AutomationId="VmmOpenConsoleButton">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <PathIcon Width="13" Height="13" Foreground="White" Data="{x:Static icons:MacIcons.Monitor}" />
+                  <TextBlock Text="{l10n:Loc VmmActionOpenConsole}" Foreground="White" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
             </WrapPanel>
@@ -276,11 +278,12 @@
           </StackPanel>
         </Border>
 
-        <Grid Grid.Row="1" ColumnDefinitions="*,372" ColumnSpacing="14">
+        <Grid x:Name="GuestsContentSplitGrid" Grid.Row="1" ColumnDefinitions="*,372" ColumnSpacing="14">
         <ListBox x:Name="GuestsList"
                  Grid.Column="0"
                  Background="Transparent"
                  SelectionChanged="GuestsList_SelectionChanged"
+                 DoubleTapped="GuestsList_DoubleTapped"
                  AutomationProperties.AutomationId="VmmGuestsListBox">
           <ListBox.ItemTemplate>
             <DataTemplate>
@@ -312,14 +315,26 @@
                     <TextBlock Text="{Binding SpecsSummary}" FontSize="12" Foreground="{DynamicResource LanStashSecondaryTextBrush}" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding NetworkDiskMeta}" IsVisible="{Binding HasNetworkDiskMeta}" FontSize="11.5" Foreground="{DynamicResource LanStashMutedTextBrush}" TextTrimming="CharacterEllipsis" />
                   </StackPanel>
-                  <StackPanel Grid.Column="3" VerticalAlignment="Center">
-                    <Border CornerRadius="6" Padding="8,3" Background="{DynamicResource LanStashSuccessSoftBrush}" IsVisible="{Binding IsRunning}">
+                  <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Classes="mac-secondary"
+                            IsVisible="{Binding IsRunning}"
+                            Padding="10,4"
+                            MinHeight="27"
+                            Tag="{Binding Item}"
+                            Click="RowOpenConsole_Click"
+                            ToolTip.Tip="{l10n:Loc VmmActionOpenConsole}">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <PathIcon Width="12" Height="12" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Monitor}" />
+                        <TextBlock Text="{l10n:Loc VmmActionOpenConsole}" FontSize="11.5" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                    <Border CornerRadius="8" Padding="9,3" Background="{DynamicResource LanStashSuccessSoftBrush}" IsVisible="{Binding IsRunning}">
                       <TextBlock Text="{Binding LocalizedStatus}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashSuccessBrush}" />
                     </Border>
-                    <Border CornerRadius="6" Padding="8,3" Background="{DynamicResource LanStashCardBrush}" IsVisible="{Binding IsStopped}">
+                    <Border CornerRadius="8" Padding="9,3" Background="{DynamicResource LanStashCardBrush}" IsVisible="{Binding IsStopped}">
                       <TextBlock Text="{Binding LocalizedStatus}" FontSize="11.5" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
                     </Border>
-                    <Border CornerRadius="6" Padding="8,3" Background="{DynamicResource LanStashWarningSoftBrush}" IsVisible="{Binding IsOtherState}">
+                    <Border CornerRadius="8" Padding="9,3" Background="{DynamicResource LanStashWarningSoftBrush}" IsVisible="{Binding IsOtherState}">
                       <TextBlock Text="{Binding LocalizedStatus}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource LanStashWarningBrush}" />
                     </Border>
                   </StackPanel>
@@ -329,8 +344,8 @@
           </ListBox.ItemTemplate>
         </ListBox>
 
-        <!-- 右侧虚拟机详情检查器（计算 / 网络与 IP / 虚拟磁盘 / 启动与 ISO / HA 与自动启动） -->
-        <Border Grid.Column="1" Classes="mac-card" Padding="16,16,6,16">
+        <!-- 右侧虚拟机详情检查器（计算 / 网络与 IP / 虚拟磁盘 / 启动与 ISO / HA 与自动启动；窄窗自动缩放或隐藏） -->
+        <Border x:Name="VmInspectorBorder" Grid.Column="1" Classes="mac-card" Padding="16,16,6,16">
           <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="12" Margin="0,0,12,0">
               <TextBlock Text="{l10n:Loc VmmInspectorTitle}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource LanStashPrimaryTextBrush}" />

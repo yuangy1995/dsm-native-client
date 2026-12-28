@@ -1732,20 +1732,31 @@ internal static class ChatDialogs
         return replied;
     }
 
-    /// <summary>图片附件全尺寸灯箱预览弹窗（含保存至本地按钮与资源管理器定位提示）。</summary>
+    /// <summary>图片与动图附件全尺寸灯箱预览弹窗（支持 GIF / 动态 WebP / HEIC 服务端回退 / 滚轮缩放与拖拽平移）。</summary>
     public static async Task ShowImageLightboxDialogAsync(
         Window owner,
         ConnectedWorkspaceContext workspace,
         ChatAttachmentItem attachmentItem)
     {
         var l10n = LocalizationService.Current;
-        Bitmap? loadedBitmap = null;
         var actualSize = false;
         var dialogClosed = false;
+        var zoom = 1.0;
+        var isPanning = false;
+        var panStart = default(Avalonia.Point);
+        var panOriginX = 0.0;
+        var panOriginY = 0.0;
 
-        var root = new StackPanel { Spacing = 10 };
+        var scaleTransform = new ScaleTransform(1, 1);
+        var translateTransform = new TranslateTransform(0, 0);
 
-        var metaRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        var root = new Grid
+        {
+            RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"),
+            RowSpacing = 10,
+        };
+
+        var metaRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8 };
         metaRow.Children.Add(new TextBlock
         {
             Text = string.IsNullOrEmpty(attachmentItem.FormattedSize)
@@ -1757,76 +1768,246 @@ internal static class ChatDialogs
             TextTrimming = TextTrimming.CharacterEllipsis,
         });
 
+        var animToggleBtn = new Button
+        {
+            Classes = { "mac-secondary" },
+            Content = l10n.GetString("MediaPlayerPauseAction"),
+            IsVisible = false,
+        };
+        Grid.SetColumn(animToggleBtn, 1);
+        metaRow.Children.Add(animToggleBtn);
+
         var zoomBtn = new Button
         {
             Classes = { "mac-secondary" },
             Content = l10n.GetString("ChatImageZoomActual"),
             IsEnabled = false,
         };
-        Grid.SetColumn(zoomBtn, 1);
+        Grid.SetColumn(zoomBtn, 2);
         metaRow.Children.Add(zoomBtn);
+        Grid.SetRow(metaRow, 0);
         root.Children.Add(metaRow);
 
         var loadingBar = new ProgressBar { IsIndeterminate = true, Height = 4 };
+        Grid.SetRow(loadingBar, 1);
         root.Children.Add(loadingBar);
 
         var statusText = new TextBlock { Classes = { "mac-muted" }, IsVisible = false, TextWrapping = TextWrapping.Wrap };
+        Grid.SetRow(statusText, 2);
         root.Children.Add(statusText);
 
         var imageControl = new Image
         {
             Stretch = Stretch.Uniform,
-            MaxHeight = 440,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
+            RenderTransformOrigin = new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative),
+            RenderTransform = new TransformGroup { Children = { scaleTransform, translateTransform } },
             IsVisible = false,
         };
+        var animPlayer = new AnimatedImagePlayer(imageControl);
+        animPlayer.PlaybackStateChanged += (_, _) =>
+        {
+            animToggleBtn.IsVisible = animPlayer.IsAnimated;
+            animToggleBtn.Content = l10n.GetString(animPlayer.IsPlaying ? "MediaPlayerPauseAction" : "MediaPlayerPlayAction");
+        };
+        animToggleBtn.Click += (_, _) => animPlayer.TogglePlayPause();
+
+        void ApplyZoom()
+        {
+            scaleTransform.ScaleX = zoom;
+            scaleTransform.ScaleY = zoom;
+            if (zoom <= 1.0 && !actualSize)
+            {
+                translateTransform.X = 0;
+                translateTransform.Y = 0;
+            }
+        }
+
+        void ToggleFitActual()
+        {
+            actualSize = !actualSize;
+            zoom = 1.0;
+            translateTransform.X = 0;
+            translateTransform.Y = 0;
+            imageControl.Stretch = actualSize ? Stretch.None : Stretch.Uniform;
+            ApplyZoom();
+            zoomBtn.Content = l10n.GetString(actualSize ? "ChatImageZoomFit" : "ChatImageZoomActual");
+        }
 
         var canvasBorder = new Border
         {
             Classes = { "mac-subtle-card" },
             MinHeight = 360,
             Padding = new Thickness(8),
+            ClipToBounds = true,
+            Background = Brushes.Transparent,
             Child = imageControl,
         };
+        canvasBorder.DoubleTapped += (_, e) =>
+        {
+            if (imageControl.IsVisible)
+            {
+                ToggleFitActual();
+                e.Handled = true;
+            }
+        };
+        canvasBorder.PointerWheelChanged += (_, e) =>
+        {
+            if (!imageControl.IsVisible) return;
+            zoom = Math.Clamp(zoom * (e.Delta.Y > 0 ? 1.18 : 1.0 / 1.18), 0.25, 6.0);
+            ApplyZoom();
+            e.Handled = true;
+        };
+        canvasBorder.PointerPressed += (_, e) =>
+        {
+            if (!imageControl.IsVisible || !e.GetCurrentPoint(canvasBorder).Properties.IsLeftButtonPressed) return;
+            if (zoom > 1.01 || actualSize)
+            {
+                isPanning = true;
+                panStart = e.GetPosition(canvasBorder);
+                panOriginX = translateTransform.X;
+                panOriginY = translateTransform.Y;
+                e.Pointer.Capture(canvasBorder);
+            }
+        };
+        canvasBorder.PointerMoved += (_, e) =>
+        {
+            if (!isPanning) return;
+            var pos = e.GetPosition(canvasBorder);
+            translateTransform.X = panOriginX + (pos.X - panStart.X);
+            translateTransform.Y = panOriginY + (pos.Y - panStart.Y);
+        };
+        canvasBorder.PointerReleased += (_, e) =>
+        {
+            if (isPanning)
+            {
+                isPanning = false;
+                e.Pointer.Capture(null);
+            }
+        };
+        Grid.SetRow(canvasBorder, 3);
         root.Children.Add(canvasBorder);
 
-        zoomBtn.Click += (_, _) =>
-        {
-            actualSize = !actualSize;
-            imageControl.Stretch = actualSize ? Stretch.None : Stretch.Uniform;
-            imageControl.MaxHeight = actualSize ? double.PositiveInfinity : 440;
-            zoomBtn.Content = l10n.GetString(actualSize ? "ChatImageZoomFit" : "ChatImageZoomActual");
-        };
+        zoomBtn.Click += (_, _) => ToggleFitActual();
 
-        async Task LoadFullImageAsync()
+        using var loadCts = new CancellationTokenSource();
+
+        async Task<DecodedImageAsset?> TryLoadServerThumbnailAsync(string thumbType, CancellationToken ct)
         {
             try
             {
-                await using var stream = await OpenBestImageStreamAsync(workspace, attachmentItem);
+                await using var thumbStream = await AppRuntimeServices.Current.ChatRepository.OpenAttachmentStreamAsync(
+                    workspace.ActiveConnectionProfile, workspace.Capabilities, workspace.Session,
+                    attachmentItem.PostId, attachmentItem.FileId, thumbnail: true, thumbnailType: thumbType, ct: ct);
                 using var ms = new MemoryStream();
-                await stream.CopyToAsync(ms);
-                ms.Position = 0;
-                var bmp = new Bitmap(ms);
-                if (dialogClosed)
+                await thumbStream.CopyToAsync(ms, ct);
+                var bytes = ms.ToArray();
+                if (bytes.Length == 0 || ct.IsCancellationRequested)
                 {
-                    bmp.Dispose();
+                    return null;
+                }
+
+                return await AnimatedImageDecoder.DecodeAsync(bytes, "thumb.jpg", ct);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        async Task LoadFullImageAsync()
+        {
+            var ct = loadCts.Token;
+            var hitMissingCodec = false;
+            Exception? lastError = null;
+            DecodedImageAsset? decoded = null;
+
+            try
+            {
+                try
+                {
+                    await using var rawStream = await AppRuntimeServices.Current.ChatRepository.OpenAttachmentStreamAsync(
+                        workspace.ActiveConnectionProfile, workspace.Capabilities, workspace.Session,
+                        attachmentItem.PostId, attachmentItem.FileId, thumbnail: false, ct: ct);
+                    using var ms = new MemoryStream();
+                    await rawStream.CopyToAsync(ms, ct);
+                    decoded = await AnimatedImageDecoder.DecodeAsync(ms.ToArray(), attachmentItem.FileName, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (AppErrorException ex) when (ex.Category == AppErrorCategory.Cancelled)
+                {
+                    throw;
+                }
+                catch (UnsupportedImageCodecException codecEx)
+                {
+                    hitMissingCodec = true;
+                    lastError = codecEx;
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex;
+                }
+
+                if (decoded is null && !dialogClosed && !ct.IsCancellationRequested)
+                {
+                    // 原图下载失败或系统缺少 HEIF/RAW 编解码器时，自动降级至 NAS 服务端高清缩略图（lg -> sm）。
+                    decoded = await TryLoadServerThumbnailAsync("lg", ct)
+                              ?? await TryLoadServerThumbnailAsync("sm", ct);
+                }
+
+                if (dialogClosed || ct.IsCancellationRequested)
+                {
+                    decoded?.Dispose();
                     return;
                 }
 
-                loadedBitmap = bmp;
-                imageControl.Source = loadedBitmap;
-                imageControl.IsVisible = true;
-                zoomBtn.IsEnabled = true;
-            }
-            catch (Exception ex)
-            {
-                if (attachmentItem.Thumbnail is not null)
+                if (decoded is not null)
+                {
+                    animPlayer.SetAsset(decoded, autoPlay: true);
+                    imageControl.IsVisible = true;
+                    zoomBtn.IsEnabled = true;
+                    if (hitMissingCodec)
+                    {
+                        statusText.Text = l10n.GetString("PreviewHeicFallbackNotice");
+                        statusText.IsVisible = true;
+                    }
+                }
+                else if (attachmentItem.Thumbnail is not null)
                 {
                     imageControl.Source = attachmentItem.Thumbnail;
                     imageControl.IsVisible = true;
+                    zoomBtn.IsEnabled = true;
+                    if (hitMissingCodec)
+                    {
+                        statusText.Text = l10n.GetString("PreviewHeicFallbackNotice");
+                        statusText.IsVisible = true;
+                    }
                 }
                 else
+                {
+                    statusText.Text = hitMissingCodec
+                        ? l10n.GetString("PreviewHeicMissingCodecMessage")
+                        : l10n.GetErrorMessage(lastError ?? new InvalidOperationException());
+                    statusText.IsVisible = true;
+                }
+            }
+            catch (Exception ex) when (dialogClosed ||
+                                       ct.IsCancellationRequested ||
+                                       ex is OperationCanceledException ||
+                                       ex is AppErrorException { Category: AppErrorCategory.Cancelled })
+            {
+            }
+            catch (Exception ex)
+            {
+                if (!dialogClosed)
                 {
                     statusText.Text = l10n.GetErrorMessage(ex);
                     statusText.IsVisible = true;
@@ -1834,7 +2015,10 @@ internal static class ChatDialogs
             }
             finally
             {
-                loadingBar.IsVisible = false;
+                if (!dialogClosed)
+                {
+                    loadingBar.IsVisible = false;
+                }
             }
         }
 
@@ -1846,21 +2030,103 @@ internal static class ChatDialogs
                 owner,
                 l10n.GetString("ChatImagePreviewTitle"),
                 root,
-                width: 760,
-                height: 600,
+                width: 860,
+                height: 660,
                 primaryLabel: l10n.GetString("ChatAttachmentSaveButton"),
                 onPrimary: async () =>
                 {
                     await SaveAttachmentToLocalAsync(owner, workspace, attachmentItem);
                     return false;
                 },
-                closeLabel: l10n.GetString("ActionClose"));
+                closeLabel: l10n.GetString("ActionClose"),
+                canResize: true,
+                wrapInScrollViewer: false);
         }
         finally
         {
             dialogClosed = true;
-            imageControl.Source = null;
-            loadedBitmap?.Dispose();
+            loadCts.Cancel();
+            animPlayer.Dispose();
+        }
+    }
+
+    /// <summary>Chat 视频附件应用内流式播放窗（支持窗口缩放，免整文件下载与外部应用联动）。</summary>
+    public static async Task ShowVideoPlayerDialogAsync(
+        Window owner,
+        ConnectedWorkspaceContext workspace,
+        ChatAttachmentItem attachmentItem)
+    {
+        var l10n = LocalizationService.Current;
+        var videoPlayer = new InAppVideoPlayerControl();
+        videoPlayer.EscapePressed += (_, _) => (TopLevel.GetTopLevel(videoPlayer) as Window)?.Close();
+
+        var videoFrame = new Border
+        {
+            CornerRadius = new CornerRadius(12),
+            ClipToBounds = true,
+            MinHeight = 340,
+            Child = videoPlayer,
+        };
+
+        var root = new Grid
+        {
+            RowDefinitions = new RowDefinitions("Auto,*"),
+            RowSpacing = 10,
+        };
+        var titleBlock = new TextBlock
+        {
+            Text = string.IsNullOrEmpty(attachmentItem.FormattedSize)
+                ? attachmentItem.FileName
+                : $"{attachmentItem.FileName} · {attachmentItem.FormattedSize}",
+            FontSize = 12.5,
+            Classes = { "mac-muted" },
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        Grid.SetRow(titleBlock, 0);
+        Grid.SetRow(videoFrame, 1);
+        root.Children.Add(titleBlock);
+        root.Children.Add(videoFrame);
+
+        var contentType = LanStash.Domain.Features.Files.FilePreviewClassifier.GetMediaContentType(
+            attachmentItem.FileName,
+            LanStash.Domain.Features.Files.FilePreviewKind.Video) ?? attachmentItem.Attachment.MimeType ?? "video/mp4";
+
+        var profile = workspace.ActiveConnectionProfile;
+        var caps = workspace.Capabilities;
+        var session = workspace.Session;
+
+        videoPlayer.LoadRemoteStream(
+            title: attachmentItem.FileName,
+            contentType: contentType,
+            fileSizeBytes: attachmentItem.FileSize > 0 ? attachmentItem.FileSize : null,
+            streamOpener: (rangeStart, rangeEnd, ct) =>
+                AppRuntimeServices.Current.ChatRepository.OpenAttachmentStreamAsync(
+                    profile, caps, session, attachmentItem.PostId, attachmentItem.FileId,
+                    thumbnail: false, rangeStart: rangeStart, rangeEnd: rangeEnd, ct: ct),
+            isLivePhoto: false,
+            autoPlay: true);
+
+        try
+        {
+            await DialogHelper.ShowCustomContentAsync(
+                owner,
+                l10n.GetString("ChatVideoPreviewTitle"),
+                root,
+                width: 900,
+                height: 640,
+                primaryLabel: l10n.GetString("ChatAttachmentSaveButton"),
+                onPrimary: async () =>
+                {
+                    await SaveAttachmentToLocalAsync(owner, workspace, attachmentItem);
+                    return false;
+                },
+                closeLabel: l10n.GetString("ActionClose"),
+                canResize: true,
+                wrapInScrollViewer: false);
+        }
+        finally
+        {
+            videoPlayer.Dispose();
         }
     }
 
@@ -1903,24 +2169,6 @@ internal static class ChatDialogs
         catch (Exception ex)
         {
             AppRuntimeServices.Current.ShowToast(l10n.GetErrorMessage(ex), ToastKind.Error);
-        }
-    }
-
-    private static async Task<Stream> OpenBestImageStreamAsync(
-        ConnectedWorkspaceContext workspace,
-        ChatAttachmentItem attachmentItem)
-    {
-        try
-        {
-            return await AppRuntimeServices.Current.ChatRepository.OpenAttachmentStreamAsync(
-                workspace.ActiveConnectionProfile, workspace.Capabilities, workspace.Session,
-                attachmentItem.PostId, attachmentItem.FileId, thumbnail: false);
-        }
-        catch
-        {
-            return await AppRuntimeServices.Current.ChatRepository.OpenAttachmentStreamAsync(
-                workspace.ActiveConnectionProfile, workspace.Capabilities, workspace.Session,
-                attachmentItem.PostId, attachmentItem.FileId, thumbnail: true, thumbnailType: "lg");
         }
     }
 

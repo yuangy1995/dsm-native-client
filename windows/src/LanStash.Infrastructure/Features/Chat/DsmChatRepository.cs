@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Http.Headers;
 using System.Text.Json;
 using LanStash.Domain.Auth;
 using LanStash.Domain.Common;
@@ -186,11 +187,8 @@ public sealed class DsmChatRepository(Func<NasProfile, DsmApiClient> clientFacto
             ["keyword"] = DsmServiceJson.EncodeString(cap.RequestFormat, keyword),
             ["offset"] = Math.Max(0, offset).ToString(CultureInfo.InvariantCulture),
             ["limit"] = Math.Clamp(limit, 1, 200).ToString(CultureInfo.InvariantCulture),
+            ["in"] = channelIds is { Count: > 0 } ? JsonSerializer.Serialize(channelIds) : "[]",
         };
-        if (channelIds is { Count: > 0 })
-        {
-            parameters["in"] = JsonSerializer.Serialize(channelIds);
-        }
 
         using var client = clientFactory(profile);
         var data = await client.SendJsonAsync(
@@ -265,9 +263,12 @@ public sealed class DsmChatRepository(Func<NasProfile, DsmApiClient> clientFacto
         {
             ["channel_id"] = channelId,
             ["type"] = "file",
-            ["message"] = caption ?? string.Empty,
             ["is_thread"] = "false",
         };
+        if (!string.IsNullOrEmpty(caption))
+        {
+            fields["message"] = caption;
+        }
         if (!string.IsNullOrEmpty(threadId) && threadId != "0")
         {
             fields["thread_id"] = threadId;
@@ -426,7 +427,8 @@ public sealed class DsmChatRepository(Func<NasProfile, DsmApiClient> clientFacto
                     DsmServiceJson.ReadString(c, "choice_id", "option_id", "id") ?? string.Empty,
                     DsmServiceJson.ReadString(c, "text", "choice", "name", "title") ?? string.Empty,
                     (int)DsmServiceJson.ReadLong(c, "count", "vote_count", "votes"),
-                    DsmServiceJson.ReadBool(c, "selected", "is_selected", "is_voted")));
+                    DsmServiceJson.ReadBool(c, "selected", "is_selected", "is_voted"),
+                    ReadIntArray(c, "voters", "voter_ids")));
             }
         }
 
@@ -616,9 +618,12 @@ public sealed class DsmChatRepository(Func<NasProfile, DsmApiClient> clientFacto
 
     public async Task<Stream> OpenAttachmentStreamAsync(
         NasProfile profile, CapabilitySet capabilities, AuthSession session,
-        string postId, string? fileId = null, bool thumbnail = false, string thumbnailType = "sm", CancellationToken ct = default)
+        string postId, string? fileId = null, bool thumbnail = false, string thumbnailType = "sm",
+        long? rangeStart = null, long? rangeEnd = null, CancellationToken ct = default)
     {
         var cap = capabilities.Require("SYNO.Chat.Post.File", 2, 2);
+        // 对齐 macOS 与 contracts/request-fixtures/chat/save-attachment：
+        // SYNO.Chat.Post.File.get v2 仅接收 post_id，严禁传入伪造或多余的 file_id（否则 DSM 拒绝并返回 101/120）。
         var parameters = new Dictionary<string, string>
         {
             ["post_id"] = DsmServiceJson.EncodeString(cap.RequestFormat, postId),
@@ -628,33 +633,20 @@ public sealed class DsmChatRepository(Func<NasProfile, DsmApiClient> clientFacto
             var normalizedThumb = thumbnailType is "lg" or "sm" ? thumbnailType : "sm";
             parameters["type"] = DsmServiceJson.EncodeString(cap.RequestFormat, normalizedThumb);
         }
-        else if (!string.IsNullOrWhiteSpace(fileId))
-        {
-            parameters["file_id"] = DsmServiceJson.EncodeString(cap.RequestFormat, fileId);
-        }
+
+        RangeHeaderValue? range = rangeStart is not null
+            ? new RangeHeaderValue(rangeStart, rangeEnd)
+            : null;
 
         var client = clientFactory(profile);
-        HttpResponseMessage? response = null;
         try
         {
-            response = await client.SendStreamAsync(
+            return await client.SendStreamOwnedAsync(
                 profile, cap.Path, cap.Name, thumbnail ? "thumbnail" : "get", 2, cap.RequestFormat,
-                parameters, session, HttpMethod.Get, cancellationToken: ct).ConfigureAwait(false);
-
-            var mediaType = response.Content.Headers.ContentType?.MediaType;
-            if (mediaType is not null && mediaType.Contains("json", StringComparison.OrdinalIgnoreCase))
-            {
-                response.Dispose();
-                client.Dispose();
-                throw new AppErrorException(AppErrorCategory.InvalidResponse, false, "ErrorInvalidResponse");
-            }
-
-            var inner = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            return new DsmServiceJson.OwnedResponseStream(inner, response, client);
+                parameters, session, HttpMethod.Get, range: range, cancellationToken: ct, extraOwner: client).ConfigureAwait(false);
         }
         catch
         {
-            response?.Dispose();
             client.Dispose();
             throw;
         }
@@ -812,7 +804,7 @@ public sealed class DsmChatRepository(Func<NasProfile, DsmApiClient> clientFacto
             new Dictionary<string, string>
             {
                 ["post_id"] = DsmServiceJson.EncodeString(cap.RequestFormat, postId),
-                ["remind_at"] = remindAtMs.ToString(CultureInfo.InvariantCulture),
+                ["remind_at"] = DsmServiceJson.EncodeString(cap.RequestFormat, remindAtMs.ToString(CultureInfo.InvariantCulture)),
             },
             session, cancellationToken: ct).ConfigureAwait(false);
 
@@ -862,7 +854,7 @@ public sealed class DsmChatRepository(Func<NasProfile, DsmApiClient> clientFacto
             {
                 ["channel_id"] = DsmServiceJson.EncodeString(cap.RequestFormat, channelId),
                 ["message"] = DsmServiceJson.EncodeString(cap.RequestFormat, message),
-                ["send_at"] = sendAtMs.ToString(CultureInfo.InvariantCulture),
+                ["send_at"] = DsmServiceJson.EncodeString(cap.RequestFormat, sendAtMs.ToString(CultureInfo.InvariantCulture)),
             },
             session, cancellationToken: ct).ConfigureAwait(false);
 
@@ -936,6 +928,13 @@ public sealed class DsmChatRepository(Func<NasProfile, DsmApiClient> clientFacto
             if (string.IsNullOrWhiteSpace(message) && deleteAt <= 0 && poll is null)
             {
                 message = ExtractBotOrSystemMessage(p);
+            }
+
+            var isEncrypted = DsmServiceJson.ReadBool(p, "is_encrypted", "encrypted");
+            // 对齐 macOS DsmChatRepository：过滤附件/置顶等操作产生的无正文、无附件、无投票、非加密辅助记录，不展示空系统占位气泡。
+            if (string.IsNullOrWhiteSpace(message) && deleteAt <= 0 && attachments.Count == 0 && poll is null && !isEncrypted)
+            {
+                continue;
             }
             var commentCount = (int)DsmServiceJson.ReadLong(p, "comment_count");
             var replyCount = (int)DsmServiceJson.ReadLong(p, "reply_count");
@@ -1074,6 +1073,7 @@ public sealed class DsmChatRepository(Func<NasProfile, DsmApiClient> clientFacto
             var file = rawItems[i];
             var fileName = DsmServiceJson.ReadString(file, "name", "file_name", "filename", "title") ?? $"attachment-{i + 1}";
             var mimeType = DsmServiceJson.ReadString(file, "content_type", "mime_type", "media_type");
+            // 仅读取显式后缀字段，不读取语义分类 type（避免 type=file 覆盖 .mp4/.jpg 文件名后缀）。
             var ext = DsmServiceJson.ReadString(file, "extension", "ext");
             var isVoice = DsmServiceJson.ReadBool(file, "is_voice");
             var kind = ClassifyAttachmentKind(fileName, mimeType, ext, isVoice);
@@ -1083,10 +1083,9 @@ public sealed class DsmChatRepository(Func<NasProfile, DsmApiClient> clientFacto
             var downloadParams = new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["post_id"] = postId,
-                ["file_id"] = fileId,
             };
-            var thumbnailUrl = kind == ChatAttachmentKind.Image
-                ? $"entry.cgi?api=SYNO.Chat.Post.File&version=2&method=thumbnail&post_id={Uri.EscapeDataString(postId)}&type=sm"
+            var thumbnailUrl = kind is ChatAttachmentKind.Image or ChatAttachmentKind.Video
+                ? $"entry.cgi?api=SYNO.Chat.Post.File&version=2&method=thumbnail&post_id={Uri.EscapeDataString(JsonSerializer.Serialize(postId))}&type={Uri.EscapeDataString("\"sm\"")}"
                 : null;
 
             result.Add(new ChatAttachment(
@@ -1198,7 +1197,8 @@ public sealed class DsmChatRepository(Func<NasProfile, DsmApiClient> clientFacto
                 var text = DsmServiceJson.ReadString(item, "text", "choice", "name", "title") ?? string.Empty;
                 var count = (int)Math.Max(0, DsmServiceJson.ReadLong(item, "count", "vote_count", "votes"));
                 var selected = DsmServiceJson.ReadBool(item, "selected", "is_selected", "is_voted", "voted");
-                choices.Add(new ChatVoteChoice(id, text, count, selected));
+                var voters = ReadIntArray(item, "voters", "voter_ids");
+                choices.Add(new ChatVoteChoice(id, text, count, selected, voters));
             }
             else if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } label)
             {
@@ -1506,5 +1506,24 @@ public sealed class DsmChatRepository(Func<NasProfile, DsmApiClient> clientFacto
 
         userId = 0;
         return false;
+    }
+
+    private static IReadOnlyList<int>? ReadIntArray(JsonElement obj, params string[] keys)
+    {
+        if (!DsmServiceJson.TryGetArray(obj, out var arr, keys))
+        {
+            return null;
+        }
+
+        var ids = new List<int>();
+        foreach (var el in arr.EnumerateArray())
+        {
+            if (TryParseUserIdElement(el, out var id))
+            {
+                ids.Add(id);
+            }
+        }
+
+        return ids;
     }
 }

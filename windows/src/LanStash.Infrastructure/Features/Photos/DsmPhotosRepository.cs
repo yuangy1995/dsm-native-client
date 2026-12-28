@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -21,22 +22,22 @@ namespace LanStash.Infrastructure.Features.Photos;
 public sealed partial class DsmPhotosRepository(Func<NasProfile, DsmApiClient> clientFactory) : IPhotosRepository
 {
     private const string ItemAdditional =
-        """["thumbnail","resolution","orientation","video_convert","video_meta","provider_user_id","exif","tag","description","address","gps"]""";
+        """["thumbnail","resolution","orientation","video_convert","video_meta","provider_user_id","exif","tag","rating","description","address","gps"]""";
 
     private const string FolderItemAdditional =
-        """["thumbnail","resolution","orientation","video_convert","video_meta","exif","tag","description","gps"]""";
+        """["thumbnail","resolution","orientation","video_convert","video_meta","exif","tag","rating","description","gps"]""";
 
     private const string FolderItemMinimalAdditional =
-        """["thumbnail","resolution","orientation","video_convert","video_meta"]""";
+        """["thumbnail","resolution","orientation","video_convert","video_meta","rating"]""";
 
     private const string ItemDetailAdditional =
-        """["folder","thumbnail","resolution","orientation","video_convert","video_meta","provider_user_id","exif","tag","description","address","gps"]""";
+        """["folder","thumbnail","resolution","orientation","video_convert","video_meta","provider_user_id","exif","tag","rating","description","address","gps","geocoding_id","motion_photo","person"]""";
 
     private const string SearchFilterSetting =
         """{"item_type":true,"time":true,"person":true,"geocoding":true,"rating":true,"general_tag":true,"camera":true,"lens":true,"iso":true,"aperture":true,"focal_length_group":true,"exposure_time_group":true}""";
 
     private static readonly string[] PreferredStreamQualities =
-        ["high", "medium", "low", "mobile", "orig_h264"];
+        ["raw", "orig_h264", "high", "medium", "low", "mobile"];
 
     private static readonly string[] AddressComponents =
         ["country", "state", "county", "city", "town", "district", "village", "route", "landmark"];
@@ -539,6 +540,7 @@ public sealed partial class DsmPhotosRepository(Func<NasProfile, DsmApiClient> c
             {
                 ["offset"] = offset.ToString(CultureInfo.InvariantCulture),
                 ["limit"] = limit.ToString(CultureInfo.InvariantCulture),
+                ["category"] = DsmFileRepository.FormatStringParam(cap.RequestFormat, "normal_share_with_me"),
                 ["additional"] = """["thumbnail","sharing_info"]""",
             },
             session, cancellationToken: ct).ConfigureAwait(false);
@@ -930,7 +932,15 @@ public sealed partial class DsmPhotosRepository(Func<NasProfile, DsmApiClient> c
             foreach (var unit in units.EnumerateArray())
             {
                 var liveType = DsmFileRepository.ReadString(unit, "live_type");
-                if (!string.Equals(liveType, "video", StringComparison.OrdinalIgnoreCase))
+                var unitType = DsmFileRepository.ReadString(unit, "type");
+                var unitFilename = DsmFileRepository.ReadString(unit, "filename") ?? string.Empty;
+                var isExplicitVideoUnit = string.Equals(liveType, "video", StringComparison.OrdinalIgnoreCase);
+                var isFallbackVideoUnit =
+                    !string.Equals(liveType, "photo", StringComparison.OrdinalIgnoreCase) &&
+                    (string.Equals(unitType, "video", StringComparison.OrdinalIgnoreCase) ||
+                     unitFilename.EndsWith(".mov", StringComparison.OrdinalIgnoreCase) ||
+                     unitFilename.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase));
+                if (!isExplicitVideoUnit && !isFallbackVideoUnit)
                 {
                     continue;
                 }
@@ -1000,19 +1010,15 @@ public sealed partial class DsmPhotosRepository(Func<NasProfile, DsmApiClient> c
     {
         var cap = capabilities.Require($"{Ns(space)}.Download", 2, 2);
         var client = clientFactory(profile);
-        HttpResponseMessage? response = null;
         try
         {
-            response = await client.SendStreamAsync(
+            return await client.SendStreamOwnedAsync(
                 profile, cap.Path, cap.Name, "download", 2, cap.RequestFormat,
                 new Dictionary<string, string> { ["item_id"] = JsonSerializer.Serialize(itemIds) },
-                session, HttpMethod.Get, cancellationToken: ct).ConfigureAwait(false);
-            var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            return new OwnedPhotoDownloadStream(stream, response, client);
+                session, HttpMethod.Get, cancellationToken: ct, extraOwner: client).ConfigureAwait(false);
         }
         catch
         {
-            response?.Dispose();
             client.Dispose();
             throw;
         }
@@ -1020,7 +1026,8 @@ public sealed partial class DsmPhotosRepository(Func<NasProfile, DsmApiClient> c
 
     public Task<Stream> OpenVideoStreamOrDownloadAsync(
         NasProfile profile, CapabilitySet capabilities, AuthSession session,
-        PhotoItem item, long? unitIdOverride = null, long? albumId = null, CancellationToken ct = default)
+        PhotoItem item, long? unitIdOverride = null, long? albumId = null,
+        long? rangeStart = null, long? rangeEnd = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(item);
         var targetUnitId = unitIdOverride is > 0 ? unitIdOverride.Value : item.EffectiveThumbnailUnitId;
@@ -1034,12 +1041,15 @@ public sealed partial class DsmPhotosRepository(Func<NasProfile, DsmApiClient> c
             useUnitDownloadParam: unitIdOverride is > 0,
             convertQualities: item.VideoConvertQualities,
             albumId: albumId,
+            rangeStart: rangeStart,
+            rangeEnd: rangeEnd,
             ct: ct);
     }
 
     public Task<Stream> OpenLiveVideoUnitDownloadStreamAsync(
         NasProfile profile, CapabilitySet capabilities, AuthSession session,
-        PhotoSpace space, PhotoLiveVideoUnit liveUnit, long? albumId = null, CancellationToken ct = default)
+        PhotoSpace space, PhotoLiveVideoUnit liveUnit, long? albumId = null,
+        long? rangeStart = null, long? rangeEnd = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(liveUnit);
         return OpenMediaStreamCoreAsync(
@@ -1052,6 +1062,8 @@ public sealed partial class DsmPhotosRepository(Func<NasProfile, DsmApiClient> c
             useUnitDownloadParam: true,
             convertQualities: liveUnit.VideoConvertQualities,
             albumId: albumId,
+            rangeStart: rangeStart,
+            rangeEnd: rangeEnd,
             ct: ct);
     }
 
@@ -1065,20 +1077,29 @@ public sealed partial class DsmPhotosRepository(Func<NasProfile, DsmApiClient> c
         bool useUnitDownloadParam,
         IReadOnlyList<string>? convertQualities,
         long? albumId,
+        long? rangeStart,
+        long? rangeEnd,
         CancellationToken ct)
     {
         var ns = albumId is > 0 ? "SYNO.Foto" : Ns(space);
         var quality = SelectBestStreamQuality(convertQualities);
+        RangeHeaderValue? range = rangeStart is not null
+            ? new RangeHeaderValue(rangeStart, rangeEnd)
+            : null;
 
-        // 仅当存在已转码档位时走 Streaming v2；无转码档位时直接通过 Download v2 播放原件。
+        // 对齐 macOS：quality 为空或 raw 时直接走 Download v2 读取原画流；
+        // 仅当存在已转码档位时走 Streaming v2，且普通视频使用 type=item + id=itemId，实况视频单元使用 type=unit + id=unitId。
         if (!string.IsNullOrEmpty(quality) &&
+            !string.Equals(quality, "raw", StringComparison.OrdinalIgnoreCase) &&
             capabilities.TryFind($"{ns}.Streaming", out var streamCap) &&
             streamCap.SupportsVersion(2))
         {
+            var streamTargetId = useUnitDownloadParam ? unitId : itemId;
+            var streamTargetType = useUnitDownloadParam ? "unit" : "item";
             var streamParams = new Dictionary<string, string>
             {
-                ["id"] = unitId.ToString(CultureInfo.InvariantCulture),
-                ["type"] = DsmFileRepository.FormatStringParam(streamCap.RequestFormat, "unit"),
+                ["id"] = streamTargetId.ToString(CultureInfo.InvariantCulture),
+                ["type"] = DsmFileRepository.FormatStringParam(streamCap.RequestFormat, streamTargetType),
                 ["quality"] = DsmFileRepository.FormatStringParam(streamCap.RequestFormat, quality),
                 ["use_mov"] = "true",
             };
@@ -1088,18 +1109,14 @@ public sealed partial class DsmPhotosRepository(Func<NasProfile, DsmApiClient> c
             }
 
             var streamClient = clientFactory(profile);
-            HttpResponseMessage? streamResponse = null;
             try
             {
-                streamResponse = await streamClient.SendStreamAsync(
+                return await streamClient.SendStreamOwnedAsync(
                     profile, streamCap.Path, streamCap.Name, "streaming", 2, streamCap.RequestFormat,
-                    streamParams, session, HttpMethod.Get, cancellationToken: ct).ConfigureAwait(false);
-                var body = await streamResponse.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-                return new OwnedPhotoDownloadStream(body, streamResponse, streamClient);
+                    streamParams, session, HttpMethod.Get, range: range, cancellationToken: ct, extraOwner: streamClient).ConfigureAwait(false);
             }
             catch
             {
-                streamResponse?.Dispose();
                 streamClient.Dispose();
                 throw;
             }
@@ -1122,18 +1139,14 @@ public sealed partial class DsmPhotosRepository(Func<NasProfile, DsmApiClient> c
         }
 
         var dlClient = clientFactory(profile);
-        HttpResponseMessage? dlResponse = null;
         try
         {
-            dlResponse = await dlClient.SendStreamAsync(
+            return await dlClient.SendStreamOwnedAsync(
                 profile, dlCap.Path, dlCap.Name, "download", 2, dlCap.RequestFormat,
-                dlParams, session, HttpMethod.Get, cancellationToken: ct).ConfigureAwait(false);
-            var body = await dlResponse.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            return new OwnedPhotoDownloadStream(body, dlResponse, dlClient);
+                dlParams, session, HttpMethod.Get, range: range, cancellationToken: ct, extraOwner: dlClient).ConfigureAwait(false);
         }
         catch
         {
-            dlResponse?.Dispose();
             dlClient.Dispose();
             throw;
         }
@@ -1170,12 +1183,13 @@ public sealed partial class DsmPhotosRepository(Func<NasProfile, DsmApiClient> c
             PhotoEntityThumbnailKind.Person => "person",
             PhotoEntityThumbnailKind.Face => "face",
             PhotoEntityThumbnailKind.Folder => "folder",
-            PhotoEntityThumbnailKind.Album => "album",
+            // 对齐 macOS 与 Synology Photos v2 规范：相册封面使用 type=unit + album_id，不传非法 type=album。
+            PhotoEntityThumbnailKind.Album => "unit",
             _ => "unit",
         };
         var encodedCacheKey = Uri.EscapeDataString(string.IsNullOrEmpty(cacheKey)
             ? entityId.ToString(CultureInfo.InvariantCulture)
-            : $"\"{cacheKey}\"");
+            : JsonSerializer.Serialize(cacheKey));
 
         var sb = new StringBuilder();
         sb.Append("/synofoto/api/v2/")

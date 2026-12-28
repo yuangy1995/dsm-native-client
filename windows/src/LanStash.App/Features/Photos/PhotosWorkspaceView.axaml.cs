@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using LanStash.App.Common;
 using LanStash.App.Localization;
 using LanStash.App.Services;
@@ -83,6 +84,12 @@ public sealed partial class PhotosWorkspaceView : UserControl, ISectionNavigable
     private string? _drillSmartMode; // "recently_added" | "videos" | "people_list" | "places_list" | "concepts_list" | "tags_list"
 
     private int _lastClickedTileIndex = -1;
+    private bool _isSelectionMode;
+    private PhotoTileItem? _pressedPhotoTile;
+    private Point _pressedTileOrigin;
+    private bool _suppressNextTileRelease;
+    private MarqueeSelectionController? _marqueeController;
+    private HashSet<PhotoTileItem> _marqueeBaselineSelection = [];
     private PhotoTileItem? _contextPhotoTile;
     private PhotoCollectionCard? _contextCollectionCard;
 
@@ -180,6 +187,57 @@ public sealed partial class PhotosWorkspaceView : UserControl, ISectionNavigable
         cardMenu.Opening += CollectionCardContextMenu_Opening;
         CollectionsScrollViewer.ContextMenu = cardMenu;
 
+        _marqueeController = new MarqueeSelectionController(
+            surface: PhotosMainContentGrid,
+            overlayCanvas: PhotosMarqueeCanvas,
+            canStartMarquee: (source, _) =>
+            {
+                if (!PhotosScrollViewer.IsVisible || _tiles.Count == 0)
+                {
+                    return false;
+                }
+
+                // 排除悬浮批量操作栏与顶部文件夹卡片
+                if (IsInsideControl(source, BatchActionBar) || IsInsideControl(source, InlineFoldersSection))
+                {
+                    return false;
+                }
+
+                var hitTile = FindAncestorPhotoTile(source);
+                _marqueeController?.MarkStartedOnBlank(hitTile is null);
+                // 照片网格无内部拖拽移动冲突：无论从空白处还是直接从照片上按下拖拽，超过阈值即启动平滑框选！
+                return true;
+            },
+            getScrollViewer: () => PhotosScrollViewer.IsVisible ? PhotosScrollViewer : null,
+            hitTestItems: HitTestPhotoTilesInOverlayRect,
+            applySelection: ApplyPhotoMarqueeSelection,
+            onBlankClick: hasModifier =>
+            {
+                if (!hasModifier && (_isSelectionMode || SelectedTiles.Count > 0))
+                {
+                    ClearPhotoSelection();
+                }
+            },
+            onMarqueeStarted: () =>
+            {
+                _pressedPhotoTile = null;
+                _suppressNextTileRelease = true;
+                _marqueeBaselineSelection = SelectedTiles.ToHashSet();
+                _isSelectionMode = true;
+                UpdateBatchActionBar();
+            },
+            onMarqueeEnded: _ =>
+            {
+                _marqueeBaselineSelection.Clear();
+                if (SelectedTiles.Count == 0)
+                {
+                    _isSelectionMode = false;
+                    UpdateBatchActionBar();
+                }
+
+                Dispatcher.UIThread.Post(() => _suppressNextTileRelease = false, DispatcherPriority.Background);
+            });
+
         AddHandler(DragDrop.DragOverEvent, OnPhotosDragOver);
         AddHandler(DragDrop.DragLeaveEvent, OnPhotosDragLeave);
         AddHandler(DragDrop.DropEvent, OnPhotosDrop);
@@ -261,6 +319,8 @@ public sealed partial class PhotosWorkspaceView : UserControl, ISectionNavigable
         }
 
         _isDisposed = true;
+        _marqueeController?.Dispose();
+        _marqueeController = null;
         LocalizationService.Current.LanguageChanged -= OnLanguageChanged;
         CancelAndDisposeCts(ref _loadCts);
         CancelAndDisposeCts(ref _thumbCts);
@@ -609,6 +669,10 @@ public sealed partial class PhotosWorkspaceView : UserControl, ISectionNavigable
         ResetPillCounts();
         UpdateTabVisuals();
         UpdateMediaTypeBarVisibility();
+        MotionTransitions.AnimateEnter(
+            IsShowingGridView ? PhotosScrollViewer : CollectionsScrollViewer,
+            slideY: 8,
+            durationMs: 185);
         _ = LoadCurrentViewAsync(resetPagination: true);
     }
 
@@ -2492,6 +2556,19 @@ public sealed partial class PhotosWorkspaceView : UserControl, ISectionNavigable
         {
             ClearSearchButton_Click(sender, new RoutedEventArgs());
             e.Handled = true;
+        }
+    }
+
+    private void SubmitSearchButton_Click(object? sender, RoutedEventArgs e)
+    {
+        _observedLiveMonthCounts.Clear();
+        if (_activePage != PhotoWorkspacePage.Timeline)
+        {
+            SwitchToPage(PhotoWorkspacePage.Timeline);
+        }
+        else
+        {
+            _ = LoadCurrentViewAsync(resetPagination: true);
         }
     }
 

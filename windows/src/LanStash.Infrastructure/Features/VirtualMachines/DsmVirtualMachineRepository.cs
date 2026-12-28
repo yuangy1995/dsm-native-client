@@ -17,6 +17,27 @@ namespace LanStash.Infrastructure.Features.VirtualMachines;
 /// </summary>
 public sealed class DsmVirtualMachineRepository(Func<NasProfile, DsmApiClient> clientFactory) : IVirtualMachineRepository
 {
+    /// <summary>异步建机任务轮询间隔（测试可覆盖为 <see cref="TimeSpan.Zero"/>）。</summary>
+    internal TimeSpan CreateTaskPollInterval { get; set; } = TimeSpan.FromMilliseconds(500);
+
+    private static readonly int[] AllowedCpuWeights = [8, 64, 256, 512, 1024];
+
+    private static int NormalizeCpuWeight(int weight)
+    {
+        var best = AllowedCpuWeights[0];
+        var bestDiff = Math.Abs(weight - best);
+        for (var i = 1; i < AllowedCpuWeights.Length; i++)
+        {
+            var diff = Math.Abs(weight - AllowedCpuWeights[i]);
+            if (diff < bestDiff)
+            {
+                best = AllowedCpuWeights[i];
+                bestDiff = diff;
+            }
+        }
+
+        return best;
+    }
     public async Task<VmClusterOverview?> GetClusterOverviewAsync(
         NasProfile profile, CapabilitySet capabilities, AuthSession session, CancellationToken ct = default)
     {
@@ -182,12 +203,29 @@ public sealed class DsmVirtualMachineRepository(Func<NasProfile, DsmApiClient> c
         NasProfile profile, CapabilitySet capabilities, AuthSession session,
         string guestId, string action, CancellationToken ct = default)
     {
-        var cap = capabilities.Require("SYNO.Virtualization.API.Guest.Action", 1, 1);
         using var client = clientFactory(profile);
-        await client.SendJsonAsync(
-            profile, cap.Path, cap.Name, action, 1, cap.RequestFormat,
-            new Dictionary<string, string> { ["guest_id"] = DsmServiceJson.EncodeString(cap.RequestFormat, guestId) },
-            session, cancellationToken: ct).ConfigureAwait(false);
+        // 公开 SYNO.Virtualization.API.Guest.Action 不包含 reboot 方法（返回 103），
+        // 重启或无公开 Action 能力时统一走内部 SYNO.Virtualization.Guest.Action v1 method=pwr_ctl。
+        if (!string.Equals(action, "reboot", StringComparison.OrdinalIgnoreCase) &&
+            capabilities.TryFind("SYNO.Virtualization.API.Guest.Action", out var pubCap))
+        {
+            await client.SendJsonAsync(
+                profile, pubCap.Path, pubCap.Name, action, 1, pubCap.RequestFormat,
+                new Dictionary<string, string> { ["guest_id"] = DsmServiceJson.EncodeString(pubCap.RequestFormat, guestId) },
+                session, cancellationToken: ct).ConfigureAwait(false);
+        }
+        else
+        {
+            var internalCap = capabilities.Require("SYNO.Virtualization.Guest.Action", 1, 1);
+            await client.SendJsonAsync(
+                profile, internalCap.Path, internalCap.Name, "pwr_ctl", 1, internalCap.RequestFormat,
+                new Dictionary<string, string>
+                {
+                    ["guest_id"] = DsmServiceJson.EncodeString(internalCap.RequestFormat, guestId),
+                    ["action"] = DsmServiceJson.EncodeString(internalCap.RequestFormat, action),
+                },
+                session, cancellationToken: ct).ConfigureAwait(false);
+        }
 
         return new MutationResult(MutationResultStatus.ConfirmedSuccess, $"vm.{action}", true, true, new MutationResultCounts(1, 0, 0));
     }
@@ -248,22 +286,46 @@ public sealed class DsmVirtualMachineRepository(Func<NasProfile, DsmApiClient> c
             return new MutationResult(MutationResultStatus.ConfirmedFailure, "vm.update_settings", false, false, new MutationResultCounts(0, 1, 0), MutationErrorCategory.Validation);
         }
 
-        // 严格按契约：SYNO.Virtualization.Guest.set v1 写入 vram_size 单位为 MiB（与 get_setting KiB 不同）。
+        // 严格按契约：SYNO.Virtualization.Guest.set v1 写入 vram_size 单位为 MiB（与 get_setting KiB 不同）；
+        // 先读取当前配置，仅提交变更的 CPU/内存/权重字段（避免运行态编辑名称描述时被后端拒绝），并附带 synovmm_ui_id。
+        VirtualMachineSettings? before = null;
+        try
+        {
+            before = await GetGuestSettingsAsync(profile, capabilities, session, request.GuestId, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            // 预读失败时退回提交基础变更字段。
+        }
+
         var cap = capabilities.Require("SYNO.Virtualization.Guest", 1, 2);
+        var parameters = new Dictionary<string, string>
+        {
+            ["guest_id"] = DsmServiceJson.EncodeString(cap.RequestFormat, request.GuestId),
+            ["synovmm_ui_id"] = DsmServiceJson.EncodeString(cap.RequestFormat, Guid.NewGuid().ToString("D")),
+            ["name"] = DsmServiceJson.EncodeString(cap.RequestFormat, request.Name.Trim()),
+            ["desc"] = DsmServiceJson.EncodeString(cap.RequestFormat, request.Description ?? string.Empty),
+            ["autorun"] = request.Autorun.ToString(CultureInfo.InvariantCulture),
+        };
+        if (before is null || request.VcpuNum != before.VcpuNum)
+        {
+            parameters["vcpu_num"] = request.VcpuNum.ToString(CultureInfo.InvariantCulture);
+        }
+
+        if (before is null || request.CpuWeight != before.CpuWeight)
+        {
+            parameters["cpu_weight"] = NormalizeCpuWeight(request.CpuWeight).ToString(CultureInfo.InvariantCulture);
+        }
+
+        if (before is null || request.VramSizeMiB != before.VramSizeMiB)
+        {
+            parameters["vram_size"] = request.VramSizeMiB.ToString(CultureInfo.InvariantCulture);
+        }
+
         using var client = clientFactory(profile);
         await client.SendJsonAsync(
             profile, cap.Path, cap.Name, "set", 1, cap.RequestFormat,
-            new Dictionary<string, string>
-            {
-                ["guest_id"] = DsmServiceJson.EncodeString(cap.RequestFormat, request.GuestId),
-                ["name"] = DsmServiceJson.EncodeString(cap.RequestFormat, request.Name.Trim()),
-                ["desc"] = DsmServiceJson.EncodeString(cap.RequestFormat, request.Description ?? string.Empty),
-                ["autorun"] = request.Autorun.ToString(CultureInfo.InvariantCulture),
-                ["vcpu_num"] = request.VcpuNum.ToString(CultureInfo.InvariantCulture),
-                ["cpu_weight"] = request.CpuWeight.ToString(CultureInfo.InvariantCulture),
-                ["vram_size"] = request.VramSizeMiB.ToString(CultureInfo.InvariantCulture),
-                ["kb_layout"] = DsmServiceJson.EncodeString(cap.RequestFormat, string.IsNullOrWhiteSpace(request.KeyboardLayout) ? "Default" : request.KeyboardLayout),
-            },
+            parameters,
             session, cancellationToken: ct).ConfigureAwait(false);
 
         // 写后回读并按 KiB -> MiB 换算核对。
@@ -339,19 +401,42 @@ public sealed class DsmVirtualMachineRepository(Func<NasProfile, DsmApiClient> c
         {
             try
             {
-                var taskInfo = await client.SendJsonAsync(
-                    profile, taskCap.Path, taskCap.Name, "get", 1, taskCap.RequestFormat,
-                    new Dictionary<string, string> { ["task_id"] = DsmServiceJson.EncodeString(taskCap.RequestFormat, taskId) },
-                    session, cancellationToken: ct).ConfigureAwait(false);
+                for (var attempt = 0; attempt < 30; attempt++)
+                {
+                    var taskInfo = await client.SendJsonAsync(
+                        profile, taskCap.Path, taskCap.Name, "get", 1, taskCap.RequestFormat,
+                        new Dictionary<string, string> { ["task_id"] = DsmServiceJson.EncodeString(taskCap.RequestFormat, taskId) },
+                        session, cancellationToken: ct).ConfigureAwait(false);
 
-                if (taskInfo.TryGetProperty("task_info", out var infoObj) && infoObj.ValueKind == JsonValueKind.Object)
-                {
-                    guestId = DsmServiceJson.ReadString(infoObj, "guest_id");
+                    var finished = DsmServiceJson.ReadBool(taskInfo, "finish", "finished");
+                    if (taskInfo.TryGetProperty("task_info", out var infoObj) && infoObj.ValueKind == JsonValueKind.Object)
+                    {
+                        guestId = DsmServiceJson.ReadString(infoObj, "guest_id");
+                        var taskError = DsmServiceJson.ReadNullableInt(infoObj, "error");
+                        if (finished && taskError is > 0)
+                        {
+                            return (null, new MutationResult(MutationResultStatus.ConfirmedFailure, "vm.create", true, true, new MutationResultCounts(0, 1, 0), MutationErrorCategory.Unknown));
+                        }
+                    }
+                    else
+                    {
+                        guestId = DsmServiceJson.ReadString(taskInfo, "guest_id");
+                    }
+
+                    if (!string.IsNullOrEmpty(guestId) || finished)
+                    {
+                        break;
+                    }
+
+                    if (CreateTaskPollInterval > TimeSpan.Zero)
+                    {
+                        await Task.Delay(CreateTaskPollInterval, ct).ConfigureAwait(false);
+                    }
                 }
-                else
-                {
-                    guestId = DsmServiceJson.ReadString(taskInfo, "guest_id");
-                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch
             {
@@ -510,9 +595,9 @@ public sealed class DsmVirtualMachineRepository(Func<NasProfile, DsmApiClient> c
             parameters["host_id"] = DsmServiceJson.EncodeString(cap.RequestFormat, request.HostId);
         }
 
-        if (request.VlanId is { } vlan)
+        if (request.VlanId is > 0)
         {
-            parameters["vlan_id"] = vlan.ToString(CultureInfo.InvariantCulture);
+            parameters["vlan_id"] = request.VlanId.Value.ToString(CultureInfo.InvariantCulture);
         }
 
         using var client = clientFactory(profile);

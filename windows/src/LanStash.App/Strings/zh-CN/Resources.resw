@@ -1188,8 +1188,17 @@
   <data name="AdminPkgDownloadCancelledToast" xml:space="preserve">
     <value>已请求取消下载。</value>
   </data>
+  <data name="AdminPkgBetaEmptyState" xml:space="preserve">
+    <value>当前暂无测试版套件。</value>
+  </data>
+  <data name="AdminPkgCommunityEmptyState" xml:space="preserve">
+    <value>尚未配置社群套件来源，或当前暂无可用社群套件。</value>
+  </data>
   <data name="AdminPkgEmptyState" xml:space="preserve">
     <value>此分类下暂无可用套件。</value>
+  </data>
+  <data name="AdminPkgUpdatesEmptyState" xml:space="preserve">
+    <value>所有已安装套件均为最新版本。</value>
   </data>
   <data name="AdminPkgFieldDependencies" xml:space="preserve">
     <value>依赖套件</value>
@@ -6117,6 +6126,12 @@
   <data name="PhotosSelectGroupButton" xml:space="preserve">
     <value>全选此组</value>
   </data>
+  <data name="PhotosSelectModeButton" xml:space="preserve">
+    <value>多选</value>
+  </data>
+  <data name="PhotosSelectModeTooltip" xml:space="preserve">
+    <value>切换多选模式（也可直接按住鼠标拖拽框选）</value>
+  </data>
   <data name="PhotosSelectTileTooltip" xml:space="preserve">
     <value>选择此项</value>
   </data>
@@ -6314,6 +6329,12 @@
   </data>
   <data name="PreviewSaveButton.Content" xml:space="preserve">
     <value>保存</value>
+  </data>
+  <data name="PreviewHeicFallbackNotice" xml:space="preserve">
+    <value>本机未安装 HEIF / RAW 图像扩展，已自动展示 NAS 转换的高清预览；如需原文件请点击保存或下载。</value>
+  </data>
+  <data name="PreviewHeicMissingCodecMessage" xml:space="preserve">
+    <value>本机缺少解码该格式（如 HEIC / RAW）所需的 Windows 图像扩展，且暂无服务端预览。请保存原文件或使用外部应用打开。</value>
   </data>
   <data name="PreviewUnsupportedType" xml:space="preserve">
     <value>暂不支持直接预览此文件类型，请下载到本地查看。</value>
@@ -7526,5 +7547,137 @@
   </data>
   <data name="WorkspaceConnectedSummary" xml:space="preserve">
     <value>已连接到 {0}</value>
+  </data>
+  <data name="ChatVideoBadgeLabel" xml:space="preserve">
+    <value>视频</value>
+  </data>
+  <data name="ChatVideoPreviewTitle" xml:space="preserve">
+    <value>视频预览</value>
+  </data>
+  <data name="ChatVoiceMessageBadge" xml:space="preserve">
+    <value>语音消息</value>
+  </data>
+  <data name="ChatVoicePlayTooltip" xml:space="preserve">
+    <value>播放或暂停语音</value>
+  </data>
+  <data name="ChatVoiceSeekTooltip" xml:space="preserve">
+    <value>点击跳转语音播放位置</value>
+  </data>
+  <data name="MediaPlayerAnimatedFramesFormat" xml:space="preserve">
+    <value>{0} 帧</value>
+  </data>
+  <data name="MediaPlayerAudioUnsupportedNotice" xml:space="preserve">
+    <value>当前设备暂不支持在应用内直接播放该音频格式，你可以改用系统应用打开或另存副本。</value>
+  </data>
+  <data name="MediaPlayerLoopTooltip" xml:space="preserve">
+    <value>切换循环播放</value>
+  </data>
+  <data name="MediaPlayerMuteTooltip" xml:space="preserve">
+    <value>静音或取消静音</value>
+  </data>
+  <data name="MediaPlayerOpenExternalFallbackButton" xml:space="preserve">
+    <value>使用系统应用打开</value>
+  </data>
+  <data name="MediaPlayerPauseAction" xml:space="preserve">
+    <value>暂停</value>
+  </data>
+  <data name="MediaPlayerPlayAction" xml:space="preserve">
+    <value>播放</value>
+  </data>
+  <data name="MediaPlayerPlayPauseTooltip" xml:space="preserve">
+    <value>播放或暂停</value>
+  </data>
+  <data name="MediaPlayerRuntimeMissingMessage" xml:space="preserve">
+    <value>当前电脑缺少 Windows 系统网页媒体组件，请安装 Microsoft Edge WebView2 或改用系统应用打开。</value>
+  </data>
+  <data name="MediaPlayerRuntimeMissingTitle" xml:space="preserve">
+    <value>无法启动应用内视频播放器</value>
+  </data>
+  <data name="MediaPlayerSkipBackTooltip" xml:space="preserve">
+    <value>快退 15 秒</value>
+  </data>
+  <data name="MediaPlayerSkipForwardTooltip" xml:space="preserve">
+    <value>快进 15 秒</value>
+  </data>
+  <data name="MediaPlayerSpeedTooltip" xml:space="preserve">
+    <value>切换播放倍速</value>
+  </data>
+  <data name="MediaPlayerStopVideoButton" xml:space="preserve">
+    <value>停止视频</value>
+  </data>
+  <data name="MediaPlayerStreamingReady" xml:space="preserve">
+    <value>已就绪</value>
+  </data>
+  <data name="MediaPlayerVideoFailedTitle" xml:space="preserve">
+    <value>应用内暂无法播放此视频</value>
+  </data>
+  <data name="MediaPlayerVideoLoading" xml:space="preserve">
+    <value>正在缓冲视频...</value>
+  </data>
+  <data name="MediaPlayerVideoUnsupportedNotice" xml:space="preserve">
+    <value>当前电脑内置解码器暂不支持此视频编码，请重试或改用系统视频播放器打开。</value>
+  </data>
+  <data name="MediaTypeAudioLabel" xml:space="preserve">
+    <value>音频</value>
+  </data>
+  <data name="PhotosLiveBadgeLabel" xml:space="preserve">
+    <value>实况</value>
+  </data>
+  <data name="PhotosShowStillPhotoButton" xml:space="preserve">
+    <value>查看照片</value>
+  </data>
+  <data name="VmmConsoleAccessDeniedHint" xml:space="preserve">
+    <value>登录状态已失效或当前账号没有访问此虚拟机控制台的权限，请重新登录后重试。</value>
+  </data>
+  <data name="VmmConsoleCadSentToast" xml:space="preserve">
+    <value>已向虚拟机发送 Ctrl+Alt+Del。</value>
+  </data>
+  <data name="VmmConsoleConnectingHint" xml:space="preserve">
+    <value>正在连接虚拟机远程桌面，请稍候...</value>
+  </data>
+  <data name="VmmConsoleDisconnectedHint" xml:space="preserve">
+    <value>远程桌面连接已断开，点击“重新连接”可建立新的控制台会话。</value>
+  </data>
+  <data name="VmmConsoleFailedHint" xml:space="preserve">
+    <value>未能建立虚拟机远程桌面连接，请确认虚拟机正在运行且网络正常后重试。</value>
+  </data>
+  <data name="VmmConsoleFullscreenTooltip" xml:space="preserve">
+    <value>切换全屏</value>
+  </data>
+  <data name="VmmConsoleReconnectButton" xml:space="preserve">
+    <value>重新连接</value>
+  </data>
+  <data name="VmmConsoleRuntimeMissingHint" xml:space="preserve">
+    <value>应用内虚拟机远程桌面需要系统内置网页组件（WebView2）。请先安装组件，或改用外部浏览器打开。</value>
+  </data>
+  <data name="VmmConsoleSendCadTooltip" xml:space="preserve">
+    <value>向虚拟机发送 Ctrl+Alt+Del 组合键</value>
+  </data>
+  <data name="VmmConsoleStateAccessDenied" xml:space="preserve">
+    <value>访问受限</value>
+  </data>
+  <data name="VmmConsoleStateConnected" xml:space="preserve">
+    <value>已连接</value>
+  </data>
+  <data name="VmmConsoleStateConnecting" xml:space="preserve">
+    <value>连接中</value>
+  </data>
+  <data name="VmmConsoleStateDisconnected" xml:space="preserve">
+    <value>已断开</value>
+  </data>
+  <data name="VmmConsoleStateFailed" xml:space="preserve">
+    <value>连接失败</value>
+  </data>
+  <data name="VmmConsoleSendCadButton" xml:space="preserve">
+    <value>Ctrl+Alt+Del</value>
+  </data>
+  <data name="VmmConsoleStateRuntimeMissing" xml:space="preserve">
+    <value>缺少组件</value>
+  </data>
+  <data name="VmmConsoleStateTrustRequired" xml:space="preserve">
+    <value>证书待核对</value>
+  </data>
+  <data name="VmmConsoleTrustRequiredHint" xml:space="preserve">
+    <value>NAS 安全证书尚未受信任或已发生变更，请先重新连接 NAS 核对证书后再重试。</value>
   </data>
 </root>

@@ -418,7 +418,13 @@ public sealed partial class NasAdminView
 
         if (_allPackages.Count == 0)
         {
-            EmptyStateText.Text = l10n.GetString("AdminPkgEmptyState");
+            EmptyStateText.Text = _activePackageTab switch
+            {
+                NasPackageTab.Updates => l10n.GetString("AdminPkgUpdatesEmptyState"),
+                NasPackageTab.Community => l10n.GetString("AdminPkgCommunityEmptyState"),
+                NasPackageTab.Beta => l10n.GetString("AdminPkgBetaEmptyState"),
+                _ => l10n.GetString("AdminPkgEmptyState"),
+            };
             EmptyStatePanel.Margin = new Thickness(0, 52, 0, 0);
             EmptyStatePanel.IsVisible = true;
             return;
@@ -777,6 +783,7 @@ public sealed partial class NasAdminView
             Child = body,
         };
         card.Classes.Add("mac-card");
+        card.DoubleTapped += (_, _) => _ = ShowPackageDetailModalAsync(pkg);
         return card;
     }
 
@@ -845,6 +852,7 @@ public sealed partial class NasAdminView
             Child = grid,
         };
         row.Classes.Add("mac-card");
+        row.DoubleTapped += (_, _) => _ = ShowPackageDetailModalAsync(pkg);
         return row;
     }
 
@@ -1038,12 +1046,22 @@ public sealed partial class NasAdminView
             body.Children.Add(new Border { Classes = { "mac-subtle-card" }, Padding = new Thickness(14, 12), Child = clStack });
         }
 
+        Func<Task>? pendingModalAction = null;
+        void CloseDetailAndRun(Control trigger, Func<Task> action)
+        {
+            pendingModalAction = action;
+            if (TopLevel.GetTopLevel(trigger) is Window w)
+            {
+                w.Close();
+            }
+        }
+
         var actions = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 4) };
         if (!isInstalled)
         {
             var installBtn = new Button { Content = l10n.GetString("AdminPkgInstallButton"), Margin = new Thickness(0, 0, 8, 4), IsEnabled = !_isPackageOperationRunning };
             installBtn.Classes.Add("mac-primary");
-            installBtn.Click += (_, _) => _ = RunPackageInstallOrUpgradeFlowAsync([pkg]);
+            installBtn.Click += (_, _) => CloseDetailAndRun(installBtn, () => RunPackageInstallOrUpgradeFlowAsync([pkg]));
             actions.Children.Add(installBtn);
         }
         else
@@ -1052,7 +1070,7 @@ public sealed partial class NasAdminView
             {
                 var upgBtn = new Button { Content = l10n.GetString("AdminPkgUpgradeButton"), Margin = new Thickness(0, 0, 8, 4), IsEnabled = !_isPackageOperationRunning };
                 upgBtn.Classes.Add("mac-primary");
-                upgBtn.Click += (_, _) => _ = RunPackageInstallOrUpgradeFlowAsync([pkg]);
+                upgBtn.Click += (_, _) => CloseDetailAndRun(upgBtn, () => RunPackageInstallOrUpgradeFlowAsync([pkg]));
                 actions.Children.Add(upgBtn);
             }
 
@@ -1065,7 +1083,7 @@ public sealed partial class NasAdminView
                     IsEnabled = !_isPackageOperationRunning,
                 };
                 ctrlBtn.Classes.Add(isRunning ? "mac-secondary" : "mac-primary");
-                ctrlBtn.Click += (_, _) => _ = ControlPackageWithConfirmAsync(pkg, start: !isRunning);
+                ctrlBtn.Click += (_, _) => CloseDetailAndRun(ctrlBtn, () => ControlPackageWithConfirmAsync(pkg, start: !isRunning));
                 actions.Children.Add(ctrlBtn);
             }
 
@@ -1073,7 +1091,7 @@ public sealed partial class NasAdminView
             {
                 var uninstBtn = new Button { Content = l10n.GetString("AdminPkgUninstallButton"), Margin = new Thickness(0, 0, 0, 4), IsEnabled = !_isPackageOperationRunning };
                 uninstBtn.Classes.Add("mac-danger");
-                uninstBtn.Click += (_, _) => _ = UninstallPackageWithConfirmAsync(pkg);
+                uninstBtn.Click += (_, _) => CloseDetailAndRun(uninstBtn, () => UninstallPackageWithConfirmAsync(pkg));
                 actions.Children.Add(uninstBtn);
             }
         }
@@ -1092,6 +1110,12 @@ public sealed partial class NasAdminView
             height: 580,
             closeLabel: l10n.GetString("ActionClose"));
         modalIconCts.Cancel();
+
+        // 详情弹窗完全关闭后再启动安装/升级/启停/卸载向导，彻底消除多模态叠加与进度条被遮挡问题。
+        if (pendingModalAction is not null)
+        {
+            await pendingModalAction();
+        }
     }
 
     private async Task ControlPackageWithConfirmAsync(NasPackageCatalogEntry pkg, bool start)

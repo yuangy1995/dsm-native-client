@@ -472,7 +472,7 @@ public interface IContainerRepository
 
     Task<MutationResult> DeleteImageAsync(
         NasProfile profile, CapabilitySet capabilities, AuthSession session,
-        string repository, string tag, CancellationToken ct = default);
+        string repository, string tag, string? imageId = null, CancellationToken ct = default);
 
     Task<IReadOnlyList<DockerNetworkItem>> ListNetworksAsync(
         NasProfile profile, CapabilitySet capabilities, AuthSession session, CancellationToken ct = default);

@@ -986,18 +986,20 @@ public interface IPhotosRepository
         PhotoSpace space, IReadOnlyList<long> itemIds, CancellationToken ct = default);
 
     /// <summary>
-    /// 打开实况照片动态视频单元或普通视频的流媒体/下载流（优先使用已转码清晰度走 Streaming v2，无转码时回退 Download v2）。
+    /// 打开实况照片动态视频单元或普通视频的流媒体/下载流（优先使用已转码清晰度走 Streaming v2，无转码时回退 Download v2；支持 HTTP Range 拖拽）。
     /// </summary>
     Task<Stream> OpenVideoStreamOrDownloadAsync(
         NasProfile profile, CapabilitySet capabilities, AuthSession session,
-        PhotoItem item, long? unitIdOverride = null, long? albumId = null, CancellationToken ct = default);
+        PhotoItem item, long? unitIdOverride = null, long? albumId = null,
+        long? rangeStart = null, long? rangeEnd = null, CancellationToken ct = default);
 
     /// <summary>
-    /// 按实况视频单元编号直接打开视频流或下载流（Download v2 使用 unit_id，严禁拿主照片 id 代替）。
+    /// 按实况视频单元编号直接打开视频流或下载流（Download v2 使用 unit_id，严禁拿主照片 id 代替；支持 HTTP Range 拖拽）。
     /// </summary>
     Task<Stream> OpenLiveVideoUnitDownloadStreamAsync(
         NasProfile profile, CapabilitySet capabilities, AuthSession session,
-        PhotoSpace space, PhotoLiveVideoUnit liveUnit, long? albumId = null, CancellationToken ct = default);
+        PhotoSpace space, PhotoLiveVideoUnit liveUnit, long? albumId = null,
+        long? rangeStart = null, long? rangeEnd = null, CancellationToken ct = default);
 
     Task<byte[]?> GetThumbnailAsync(
         NasProfile profile, AuthSession session,

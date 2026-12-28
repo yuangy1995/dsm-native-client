@@ -17,20 +17,22 @@
                      VerticalAlignment="Center"
                      Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
 
-          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-            <Button x:Name="AppTransfersTabButton"
-                    Classes="mac-pill-tab active"
-                    Content="{l10n:Loc TransfersTabAppLabel}"
-                    Click="SourceTabButton_Click"
-                    Tag="App"
-                    AutomationProperties.AutomationId="TransfersTabApp" />
-            <Button x:Name="NasTasksTabButton"
-                    Classes="mac-pill-tab"
-                    Content="{l10n:Loc TransfersTabNasLabel}"
-                    Click="SourceTabButton_Click"
-                    Tag="Nas"
-                    AutomationProperties.AutomationId="TransfersTabNas" />
-          </StackPanel>
+          <Border Classes="mac-segment-track" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="2">
+              <Button x:Name="AppTransfersTabButton"
+                      Classes="mac-pill-tab active"
+                      Content="{l10n:Loc TransfersTabAppLabel}"
+                      Click="SourceTabButton_Click"
+                      Tag="App"
+                      AutomationProperties.AutomationId="TransfersTabApp" />
+              <Button x:Name="NasTasksTabButton"
+                      Classes="mac-pill-tab"
+                      Content="{l10n:Loc TransfersTabNasLabel}"
+                      Click="SourceTabButton_Click"
+                      Tag="Nas"
+                      AutomationProperties.AutomationId="TransfersTabNas" />
+            </StackPanel>
+          </Border>
         </StackPanel>
 
         <StackPanel x:Name="AppToolbarActions"

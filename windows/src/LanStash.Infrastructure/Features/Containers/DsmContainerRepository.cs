@@ -846,9 +846,12 @@ public sealed class DsmContainerRepository(Func<NasProfile, DsmApiClient> client
             session, cancellationToken: ct).ConfigureAwait(false);
 
         var tags = new List<string>();
-        if (data.ValueKind == JsonValueKind.Array)
+        var arr = data.ValueKind == JsonValueKind.Array
+            ? data
+            : (DsmServiceJson.TryGetArray(data, out var nested, "data", "tags", "items") ? nested : default);
+        if (arr.ValueKind == JsonValueKind.Array)
         {
-            foreach (var el in data.EnumerateArray())
+            foreach (var el in arr.EnumerateArray())
             {
                 if (el.ValueKind == JsonValueKind.String && el.GetString() is { Length: > 0 } rawTag)
                 {
@@ -916,10 +919,16 @@ public sealed class DsmContainerRepository(Func<NasProfile, DsmApiClient> client
 
     public async Task<MutationResult> DeleteImageAsync(
         NasProfile profile, CapabilitySet capabilities, AuthSession session,
-        string repository, string tag, CancellationToken ct = default)
+        string repository, string tag, string? imageId = null, CancellationToken ct = default)
     {
         var cap = capabilities.Require("SYNO.Docker.Image", 1, 1);
-        var payload = JsonSerializer.Serialize(new[] { new { repository, tags = new[] { tag } } });
+        var isUntagged = string.IsNullOrWhiteSpace(tag) ||
+                         string.Equals(tag, "<none>", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(repository, "<none>", StringComparison.OrdinalIgnoreCase);
+        var identity = !string.IsNullOrWhiteSpace(imageId) ? imageId : repository;
+        var payload = isUntagged
+            ? JsonSerializer.Serialize(new[] { new { identity } })
+            : JsonSerializer.Serialize(new[] { new { repository, tags = new[] { tag } } });
         using var client = clientFactory(profile);
         await client.SendJsonAsync(
             profile, cap.Path, cap.Name, "delete", 1, cap.RequestFormat,
@@ -1026,6 +1035,14 @@ public sealed class DsmContainerRepository(Func<NasProfile, DsmApiClient> client
             return new MutationResult(MutationResultStatus.ConfirmedFailure, "container.network_delete", false, false, new MutationResultCounts(0, 1, 0), MutationErrorCategory.Conflict);
         }
 
+        if (target.Name.Equals("bridge", StringComparison.OrdinalIgnoreCase) ||
+            target.Name.Equals("host", StringComparison.OrdinalIgnoreCase) ||
+            target.Name.Equals("none", StringComparison.OrdinalIgnoreCase) ||
+            target.Containers.Count > 0)
+        {
+            return new MutationResult(MutationResultStatus.ConfirmedFailure, "container.network_delete", false, false, new MutationResultCounts(0, 1, 0), MutationErrorCategory.Conflict);
+        }
+
         var payload = JsonSerializer.Serialize(new[]
         {
             new
@@ -1047,10 +1064,15 @@ public sealed class DsmContainerRepository(Func<NasProfile, DsmApiClient> client
         });
 
         using var client = clientFactory(profile);
-        await client.SendJsonAsync(
+        var resp = await client.SendJsonAsync(
             profile, cap.Path, cap.Name, "remove", 1, cap.RequestFormat,
             new Dictionary<string, string> { ["networks"] = payload },
             session, cancellationToken: ct).ConfigureAwait(false);
+
+        if (DsmServiceJson.TryGetArray(resp, out var failedArr, "failed") && failedArr.GetArrayLength() > 0)
+        {
+            return new MutationResult(MutationResultStatus.ConfirmedFailure, "container.network_delete", true, true, new MutationResultCounts(0, failedArr.GetArrayLength(), 0), MutationErrorCategory.Server);
+        }
 
         var after = await ListNetworksAsync(profile, capabilities, session, ct).ConfigureAwait(false);
         return after.All(n => !string.Equals(n.Id, target.Id, StringComparison.Ordinal))
@@ -1370,28 +1392,56 @@ public sealed class DsmContainerRepository(Func<NasProfile, DsmApiClient> client
 
     internal static IReadOnlyList<DockerProjectItem> ParseProjects(JsonElement data)
     {
-        // 无项目时实测可返回 data: null 或空对象 {}
+        // 无项目时实测可返回 data: null 或空对象 {}；有项目时 DSM 返回按项目 ID 键控的对象映射 {"<id>": {...}}，同时兼容数组形态。
         if (data.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
         {
             return [];
         }
 
-        var arr = data.ValueKind == JsonValueKind.Array
-            ? data
-            : data.TryGetProperty("projects", out var p) && p.ValueKind == JsonValueKind.Array ? p : default;
-        if (arr.ValueKind != JsonValueKind.Array)
+        var list = new List<DockerProjectItem>();
+        if (data.ValueKind == JsonValueKind.Array)
         {
-            return [];
+            foreach (var item in data.EnumerateArray())
+            {
+                list.Add(new DockerProjectItem(
+                    DsmServiceJson.ReadString(item, "id") ?? string.Empty,
+                    DsmServiceJson.ReadString(item, "name") ?? string.Empty,
+                    DsmServiceJson.ReadString(item, "status") ?? string.Empty,
+                    DsmServiceJson.ReadString(item, "path") ?? string.Empty));
+            }
+
+            return list;
         }
 
-        var list = new List<DockerProjectItem>();
-        foreach (var item in arr.EnumerateArray())
+        if (data.ValueKind == JsonValueKind.Object)
         {
-            list.Add(new DockerProjectItem(
-                DsmServiceJson.ReadString(item, "id") ?? string.Empty,
-                DsmServiceJson.ReadString(item, "name") ?? string.Empty,
-                DsmServiceJson.ReadString(item, "status") ?? string.Empty,
-                DsmServiceJson.ReadString(item, "path") ?? string.Empty));
+            if (data.TryGetProperty("projects", out var p) && p.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in p.EnumerateArray())
+                {
+                    list.Add(new DockerProjectItem(
+                        DsmServiceJson.ReadString(item, "id") ?? string.Empty,
+                        DsmServiceJson.ReadString(item, "name") ?? string.Empty,
+                        DsmServiceJson.ReadString(item, "status") ?? string.Empty,
+                        DsmServiceJson.ReadString(item, "path") ?? string.Empty));
+                }
+
+                return list;
+            }
+
+            foreach (var prop in data.EnumerateObject())
+            {
+                if (prop.Value.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                var projId = DsmServiceJson.ReadString(prop.Value, "id") ?? prop.Name;
+                var projName = DsmServiceJson.ReadString(prop.Value, "name") ?? projId;
+                var projStatus = DsmServiceJson.ReadString(prop.Value, "status") ?? string.Empty;
+                var projPath = DsmServiceJson.ReadString(prop.Value, "path") ?? string.Empty;
+                list.Add(new DockerProjectItem(projId, projName, projStatus, projPath));
+            }
         }
 
         return list;

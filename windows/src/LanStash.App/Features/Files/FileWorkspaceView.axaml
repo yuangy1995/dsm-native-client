@@ -3,15 +3,20 @@
              xmlns:l10n="using:LanStash.App.Localization"
              xmlns:icons="using:LanStash.App.Common"
              x:Class="LanStash.App.Features.Files.FileWorkspaceView"
-             DragDrop.AllowDrop="True"
-             KeyDown="Workspace_KeyDown">
+             DragDrop.AllowDrop="True">
   <UserControl.Styles>
     <Style Selector="Border.file-grid-tile">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="BorderThickness" Value="1.5" />
-      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="CornerRadius" Value="11" />
       <Setter Property="Padding" Value="6,8" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.14" />
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+        </Transitions>
+      </Setter>
     </Style>
     <Style Selector="Border.file-grid-tile:pointerover">
       <Setter Property="Background" Value="{DynamicResource LanStashHoverBrush}" />
@@ -25,6 +30,11 @@
       <Setter Property="BorderBrush" Value="{DynamicResource LanStashSeparatorBrush}" />
       <Setter Property="BorderThickness" Value="0,0,0,1" />
       <Setter Property="Padding" Value="6,6" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.13" />
+        </Transitions>
+      </Setter>
     </Style>
     <Style Selector="Border.file-list-row:pointerover">
       <Setter Property="Background" Value="{DynamicResource LanStashHoverBrush}" />
@@ -146,31 +156,47 @@
             </StackPanel>
           </Button>
 
-          <Grid Width="250" VerticalAlignment="Center">
+          <Grid Width="264" VerticalAlignment="Center">
             <TextBox x:Name="SearchBox"
                      Classes="mac-search"
-                     Padding="10,0,30,0"
+                     Padding="10,0,56,0"
                      PlaceholderText="{l10n:Loc FilesSearchBox.PlaceholderText}"
                      TextChanged="SearchBox_TextChanged"
                      KeyDown="SearchBox_KeyDown"
                      AutomationProperties.AutomationId="FilesSearchBox" />
-            <Button x:Name="ClearSearchButton"
-                    Classes="mac-ghost"
-                    IsVisible="False"
-                    Width="24"
-                    Height="24"
-                    Padding="0"
-                    Margin="0,0,4,0"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Center"
-                    HorizontalContentAlignment="Center"
-                    VerticalContentAlignment="Center"
-                    Click="ClearSearchButton_Click"
-                    ToolTip.Tip="{l10n:Loc FilesClearSearchTooltip}"
-                    AutomationProperties.AutomationId="FilesClearSearchButton"
-                    AutomationProperties.Name="{l10n:Loc FilesClearSearchTooltip}">
-              <PathIcon Width="11" Height="11" Data="{x:Static icons:MacIcons.Close}" />
-            </Button>
+            <StackPanel Orientation="Horizontal"
+                        Spacing="2"
+                        Margin="0,0,4,0"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center">
+              <Button x:Name="ClearSearchButton"
+                      Classes="mac-ghost"
+                      IsVisible="False"
+                      Width="22"
+                      Height="22"
+                      Padding="0"
+                      HorizontalContentAlignment="Center"
+                      VerticalContentAlignment="Center"
+                      Click="ClearSearchButton_Click"
+                      ToolTip.Tip="{l10n:Loc FilesClearSearchTooltip}"
+                      AutomationProperties.AutomationId="FilesClearSearchButton"
+                      AutomationProperties.Name="{l10n:Loc FilesClearSearchTooltip}">
+                <PathIcon Width="10" Height="10" Data="{x:Static icons:MacIcons.Close}" />
+              </Button>
+              <Button x:Name="SubmitSearchButton"
+                      Classes="mac-ghost"
+                      Width="22"
+                      Height="22"
+                      Padding="0"
+                      HorizontalContentAlignment="Center"
+                      VerticalContentAlignment="Center"
+                      Click="SubmitSearchButton_Click"
+                      ToolTip.Tip="{l10n:Loc ChatSearchAction}"
+                      AutomationProperties.AutomationId="FilesSubmitSearchButton"
+                      AutomationProperties.Name="{l10n:Loc ChatSearchAction}">
+                <PathIcon Width="11" Height="11" Data="{x:Static icons:MacIcons.Search}" />
+              </Button>
+            </StackPanel>
           </Grid>
 
           <Button x:Name="SearchScopeToggleButton"
@@ -463,8 +489,8 @@
           </Grid>
         </Border>
 
-        <!-- 内容区（含 5 大状态 + 4 类主视图 + 底部悬浮多选操作条 + 拖放覆盖层） -->
-        <Grid x:Name="ContentHostGrid" Grid.Row="1" Margin="14,10,14,10" Background="Transparent">
+        <!-- 内容区（含 5 大状态 + 4 类主视图 + 橡皮筋框选浮层 + 底部悬浮多选操作条 + 拖放覆盖层；四周留出 14px 空白槽供任意视图稳定起手框选） -->
+        <Grid x:Name="ContentHostGrid" Grid.Row="1" Background="Transparent">
           <!-- 状态 1：加载中 -->
           <StackPanel x:Name="LoadingPanel"
                       IsVisible="False"
@@ -558,6 +584,8 @@
           <!-- 状态 5A：平铺网格视图 -->
           <ListBox x:Name="FileGridView"
                    IsVisible="False"
+                   Margin="14,10,14,0"
+                   Padding="0,0,0,76"
                    Background="Transparent"
                    SelectionMode="Multiple"
                    SelectionChanged="FileGridView_SelectionChanged"
@@ -643,6 +671,11 @@
           <!-- 状态 5B：分组网格视图（按类型 / 日期 / 大小分组） -->
           <ScrollViewer x:Name="FileGroupedGridScrollViewer"
                         IsVisible="False"
+                        Margin="14,10,14,0"
+                        Background="Transparent"
+                        PointerPressed="FileView_PointerPressed"
+                        PointerMoved="FileView_PointerMoved"
+                        PointerReleased="FileView_PointerReleased"
                         VerticalScrollBarVisibility="Auto"
                         HorizontalScrollBarVisibility="Disabled">
             <ItemsControl x:Name="FileGroupedItemsControl" Margin="0,0,0,72">
@@ -737,12 +770,22 @@
           </ScrollViewer>
 
           <!-- 状态 5C：带可点击排序表头的 6 列列表视图（名称 / 大小 / 类型 / 修改日期 / 所有者 / 权限） -->
-          <Grid x:Name="FileListContainer" IsVisible="False" RowDefinitions="Auto,*">
-            <Border Grid.Row="0"
+          <Grid x:Name="FileListContainer" IsVisible="False" Margin="14,10,14,0" RowDefinitions="Auto,*">
+            <Border x:Name="FileListHeaderBorder"
+                    Grid.Row="0"
                     Padding="10,4"
                     BorderBrush="{DynamicResource LanStashSeparatorBrush}"
                     BorderThickness="0,0,0,1">
-              <Grid ColumnDefinitions="24,*,86,92,136,112,86" ColumnSpacing="10">
+              <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="26" />
+                  <ColumnDefinition Width="*" MinWidth="160" />
+                  <ColumnDefinition Width="86" />
+                  <ColumnDefinition Width="92" />
+                  <ColumnDefinition Width="136" />
+                  <ColumnDefinition Width="112" />
+                  <ColumnDefinition Width="86" />
+                </Grid.ColumnDefinitions>
                 <Button x:Name="SortHeaderNameButton"
                         Grid.Column="1"
                         Classes="col-sort-header"
@@ -784,6 +827,7 @@
 
             <ListBox x:Name="FileListView"
                      Grid.Row="1"
+                     Padding="0,0,0,76"
                      Background="Transparent"
                      SelectionMode="Multiple"
                      SelectionChanged="FileListView_SelectionChanged"
@@ -798,13 +842,32 @@
                           Tag="{Binding}"
                           DragDrop.AllowDrop="{Binding IsDirectory}"
                           PointerPressed="FileItemElement_PointerPressed">
-                    <Grid ColumnDefinitions="24,*,86,92,136,112,86" ColumnSpacing="10">
-                      <PathIcon Grid.Column="0"
-                                Width="16"
-                                Height="16"
-                                VerticalAlignment="Center"
-                                Foreground="{Binding IconBrush}"
-                                Data="{Binding IconGeometry}" />
+                    <Grid ColumnSpacing="10">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="26" />
+                        <ColumnDefinition Width="*" MinWidth="160" />
+                        <ColumnDefinition Width="86" />
+                        <ColumnDefinition Width="92" />
+                        <ColumnDefinition Width="136" />
+                        <ColumnDefinition Width="112" />
+                        <ColumnDefinition Width="86" />
+                      </Grid.ColumnDefinitions>
+                      <Grid Grid.Column="0" Width="24" Height="24" VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <Border IsVisible="{Binding HasThumbnail}"
+                                Width="22"
+                                Height="22"
+                                CornerRadius="4"
+                                ClipToBounds="True"
+                                Background="{DynamicResource LanStashPreviewCanvasBrush}">
+                          <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
+                        </Border>
+                        <PathIcon IsVisible="{Binding ShowFallbackIcon}"
+                                  Width="16"
+                                  Height="16"
+                                  VerticalAlignment="Center"
+                                  Foreground="{Binding IconBrush}"
+                                  Data="{Binding IconGeometry}" />
+                      </Grid>
                       <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3" ClipToBounds="True">
                         <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6" ClipToBounds="True">
                           <TextBlock Grid.Column="0"
@@ -1007,6 +1070,9 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
+
+          <!-- 橡皮筋框选浮层（半透明蓝色选框，不拦截点击） -->
+          <Canvas x:Name="FileMarqueeCanvas" IsHitTestVisible="False" />
 
           <!-- 底部悬浮多选操作栏（选中 >=1 项时显示，不再强依赖右侧检查器） -->
           <Border x:Name="SelectionActionBar"

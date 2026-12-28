@@ -679,6 +679,58 @@ public sealed class CoreInfraUpgradeTests
     }
 
     [Fact]
+    public async Task AutoLoginSurvivesThrowingProgressSubscriber()
+    {
+        var tempRoot = CreateTempDirectory();
+        try
+        {
+            var profileStore = new FileProfileStore(Path.Combine(tempRoot, "profiles.json"));
+            var sessionStore = new DpapiSessionSecureStore(Path.Combine(tempRoot, "sessions"));
+            var passwordStore = new DpapiPasswordSecureStore(Path.Combine(tempRoot, "credentials"));
+            var pinStore = new FileCertificatePinStore(Path.Combine(tempRoot, "pins.json"));
+            var fakeAuth = new FakeAuthRepository();
+            using var qcResolver = new DsmQuickConnectResolver();
+
+            var nas = new NasProfile(
+                Guid.NewGuid(),
+                "AutoLogin NAS",
+                "192.168.1.88",
+                5001,
+                usernameHint: "alice",
+                autoLoginEnabled: true,
+                rememberDeviceEnabled: true);
+            await profileStore.SaveAllAsync([nas]);
+            await sessionStore.SaveAsync(nas.Id, new AuthSession("sid_saved", "token_saved", "did_saved", false));
+            await passwordStore.SaveAsync(nas.Id, "secret");
+
+            var coordinator = new AppSessionCoordinator(
+                profileStore,
+                sessionStore,
+                passwordStore,
+                pinStore,
+                fakeAuth,
+                qcResolver);
+            await coordinator.InitializeAsync();
+
+            var callbackCount = 0;
+            coordinator.ConnectionProgressChanged += (_, _) =>
+            {
+                callbackCount++;
+                throw new InvalidOperationException("Call from invalid thread");
+            };
+
+            var connected = await coordinator.TryAutoLoginAsync();
+            Assert.NotNull(connected);
+            Assert.Equal(nas.Id, connected!.SavedProfile.Id);
+            Assert.True(callbackCount > 0);
+        }
+        finally
+        {
+            SafeDeleteDirectory(tempRoot);
+        }
+    }
+
+    [Fact]
     public void WorkspaceSectionCoversAllSubPagesAndTagParsing()
     {
         Assert.Equal(5, WorkspaceSection.FileSubSectionKinds.Count);

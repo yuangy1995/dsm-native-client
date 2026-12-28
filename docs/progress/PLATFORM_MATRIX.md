@@ -1,5 +1,5 @@
 <!-- doc-role: platform-matrix -->
-<!-- last-reviewed: 2026-12-27 -->
+<!-- last-reviewed: 2026-12-28 -->
 
 # 五端功能状态
 
@@ -58,7 +58,7 @@ iPhone 与 iPad 业务范围相同，分别使用单栏（自定义底栏与贴�
 | 容器启停重启/删除、映像搜索下载/删除、网络管理 | 已实现 | 已实现 | 已实现 | 部分 | 已实现 | 兼容 `Registry v1`、单数键 `network`、`data: null` 及 `1202` 拉取终态；Android 已接容器控制/日志与映像搜索，不支持删除映像、拉取标签选择/进度轮询及新建/删除网络 |
 | 容器创建/编辑、Compose 项目部署、终端与完整导入导出 | 未实现 | 未实现 | 未实现 | 未实现 | 未实现 | 当前项目页仅查看状态，静态接口线索不是用户功能 |
 | VMM 清单、电源/删除、基础设置、创建及网络/映像管理 | 已实现 | 部分 | 部分 | 部分 | 已实现 | iOS/iPadOS 已接清单/电源/删除/基础设置/创建/映像删除与网络重命名删除（不支持映像导入与新建网络）；Android 仅接清单/电源/删除/网络与映像只读 |
-| VMM 控制台 | 已实现 | 已实现 | 已实现 | 已实现 | 部分 | Mac/iOS/iPadOS 使用隔离 WebKit 与原生桥；Android 使用隔离 WebView + 原生 HTTP/WSS 桥与 RFB 快捷键（遵守 32 MiB/4 帧回调后检查与 256 KiB 下行分片）；Windows 已接运行态核验、控制台地址复制与安全 HTTPS 浏览器打开，隔离 WebView2 内嵌桥待按[平台集成](../development/PLATFORM_INTEGRATION.md#虚拟机控制台)专项联调 |
+| VMM 控制台 | 已实现 | 已实现 | 已实现 | 已实现 | 已实现 | Mac/iOS/iPadOS 使用隔离 WebKit 与原生桥；Android 使用隔离 WebView + 原生 HTTP/WSS 桥与 RFB 快捷键（遵守 32 MiB/4 帧回调后检查与 256 KiB 下行分片）；Windows 使用独立临时目录隔离 WebView2 + 原生 HTTP/WSS 桥与 RFB `Ctrl+Alt+Del`（网页零 Cookie、4 MiB/8 MiB/1 MiB 体积上限与 256 KiB 有序分片，详见[平台集成](../development/PLATFORM_INTEGRATION.md#虚拟机控制台)） |
 | VMM 保护清单、快照/恢复/保留策略 | 部分 | 部分 | 部分 | 部分 | 部分 | 仅部分读取；五端源码已兼容 `protect_ids=[]` 空清单，管理写未实现 |
 | VMM 克隆、迁移及完整虚拟盘/多网卡后期编辑 | 未实现 | 未实现 | 未实现 | 未实现 | 未实现 | 创建参数支持不等于已有 VM 的完整硬件编辑 |
 | 系统文件入口与分享接收 | 已实现 | 已实现 | 已实现 | 部分 | 部分 | Mac 提供 Finder File Provider；Windows 已实现 Cloud Files 显式启用与双授权门禁及本地 SMB/WebDAV 磁盘挂载管理，`cldapi.dll` 同步根注册待真机验收；iOS/iPadOS 提供系统“文件”扩展与分享扩展；Android 仅支持系统分享接收（`ACTION_SEND` / `ACTION_SEND_MULTIPLE`），无 `DocumentsProvider` |

@@ -1,0 +1,169 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l10n="using:LanStash.App.Localization"
+        xmlns:icons="using:LanStash.App.Common"
+        x:Class="LanStash.App.Features.VirtualMachines.VirtualMachineConsoleWindow"
+        Width="1200"
+        Height="800"
+        MinWidth="760"
+        MinHeight="520"
+        Icon="/Assets/AppIcon.ico"
+        WindowStartupLocation="CenterOwner"
+        Background="#FF0E1117">
+  <Grid RowDefinitions="Auto,*">
+    <!-- 顶部控制台工具栏 -->
+    <Border Grid.Row="0"
+            Height="50"
+            Padding="14,0"
+            Background="{DynamicResource LanStashContentBrush}"
+            BorderBrush="{DynamicResource LanStashSeparatorBrush}"
+            BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <!-- 左：虚拟机名称与实时连接状态胶囊 -->
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <Border Width="28"
+                  Height="28"
+                  CornerRadius="7"
+                  Background="{DynamicResource LanStashAccentSoftBrush}">
+            <PathIcon Width="14"
+                      Height="14"
+                      Foreground="{DynamicResource LanStashAccentTextBrush}"
+                      Data="{x:Static icons:MacIcons.Monitor}" />
+          </Border>
+
+          <StackPanel Spacing="1" VerticalAlignment="Center">
+            <TextBlock x:Name="ConsoleTitleText"
+                       FontSize="13.5"
+                       FontWeight="SemiBold"
+                       TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+            <TextBlock x:Name="ConsoleMetaText"
+                       FontSize="11"
+                       TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+          </StackPanel>
+
+          <Border x:Name="StatusPillBorder"
+                  CornerRadius="10"
+                  Padding="9,3"
+                  VerticalAlignment="Center"
+                  Background="{DynamicResource LanStashCardBrush}">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Ellipse x:Name="StatusDot"
+                       Width="7"
+                       Height="7"
+                       VerticalAlignment="Center"
+                       Fill="{DynamicResource LanStashAccentBrush}" />
+              <TextBlock x:Name="StatusPillText"
+                         FontSize="11.5"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- 右：发送 Ctrl+Alt+Del / 重新连接 / 全屏 / 复制地址 -->
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button x:Name="SendCtrlAltDelButton"
+                  Classes="mac-secondary"
+                  IsEnabled="False"
+                  Click="SendCtrlAltDelButton_Click"
+                  ToolTip.Tip="{l10n:Loc VmmConsoleSendCadTooltip}"
+                  AutomationProperties.AutomationId="VmmConsoleSendCadButton">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Keyboard}" />
+              <TextBlock Text="{l10n:Loc VmmConsoleSendCadButton}" FontSize="12" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
+          <Button x:Name="ReconnectButton"
+                  Classes="mac-secondary"
+                  Click="ReconnectButton_Click"
+                  AutomationProperties.AutomationId="VmmConsoleReconnectButton">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Width="13" Height="13" Data="{x:Static icons:MacIcons.Refresh}" />
+              <TextBlock Text="{l10n:Loc VmmConsoleReconnectButton}" FontSize="12" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
+          <Button x:Name="FullscreenButton"
+                  Classes="mac-icon-btn"
+                  Click="FullscreenButton_Click"
+                  ToolTip.Tip="{l10n:Loc VmmConsoleFullscreenTooltip}"
+                  AutomationProperties.AutomationId="VmmConsoleFullscreenButton"
+                  AutomationProperties.Name="{l10n:Loc VmmConsoleFullscreenTooltip}">
+            <PathIcon x:Name="FullscreenIcon" Width="14" Height="14" Data="{x:Static icons:MacIcons.Fullscreen}" />
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- 主远程桌面渲染舞台 -->
+    <Grid Grid.Row="1" Background="#FF0E1117">
+      <!-- 隔离 WebView2 noVNC 画布 -->
+      <Border x:Name="WebViewHostContainer" IsVisible="False" />
+
+      <!-- 连接中 / 断开 / 权限受限 / 证书待核对 / Runtime 缺失状态遮罩 -->
+      <Border x:Name="OverlayPanel"
+              Background="#E80E1117"
+              IsVisible="True">
+        <Border Classes="mac-card"
+                MaxWidth="460"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                CornerRadius="16"
+                Padding="26,24">
+          <StackPanel Spacing="14" HorizontalAlignment="Center">
+            <Border Width="52"
+                    Height="52"
+                    CornerRadius="26"
+                    HorizontalAlignment="Center"
+                    Background="{DynamicResource LanStashAccentSoftBrush}">
+              <PathIcon x:Name="OverlayIcon"
+                        Width="24"
+                        Height="24"
+                        Foreground="{DynamicResource LanStashAccentTextBrush}"
+                        Data="{x:Static icons:MacIcons.Monitor}" />
+            </Border>
+
+            <TextBlock x:Name="OverlayTitleText"
+                       FontSize="15"
+                       FontWeight="SemiBold"
+                       TextAlignment="Center"
+                       Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+
+            <ProgressBar x:Name="OverlayLoadingBar"
+                         IsIndeterminate="True"
+                         Width="200"
+                         Height="4"
+                         HorizontalAlignment="Center" />
+
+            <TextBlock x:Name="OverlayMessageText"
+                       FontSize="12.5"
+                       TextWrapping="Wrap"
+                       TextAlignment="Center"
+                       Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+
+            <StackPanel x:Name="OverlayActionsPanel"
+                        IsVisible="False"
+                        Orientation="Horizontal"
+                        Spacing="8"
+                        HorizontalAlignment="Center"
+                        Margin="0,4,0,0">
+              <Button x:Name="OverlayReconnectButton"
+                      Classes="mac-primary"
+                      Content="{l10n:Loc VmmConsoleReconnectButton}"
+                      Click="ReconnectButton_Click" />
+              <Button x:Name="OverlayOpenBrowserButton"
+                      Classes="mac-secondary"
+                      IsVisible="False"
+                      Content="{l10n:Loc VmmConsoleOpenInBrowserButton}"
+                      Click="OpenInBrowserFallbackButton_Click" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </Border>
+    </Grid>
+  </Grid>
+</Window>

@@ -1,0 +1,230 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l10n="using:LanStash.App.Localization"
+             xmlns:icons="using:LanStash.App.Common"
+             x:Class="LanStash.App.Common.InAppAudioPlayerControl">
+  <UserControl.Styles>
+    <Style Selector="Border.audio-eq-bar">
+      <Setter Property="Width" Value="4" />
+      <Setter Property="CornerRadius" Value="2" />
+      <Setter Property="VerticalAlignment" Value="Bottom" />
+      <Setter Property="Background" Value="{DynamicResource LanStashAccentFillBrush}" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Height" Duration="0:0:0.18" Easing="CubicEaseOut" />
+          <DoubleTransition Property="Opacity" Duration="0:0:0.18" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.audio-play-fab">
+      <Setter Property="Width" Value="52" />
+      <Setter Property="Height" Value="52" />
+      <Setter Property="CornerRadius" Value="26" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Background" Value="{DynamicResource LanStashAccentFillBrush}" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.audio-play-fab /template/ ContentPresenter">
+      <Setter Property="BoxShadow" Value="0 6 18 0 #362563EB" />
+    </Style>
+    <Style Selector="Button.audio-play-fab:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource LanStashAccentHoverBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Border Classes="mac-card"
+          MaxWidth="560"
+          MinWidth="420"
+          HorizontalAlignment="Center"
+          VerticalAlignment="Center"
+          CornerRadius="20"
+          Padding="28,26">
+    <StackPanel Spacing="18">
+      <!-- 顶部唱片徽章 + 动态均衡器 + 曲目信息 -->
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="18">
+        <Border Grid.Column="0"
+                Width="80"
+                Height="80"
+                CornerRadius="20"
+                Background="{DynamicResource LanStashAccentSoftBrush}"
+                BorderBrush="{DynamicResource LanStashSelectionBorderBrush}"
+                BorderThickness="1">
+          <Grid>
+            <PathIcon x:Name="EmblemIcon"
+                      Width="32"
+                      Height="32"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Foreground="{DynamicResource LanStashAccentTextBrush}"
+                      Data="{x:Static icons:MacIcons.Audio}" />
+            <StackPanel x:Name="EqBarsPanel"
+                        IsVisible="False"
+                        Orientation="Horizontal"
+                        Spacing="4"
+                        Height="30"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
+              <Border x:Name="EqBar1" Classes="audio-eq-bar" Height="10" />
+              <Border x:Name="EqBar2" Classes="audio-eq-bar" Height="22" />
+              <Border x:Name="EqBar3" Classes="audio-eq-bar" Height="15" />
+              <Border x:Name="EqBar4" Classes="audio-eq-bar" Height="26" />
+              <Border x:Name="EqBar5" Classes="audio-eq-bar" Height="12" />
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6">
+          <Border HorizontalAlignment="Left"
+                  CornerRadius="10"
+                  Padding="8,2"
+                  Background="{DynamicResource LanStashAccentSoftBrush}">
+            <TextBlock x:Name="FormatBadgeText"
+                       FontSize="11"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource LanStashAccentTextBrush}" />
+          </Border>
+          <TextBlock x:Name="TrackTitleText"
+                     FontSize="16"
+                     FontWeight="SemiBold"
+                     TextWrapping="Wrap"
+                     MaxLines="2"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+          <TextBlock x:Name="TrackMetaText"
+                     FontSize="12"
+                     Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+        </StackPanel>
+      </Grid>
+
+      <!-- 状态 / 缓冲提示 -->
+      <ProgressBar x:Name="BufferingBar"
+                   IsVisible="False"
+                   IsIndeterminate="True"
+                   Height="3"
+                   MinWidth="0" />
+
+      <!-- 进度拖动滑块 + 时间戳 -->
+      <StackPanel Spacing="4">
+        <Slider x:Name="SeekSlider"
+                Minimum="0"
+                Maximum="100"
+                Value="0"
+                IsEnabled="False"
+                ValueChanged="SeekSlider_ValueChanged"
+                AutomationProperties.AutomationId="AudioPlayerSeekSlider" />
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock x:Name="CurrentTimeText"
+                     Grid.Column="0"
+                     FontSize="11.5"
+                     Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+          <TextBlock x:Name="TotalTimeText"
+                     Grid.Column="1"
+                     FontSize="11.5"
+                     Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+        </Grid>
+      </StackPanel>
+
+      <!-- 播放主控制栏 -->
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+        <!-- 左：倍速 + 循环 -->
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button x:Name="SpeedButton"
+                  Classes="mac-pill"
+                  MinWidth="46"
+                  Click="SpeedButton_Click"
+                  ToolTip.Tip="{l10n:Loc MediaPlayerSpeedTooltip}"
+                  AutomationProperties.AutomationId="AudioPlayerSpeedButton"
+                  AutomationProperties.Name="{l10n:Loc MediaPlayerSpeedTooltip}" />
+          <Button x:Name="LoopButton"
+                  Classes="mac-icon-btn"
+                  Click="LoopButton_Click"
+                  ToolTip.Tip="{l10n:Loc MediaPlayerLoopTooltip}"
+                  AutomationProperties.AutomationId="AudioPlayerLoopButton"
+                  AutomationProperties.Name="{l10n:Loc MediaPlayerLoopTooltip}">
+            <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Repeat}" />
+          </Button>
+        </StackPanel>
+
+        <!-- 中：快退 15 秒 / 播放暂停 / 快进 15 秒 -->
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <Button x:Name="SkipBackButton"
+                  Classes="mac-icon-btn"
+                  Width="36"
+                  Height="36"
+                  CornerRadius="18"
+                  Click="SkipBackButton_Click"
+                  ToolTip.Tip="{l10n:Loc MediaPlayerSkipBackTooltip}"
+                  AutomationProperties.AutomationId="AudioPlayerSkipBackButton"
+                  AutomationProperties.Name="{l10n:Loc MediaPlayerSkipBackTooltip}">
+            <PathIcon Width="15" Height="15" Data="{x:Static icons:MacIcons.SkipBack}" />
+          </Button>
+
+          <Button x:Name="PlayPauseButton"
+                  Classes="audio-play-fab"
+                  Click="PlayPauseButton_Click"
+                  ToolTip.Tip="{l10n:Loc MediaPlayerPlayPauseTooltip}"
+                  AutomationProperties.AutomationId="AudioPlayerPlayPauseButton"
+                  AutomationProperties.Name="{l10n:Loc MediaPlayerPlayPauseTooltip}">
+            <PathIcon x:Name="PlayPauseIcon" Width="22" Height="22" Foreground="White" Data="{x:Static icons:MacIcons.Play}" />
+          </Button>
+
+          <Button x:Name="SkipForwardButton"
+                  Classes="mac-icon-btn"
+                  Width="36"
+                  Height="36"
+                  CornerRadius="18"
+                  Click="SkipForwardButton_Click"
+                  ToolTip.Tip="{l10n:Loc MediaPlayerSkipForwardTooltip}"
+                  AutomationProperties.AutomationId="AudioPlayerSkipForwardButton"
+                  AutomationProperties.Name="{l10n:Loc MediaPlayerSkipForwardTooltip}">
+            <PathIcon Width="15" Height="15" Data="{x:Static icons:MacIcons.SkipForward}" />
+          </Button>
+        </StackPanel>
+
+        <!-- 右：静音 + 音量滑块 -->
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button x:Name="MuteButton"
+                  Classes="mac-icon-btn"
+                  Click="MuteButton_Click"
+                  ToolTip.Tip="{l10n:Loc MediaPlayerMuteTooltip}"
+                  AutomationProperties.AutomationId="AudioPlayerMuteButton"
+                  AutomationProperties.Name="{l10n:Loc MediaPlayerMuteTooltip}">
+            <PathIcon x:Name="VolumeIcon" Width="15" Height="15" Data="{x:Static icons:MacIcons.VolumeOn}" />
+          </Button>
+          <Slider x:Name="VolumeSlider"
+                  Width="76"
+                  Minimum="0"
+                  Maximum="100"
+                  Value="85"
+                  VerticalAlignment="Center"
+                  ValueChanged="VolumeSlider_ValueChanged"
+                  AutomationProperties.AutomationId="AudioPlayerVolumeSlider" />
+        </StackPanel>
+      </Grid>
+
+      <!-- 播放失败兜底横幅 -->
+      <Border x:Name="ErrorBanner"
+              IsVisible="False"
+              Classes="mac-banner-warning">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <TextBlock x:Name="ErrorBannerText"
+                     Grid.Column="0"
+                     FontSize="12"
+                     TextWrapping="Wrap"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+          <Button x:Name="FallbackExternalButton"
+                  Grid.Column="1"
+                  Classes="mac-secondary"
+                  IsVisible="False"
+                  Content="{l10n:Loc MediaPlayerOpenExternalFallbackButton}"
+                  Click="FallbackExternalButton_Click" />
+        </Grid>
+      </Border>
+    </StackPanel>
+  </Border>
+</UserControl>

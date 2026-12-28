@@ -44,14 +44,17 @@ public sealed partial class PhotoPreviewWindow : Window
     private readonly ScaleTransform _imageScaleTransform = new(1, 1);
     private readonly RotateTransform _imageRotateTransform = new(0);
     private readonly TranslateTransform _imageTranslateTransform = new(0, 0);
+    private AnimatedImagePlayer? _animatedImagePlayer;
 
     private int _currentIndex;
     private CancellationTokenSource? _loadCts;
     private CancellationTokenSource? _detailCts;
+    private readonly CancellationTokenSource _windowCloseCts = new();
     private double _zoom = 1.0;
     private bool _isActualSize;
     private int _rotationDegrees;
     private bool _isOriginalLoaded;
+    private bool _isInlineVideoActive;
     private bool _isPanning;
     private Point _panStartPoint;
     private double _panOriginX;
@@ -68,6 +71,12 @@ public sealed partial class PhotoPreviewWindow : Window
     /// 删除照片或更新评分/描述/标签/旋转后通知主工作区同步刷新。
     /// </summary>
     public event EventHandler? LibraryChanged;
+
+    /// <summary>单张照片已在灯箱内删除，供主工作区无闪烁就地移除。</summary>
+    public event EventHandler<PhotoItem>? ItemDeleted;
+
+    /// <summary>单张照片元数据或旋转已在灯箱内更新，供主工作区无闪烁就地同步。</summary>
+    public event EventHandler<PhotoItem>? ItemUpdated;
 
     /// <summary>
     /// 供 Avalonia XAML 加载器与设计器使用的无参构造函数（消除 AVLN3001）。
@@ -96,13 +105,23 @@ public sealed partial class PhotoPreviewWindow : Window
 
         InitializeComponent();
         AttachImageTransformGroup();
+        _animatedImagePlayer = new AnimatedImagePlayer(PreviewImage);
+        _animatedImagePlayer.PlaybackStateChanged += (_, _) => UpdateAnimPlaybackUi();
+        InlineVideoPlayer.EscapePressed += (_, _) => Close();
+        InlineVideoPlayer.NavigatePrevRequested += (_, _) => PrevButton_Click(this, new RoutedEventArgs());
+        InlineVideoPlayer.NavigateNextRequested += (_, _) => NextButton_Click(this, new RoutedEventArgs());
+        InlineVideoPlayer.ToggleInfoRequested += (_, _) => ToggleInfoDrawerButton_Click(this, new RoutedEventArgs());
         Closed += (_, _) =>
         {
             StopSlideshow(restoreWindowState: false);
+            _windowCloseCts.Cancel();
+            _windowCloseCts.Dispose();
             _loadCts?.Cancel();
             _loadCts?.Dispose();
             _detailCts?.Cancel();
             _detailCts?.Dispose();
+            _animatedImagePlayer?.Dispose();
+            InlineVideoPlayer.Dispose();
         };
 
         if (_items.Count > 0)
@@ -153,6 +172,9 @@ public sealed partial class PhotoPreviewWindow : Window
         _rotationDegrees = 0;
         _isOriginalLoaded = loadOriginal;
         _currentFaces = [];
+        StopInlineVideo();
+        _animatedImagePlayer?.StopAndDisposeAsset();
+        AnimPlayPauseButton.IsVisible = false;
         ApplyTransforms();
         UpdateZoomUi();
 
@@ -161,14 +183,15 @@ public sealed partial class PhotoPreviewWindow : Window
         PrevButton.IsVisible = _currentIndex > 0;
         NextButton.IsVisible = _currentIndex < _items.Count - 1;
         PlayVideoButton.IsVisible = item.IsVideo || item.IsLivePhoto;
-        PlayVideoButton.Content = LocalizationService.Current.GetString(
-            item.IsLivePhoto ? "PhotosPlayLiveMotionButton" : "PreviewPlayVideoButton.Content");
+        PlayVideoButton.IsEnabled = true;
+        CenterPlayButton.IsEnabled = true;
+        UpdatePlayVideoButtonLabel(item);
         LoadOriginalButton.IsVisible = !item.IsVideo && !loadOriginal;
         SaveRotateNasButton.IsVisible = item.CanRotateOnNas;
         DrawerRotateNasButton.IsVisible = item.CanRotateOnNas;
         CenterPlayButton.IsVisible = false;
         ImageViewport.IsVisible = false;
-        StatusText.IsVisible = false;
+        HideStatusBanner();
         LoadingBar.IsIndeterminate = true;
         LoadingBar.IsVisible = true;
 
@@ -178,9 +201,11 @@ public sealed partial class PhotoPreviewWindow : Window
         try
         {
             var repo = AppRuntimeServices.Current.PhotosRepository;
-            Bitmap? bitmap = null;
+            var isAnimatedCandidate = !item.IsVideo &&
+                                      item.FileSize is > 0 and <= 32L * 1024 * 1024 &&
+                                      AnimatedImageDecoder.MightBeAnimated(item.Filename, default);
 
-            if (loadOriginal && !item.IsVideo)
+            if ((loadOriginal || isAnimatedCandidate) && !item.IsVideo)
             {
                 await using var raw = await repo.OpenDownloadStreamAsync(
                     _workspace.ActiveConnectionProfile,
@@ -189,19 +214,67 @@ public sealed partial class PhotoPreviewWindow : Window
                     item.Space,
                     [item.Id],
                     ct);
-                using var ms = new MemoryStream();
-                await raw.CopyToAsync(ms, ct);
+                var rawBytes = await ReadBoundedImageBytesAsync(raw, 64L * 1024 * 1024, ct);
                 if (ct.IsCancellationRequested)
                 {
                     return;
                 }
+                try
+                {
+                    var decoded = await AnimatedImageDecoder.DecodeAsync(rawBytes, item.Filename, ct);
+                    if (ct.IsCancellationRequested)
+                    {
+                        decoded.Dispose();
+                        return;
+                    }
 
-                ms.Position = 0;
-                bitmap = new Bitmap(ms);
+                    _animatedImagePlayer?.SetAsset(decoded, autoPlay: true);
+                    PreviewImage.Stretch = Stretch.Uniform;
+                    ImageViewport.IsVisible = true;
+                    _isOriginalLoaded = true;
+                    LoadOriginalButton.IsVisible = false;
+                    OriginalModeBadgeText.Text = LocalizationService.Current.GetString("PhotosPreviewShowingOriginal");
+                    CenterPlayButton.IsVisible = item.IsLivePhoto;
+                    UpdateAnimPlaybackUi();
+                }
+                catch (UnsupportedImageCodecException)
+                {
+                    // 本机缺少 HEIF / RAW 图像扩展时回退至 NAS 高清转换预览并提示用户。
+                    var fallbackBitmap = await PhotoThumbnailLoader.LoadItemBitmapAsync(
+                        repo,
+                        _workspace.ActiveConnectionProfile,
+                        _workspace.Session,
+                        item,
+                        preferredSize: "xl",
+                        decodeWidth: 0,
+                        albumId: _albumId,
+                        allowSolidBlackFallback: true,
+                        ct: ct);
+                    if (ct.IsCancellationRequested)
+                    {
+                        fallbackBitmap?.Dispose();
+                        return;
+                    }
+
+                    if (fallbackBitmap is not null)
+                    {
+                        _animatedImagePlayer?.SetAsset(
+                            new DecodedImageAsset([fallbackBitmap], [TimeSpan.Zero], fallbackBitmap.PixelSize.Width, fallbackBitmap.PixelSize.Height),
+                            autoPlay: false);
+                        PreviewImage.Stretch = Stretch.Uniform;
+                        ImageViewport.IsVisible = true;
+                        CenterPlayButton.IsVisible = item.IsLivePhoto;
+                        ShowStatusBanner(LocalizationService.Current.GetString("PreviewHeicFallbackNotice"));
+                    }
+                    else
+                    {
+                        ShowStatusBanner(LocalizationService.Current.GetString("PreviewHeicMissingCodecMessage"));
+                    }
+                }
             }
             else
             {
-                bitmap = await PhotoThumbnailLoader.LoadItemBitmapAsync(
+                var bitmap = await PhotoThumbnailLoader.LoadItemBitmapAsync(
                     repo,
                     _workspace.ActiveConnectionProfile,
                     _workspace.Session,
@@ -219,7 +292,7 @@ public sealed partial class PhotoPreviewWindow : Window
 
                 if (bitmap is null && !item.IsVideo)
                 {
-                    // 无缩略图时自动流式拉取原图（含 .jfif 等格式）。
+                    // 无缩略图时自动流式拉取原图（含 .jfif / HEIC 等格式）。
                     await using var raw = await repo.OpenDownloadStreamAsync(
                         _workspace.ActiveConnectionProfile,
                         _workspace.Capabilities,
@@ -234,40 +307,101 @@ public sealed partial class PhotoPreviewWindow : Window
                         return;
                     }
 
-                    ms.Position = 0;
-                    bitmap = new Bitmap(ms);
-                    _isOriginalLoaded = true;
-                    LoadOriginalButton.IsVisible = false;
-                    OriginalModeBadgeText.Text = LocalizationService.Current.GetString("PhotosPreviewShowingOriginal");
+                    try
+                    {
+                        var decoded = await AnimatedImageDecoder.DecodeAsync(ms.ToArray(), item.Filename, ct);
+                        if (ct.IsCancellationRequested)
+                        {
+                            decoded.Dispose();
+                            return;
+                        }
+
+                        _animatedImagePlayer?.SetAsset(decoded, autoPlay: true);
+                        PreviewImage.Stretch = Stretch.Uniform;
+                        ImageViewport.IsVisible = true;
+                        _isOriginalLoaded = true;
+                        LoadOriginalButton.IsVisible = false;
+                        OriginalModeBadgeText.Text = LocalizationService.Current.GetString("PhotosPreviewShowingOriginal");
+                        CenterPlayButton.IsVisible = item.IsLivePhoto;
+                        UpdateAnimPlaybackUi();
+                    }
+                    catch (UnsupportedImageCodecException)
+                    {
+                        ShowStatusBanner(LocalizationService.Current.GetString("PreviewHeicMissingCodecMessage"));
+                    }
+                }
+                else if (bitmap is not null)
+                {
+                    _animatedImagePlayer?.SetAsset(
+                        new DecodedImageAsset([bitmap], [TimeSpan.Zero], bitmap.PixelSize.Width, bitmap.PixelSize.Height),
+                        autoPlay: false);
+                    PreviewImage.Stretch = Stretch.Uniform;
+                    ImageViewport.IsVisible = true;
+                    CenterPlayButton.IsVisible = item.IsVideo || item.IsLivePhoto;
+                }
+                else if (item.IsVideo)
+                {
+                    CenterPlayButton.IsVisible = true;
+                }
+                else
+                {
+                    ShowStatusBanner(LocalizationService.Current.GetString("PreviewUnsupportedType"));
                 }
             }
 
-            if (bitmap is not null)
+            // 视频项在非幻灯片模式下自动在灯箱内直接流式播放，免去二次点击与外部程序联动。
+            if (item.IsVideo && !_isSlideshowPlaying && !ct.IsCancellationRequested)
             {
-                PreviewImage.Source = bitmap;
-                PreviewImage.Stretch = Stretch.Uniform;
-                ImageViewport.IsVisible = true;
-                CenterPlayButton.IsVisible = item.IsVideo || item.IsLivePhoto;
-            }
-            else
-            {
-                StatusText.Text = LocalizationService.Current.GetString("PreviewUnsupportedType");
-                StatusText.IsVisible = true;
+                await StartInlineVideoPlaybackAsync(item, ct);
             }
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (IsCancellationError(ex, ct))
         {
+        }
+        catch (UnsupportedImageCodecException)
+        {
+            ShowStatusBanner(LocalizationService.Current.GetString("PreviewHeicMissingCodecMessage"));
         }
         catch (Exception ex)
         {
-            StatusText.Text = LocalizationService.Current.GetErrorMessage(ex);
-            StatusText.IsVisible = true;
+            ShowStatusBanner(LocalizationService.Current.GetErrorMessage(ex));
         }
         finally
         {
-            LoadingBar.IsVisible = false;
+            if (!ct.IsCancellationRequested)
+            {
+                LoadingBar.IsVisible = false;
+            }
         }
     }
+
+    private static async Task<byte[]> ReadBoundedImageBytesAsync(Stream source, long maxBytes, CancellationToken ct)
+    {
+        using var ms = new MemoryStream();
+        var buffer = new byte[65536];
+        long total = 0;
+        int read;
+        while ((read = await source.ReadAsync(buffer, ct)) > 0)
+        {
+            total += read;
+            if (total > maxBytes)
+            {
+                throw new InvalidDataException("Image payload exceeds preview memory limit.");
+            }
+
+            ms.Write(buffer, 0, read);
+        }
+
+        return ms.ToArray();
+    }
+
+    private static bool IsCancellationError(Exception ex, CancellationToken ct) =>
+        ct.IsCancellationRequested ||
+        ex is OperationCanceledException ||
+        ex is AppErrorException { Category: AppErrorCategory.Cancelled };
+
+    private int FindItemIndex(PhotoItem item) =>
+        _items.FindIndex(x => x.Id == item.Id && x.Space == item.Space);
 
     private void UpdateHeaderPresentation(PhotoItem item, bool loadOriginal)
     {
@@ -498,14 +632,26 @@ public sealed partial class PhotoPreviewWindow : Window
 
             if (result.UpdatedItem is not null)
             {
-                _items[_currentIndex] = result.UpdatedItem;
+                var idx = FindItemIndex(item);
+                if (idx >= 0)
+                {
+                    _items[idx] = result.UpdatedItem;
+                }
             }
 
             if (result.Mutation.Status == MutationResultStatus.ConfirmedSuccess)
             {
+                if (result.UpdatedItem is not null)
+                {
+                    ItemUpdated?.Invoke(this, result.UpdatedItem);
+                }
+
                 LibraryChanged?.Invoke(this, EventArgs.Empty);
                 AppRuntimeServices.Current.ShowToast(l10n.GetString("PhotosRotateSavedToast"), ToastKind.Success);
-                await LoadCurrentAsync(loadOriginal: false);
+                if (CurrentItem is { } cur && cur.Id == item.Id && cur.Space == item.Space)
+                {
+                    await LoadCurrentAsync(loadOriginal: false);
+                }
             }
             else
             {
@@ -522,6 +668,17 @@ public sealed partial class PhotoPreviewWindow : Window
             SaveRotateNasButton.IsEnabled = true;
             DrawerRotateNasButton.IsEnabled = true;
         }
+    }
+
+    private void ImageViewport_DoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (!ImageViewport.IsVisible)
+        {
+            return;
+        }
+
+        FitToggleButton_Click(sender, new RoutedEventArgs());
+        e.Handled = true;
     }
 
     private void ImageViewport_PointerWheelChanged(object? sender, PointerWheelEventArgs e)
@@ -603,6 +760,7 @@ public sealed partial class PhotoPreviewWindow : Window
         }
 
         var tempPath = $"{localPath}.{Guid.NewGuid():N}.lanstash.part";
+        var downloadCt = _windowCloseCts.Token;
         try
         {
             await using var stream = await AppRuntimeServices.Current.PhotosRepository.OpenDownloadStreamAsync(
@@ -611,12 +769,12 @@ public sealed partial class PhotoPreviewWindow : Window
                 _workspace.Session,
                 item.Space,
                 [item.Id],
-                _loadCts?.Token ?? CancellationToken.None);
+                downloadCt);
 
             await using (var fs = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
             {
-                await stream.CopyToAsync(fs);
-                await fs.FlushAsync();
+                await stream.CopyToAsync(fs, downloadCt);
+                await fs.FlushAsync(downloadCt);
             }
 
             File.Move(tempPath, localPath, overwrite: true);
@@ -639,9 +797,47 @@ public sealed partial class PhotoPreviewWindow : Window
             {
             }
 
-            StatusText.Text = LocalizationService.Current.GetErrorMessage(ex);
-            StatusText.IsVisible = true;
+            ShowStatusBanner(LocalizationService.Current.GetErrorMessage(ex));
         }
+    }
+
+    private void UpdateAnimPlaybackUi()
+    {
+        var isAnimated = _animatedImagePlayer?.IsAnimated == true;
+        AnimPlayPauseButton.IsVisible = isAnimated;
+        if (!isAnimated || _animatedImagePlayer is null)
+        {
+            return;
+        }
+
+        AnimPlayPauseIcon.Data = MacIcons.Parse(_animatedImagePlayer.IsPlaying ? MacIcons.Pause : MacIcons.Play);
+        AnimBadgeText.Text = LocalizationService.Current.GetString(
+            _animatedImagePlayer.IsPlaying ? "MediaPlayerPauseAction" : "MediaPlayerPlayAction");
+    }
+
+    private void AnimPlayPauseButton_Click(object? sender, RoutedEventArgs e) =>
+        _animatedImagePlayer?.TogglePlayPause();
+
+    private void UpdatePlayVideoButtonLabel(PhotoItem item)
+    {
+        var l10n = LocalizationService.Current;
+        if (_isInlineVideoActive)
+        {
+            PlayVideoButton.Content = l10n.GetString(
+                item.IsLivePhoto ? "PhotosShowStillPhotoButton" : "MediaPlayerStopVideoButton");
+        }
+        else
+        {
+            PlayVideoButton.Content = l10n.GetString(
+                item.IsLivePhoto ? "PhotosPlayLiveMotionButton" : "PreviewPlayVideoButton.Content");
+        }
+    }
+
+    private void StopInlineVideo()
+    {
+        _isInlineVideoActive = false;
+        InlineVideoPlayer.StopPlayback();
+        InlineVideoPlayerFrame.IsVisible = false;
     }
 
     private async void PlayVideoButton_Click(object? sender, RoutedEventArgs e)
@@ -651,37 +847,240 @@ public sealed partial class PhotoPreviewWindow : Window
             return;
         }
 
+        if (_isInlineVideoActive)
+        {
+            StopInlineVideo();
+            ImageViewport.IsVisible = PreviewImage.Source is not null;
+            CenterPlayButton.IsVisible = true;
+            UpdatePlayVideoButtonLabel(item);
+            return;
+        }
+
+        await StartInlineVideoPlaybackAsync(item, _loadCts?.Token ?? CancellationToken.None);
+    }
+
+    private async Task StartInlineVideoPlaybackAsync(PhotoItem item, CancellationToken ct)
+    {
+        if (_workspace is null)
+        {
+            return;
+        }
+
         PlayVideoButton.IsEnabled = false;
         CenterPlayButton.IsEnabled = false;
-        LoadingBar.IsVisible = true;
-        LoadingBar.IsIndeterminate = item.IsLivePhoto || item.FileSize <= 0;
-        StatusText.Text = LocalizationService.Current.GetString("PreviewCachingVideo");
-        StatusText.IsVisible = true;
+        HideStatusBanner();
 
+        var repo = AppRuntimeServices.Current.PhotosRepository;
+        var profile = _workspace.ActiveConnectionProfile;
+        var caps = _workspace.Capabilities;
+        var session = _workspace.Session;
+
+        try
+        {
+            PhotoLiveVideoUnit? liveUnit = null;
+            string? embeddedMotionPath = null;
+            if (item.IsLivePhoto)
+            {
+                LoadingBar.IsIndeterminate = true;
+                LoadingBar.IsVisible = true;
+                // 优先通过 Browse.Unit.get v1 解析 Apple Live Photo 独立视频单元。
+                liveUnit = await repo.GetLivePhotoVideoUnitAsync(profile, caps, session, item.Space, item.Id, _albumId, ct);
+                if (ct.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                if (liveUnit is null)
+                {
+                    // 单文件动态照片（Google / 小米 / 三星 / 华为等内嵌尾部 MP4 的 .JPG/.HEIC）提取内嵌视频流就地播放。
+                    embeddedMotionPath = await TryExtractEmbeddedMotionPhotoToCacheAsync(item, ct);
+                    if (ct.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    if (string.IsNullOrEmpty(embeddedMotionPath))
+                    {
+                        ShowStatusBanner(LocalizationService.Current.GetString("PhotosLiveMotionUnavailable"));
+                        return;
+                    }
+                }
+            }
+
+            _isInlineVideoActive = true;
+            CenterPlayButton.IsVisible = false;
+            ImageViewport.IsVisible = false;
+            InlineVideoPlayerFrame.IsVisible = true;
+            UpdatePlayVideoButtonLabel(item);
+
+            if (!string.IsNullOrEmpty(embeddedMotionPath))
+            {
+                var capturedPath = embeddedMotionPath;
+                InlineVideoPlayer.LoadLocalFile(
+                    title: item.Filename,
+                    localFilePath: capturedPath,
+                    contentType: "video/mp4",
+                    isLivePhoto: true,
+                    autoPlay: true,
+                    externalFallback: () =>
+                    {
+                        try
+                        {
+                            Process.Start(new ProcessStartInfo(capturedPath) { UseShellExecute = true });
+                        }
+                        catch (Exception openEx)
+                        {
+                            ShowStatusBanner(LocalizationService.Current.GetErrorMessage(openEx));
+                        }
+                    });
+            }
+            else
+            {
+                var contentType = liveUnit is not null
+                    ? "video/mp4"
+                    : (LanStash.Domain.Features.Files.FilePreviewClassifier.GetMediaContentType(
+                           item.Filename, LanStash.Domain.Features.Files.FilePreviewKind.Video) ?? "video/mp4");
+
+                Task<Stream> StreamOpener(long? rangeStart, long? rangeEnd, CancellationToken streamCt) =>
+                    liveUnit is not null
+                        ? repo.OpenLiveVideoUnitDownloadStreamAsync(profile, caps, session, item.Space, liveUnit, _albumId, rangeStart, rangeEnd, streamCt)
+                        : repo.OpenVideoStreamOrDownloadAsync(profile, caps, session, item, albumId: _albumId, rangeStart: rangeStart, rangeEnd: rangeEnd, ct: streamCt);
+
+                InlineVideoPlayer.LoadRemoteStream(
+                    title: item.Filename,
+                    contentType: contentType,
+                    // SYNO.Foto.Streaming 可能返回转码流，其总字节数与原始 item.FileSize 不同，由上游 Content-Range/Content-Length 决定真实长度。
+                    fileSizeBytes: null,
+                    streamOpener: StreamOpener,
+                    isLivePhoto: liveUnit is not null,
+                    autoPlay: true,
+                    externalFallback: () => _ = OpenVideoExternalFallbackAsync(item, liveUnit));
+            }
+        }
+        catch (Exception ex) when (IsCancellationError(ex, ct))
+        {
+        }
+        catch (Exception ex)
+        {
+            StopInlineVideo();
+            ImageViewport.IsVisible = PreviewImage.Source is not null;
+            CenterPlayButton.IsVisible = CurrentItem is { } cur && (cur.IsVideo || cur.IsLivePhoto);
+            UpdatePlayVideoButtonLabel(item);
+            ShowStatusBanner(LocalizationService.Current.GetErrorMessage(ex));
+        }
+        finally
+        {
+            if (!ct.IsCancellationRequested)
+            {
+                LoadingBar.IsVisible = false;
+                PlayVideoButton.IsEnabled = true;
+                CenterPlayButton.IsEnabled = true;
+            }
+        }
+    }
+
+    private async Task<string?> TryExtractEmbeddedMotionPhotoToCacheAsync(PhotoItem item, CancellationToken ct)
+    {
+        if (_workspace is null || item.FileSize > 48L * 1024 * 1024)
+        {
+            return null;
+        }
+
+        var cacheDir = AppPaths.PreviewCacheDirectory;
+        Directory.CreateDirectory(cacheDir);
+        var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes($"{_workspace.Owner.ProfileId:D}:{item.Space}:motion:{item.Id}"));
+        var prefix = Convert.ToHexString(hashBytes)[..16].ToLowerInvariant();
+        var targetPath = Path.Combine(cacheDir, $"motion_{prefix}.mp4");
+        if (File.Exists(targetPath) && new FileInfo(targetPath).Length > 1024)
+        {
+            return targetPath;
+        }
+
+        try
+        {
+            var repo = AppRuntimeServices.Current.PhotosRepository;
+            await using var rawStream = await repo.OpenDownloadStreamAsync(
+                _workspace.ActiveConnectionProfile,
+                _workspace.Capabilities,
+                _workspace.Session,
+                item.Space,
+                [item.Id],
+                ct);
+
+            using var ms = new MemoryStream();
+            var buffer = new byte[65536];
+            long total = 0;
+            int read;
+            while ((read = await rawStream.ReadAsync(buffer, ct)) > 0)
+            {
+                total += read;
+                if (total > 48L * 1024 * 1024)
+                {
+                    return null;
+                }
+
+                ms.Write(buffer, 0, read);
+            }
+
+            if (ct.IsCancellationRequested)
+            {
+                return null;
+            }
+
+            var mp4Bytes = MotionPhotoExtractor.TryExtractEmbeddedMp4(ms.ToArray());
+            if (mp4Bytes is not { Length: > 0 })
+            {
+                return null;
+            }
+
+            var tempPath = $"{targetPath}.{Guid.NewGuid():N}.part";
+            try
+            {
+                await File.WriteAllBytesAsync(tempPath, mp4Bytes, ct);
+                File.Move(tempPath, targetPath, overwrite: true);
+            }
+            catch
+            {
+                try
+                {
+                    if (File.Exists(tempPath)) File.Delete(tempPath);
+                }
+                catch
+                {
+                }
+
+                throw;
+            }
+            finally
+            {
+                AppPaths.CleanupPreviewCache();
+            }
+
+            return targetPath;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task OpenVideoExternalFallbackAsync(PhotoItem item, PhotoLiveVideoUnit? liveUnit)
+    {
+        if (_workspace is null)
+        {
+            return;
+        }
+
+        LoadingBar.IsVisible = true;
+        LoadingBar.IsIndeterminate = liveUnit is not null || item.FileSize <= 0;
         var ct = _loadCts?.Token ?? CancellationToken.None;
         var repo = AppRuntimeServices.Current.PhotosRepository;
         try
         {
-            PhotoLiveVideoUnit? liveUnit = null;
-            if (item.IsLivePhoto)
-            {
-                // 严格通过 Browse.Unit.get v1 解析唯一 live_type == "video" 单元，严禁拿静态照片 ID 当视频下载。
-                liveUnit = await repo.GetLivePhotoVideoUnitAsync(
-                    _workspace.ActiveConnectionProfile,
-                    _workspace.Capabilities,
-                    _workspace.Session,
-                    item.Space,
-                    item.Id,
-                    _albumId,
-                    ct);
-                if (liveUnit is null)
-                {
-                    StatusText.Text = LocalizationService.Current.GetString("PhotosLiveMotionUnavailable");
-                    StatusText.IsVisible = true;
-                    return;
-                }
-            }
-
             var cacheDir = AppPaths.PreviewCacheDirectory;
             Directory.CreateDirectory(cacheDir);
             var cacheIdentity = liveUnit is not null
@@ -710,7 +1109,7 @@ public sealed partial class PhotoPreviewWindow : Window
                             item.Space,
                             liveUnit,
                             _albumId,
-                            ct)
+                            ct: ct)
                         : await repo.OpenVideoStreamOrDownloadAsync(
                             _workspace.ActiveConnectionProfile,
                             _workspace.Capabilities,
@@ -721,20 +1120,7 @@ public sealed partial class PhotoPreviewWindow : Window
 
                     await using (var fs = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
                     {
-                        var buffer = new byte[128 * 1024];
-                        long copied = 0;
-                        int read;
-                        while ((read = await remoteStream.ReadAsync(buffer, ct)) > 0)
-                        {
-                            await fs.WriteAsync(buffer.AsMemory(0, read), ct);
-                            copied += read;
-                            if (liveUnit is null && item.FileSize > 0)
-                            {
-                                var pct = Math.Clamp((double)copied / item.FileSize * 100.0, 0, 100);
-                                Dispatcher.UIThread.Post(() => LoadingBar.Value = pct);
-                            }
-                        }
-
+                        await remoteStream.CopyToAsync(fs, ct);
                         await fs.FlushAsync(ct);
                     }
 
@@ -744,10 +1130,7 @@ public sealed partial class PhotoPreviewWindow : Window
                 {
                     try
                     {
-                        if (File.Exists(tempPath))
-                        {
-                            File.Delete(tempPath);
-                        }
+                        if (File.Exists(tempPath)) File.Delete(tempPath);
                     }
                     catch
                     {
@@ -761,7 +1144,6 @@ public sealed partial class PhotoPreviewWindow : Window
                 }
             }
 
-            StatusText.IsVisible = false;
             Process.Start(new ProcessStartInfo(targetPath) { UseShellExecute = true });
         }
         catch (OperationCanceledException)
@@ -769,14 +1151,11 @@ public sealed partial class PhotoPreviewWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = LocalizationService.Current.GetErrorMessage(ex);
-            StatusText.IsVisible = true;
+            ShowStatusBanner(LocalizationService.Current.GetErrorMessage(ex));
         }
         finally
         {
             LoadingBar.IsVisible = false;
-            PlayVideoButton.IsEnabled = true;
-            CenterPlayButton.IsEnabled = true;
         }
     }
 
@@ -809,7 +1188,18 @@ public sealed partial class PhotoPreviewWindow : Window
                 item.Space,
                 [item.Id]);
 
-            _items.RemoveAt(_currentIndex);
+            var deletedIdx = FindItemIndex(item);
+            var wasCurrent = deletedIdx == _currentIndex;
+            if (deletedIdx >= 0)
+            {
+                _items.RemoveAt(deletedIdx);
+                if (deletedIdx < _currentIndex)
+                {
+                    _currentIndex--;
+                }
+            }
+
+            ItemDeleted?.Invoke(this, item);
             LibraryChanged?.Invoke(this, EventArgs.Empty);
             AppRuntimeServices.Current.ShowToast(l10n.GetString("FilesDeletedToast"), ToastKind.Success);
 
@@ -820,12 +1210,14 @@ public sealed partial class PhotoPreviewWindow : Window
             }
 
             _currentIndex = Math.Clamp(_currentIndex, 0, _items.Count - 1);
-            await LoadCurrentAsync(loadOriginal: false);
+            if (wasCurrent)
+            {
+                await LoadCurrentAsync(loadOriginal: false);
+            }
         }
         catch (Exception ex)
         {
-            StatusText.Text = l10n.GetErrorMessage(ex);
-            StatusText.IsVisible = true;
+            ShowStatusBanner(l10n.GetErrorMessage(ex));
         }
     }
 
@@ -848,6 +1240,17 @@ public sealed partial class PhotoPreviewWindow : Window
         if (_items.Count <= 1)
         {
             return;
+        }
+
+        if (_isInlineVideoActive)
+        {
+            StopInlineVideo();
+            ImageViewport.IsVisible = PreviewImage.Source is not null;
+            if (CurrentItem is { } activeItem)
+            {
+                CenterPlayButton.IsVisible = activeItem.IsVideo || activeItem.IsLivePhoto;
+                UpdatePlayVideoButtonLabel(activeItem);
+            }
         }
 
         _isSlideshowPlaying = true;
@@ -885,6 +1288,10 @@ public sealed partial class PhotoPreviewWindow : Window
         LightboxMainGrid.ColumnDefinitions[1].Width = _showsInfoDrawer ? new GridLength(InfoDrawerWidth) : new GridLength(0);
         InfoDrawerPanel.IsVisible = _showsInfoDrawer;
         ToggleInfoDrawerButton.Classes.Set("active", _showsInfoDrawer);
+        if (_showsInfoDrawer)
+        {
+            MotionTransitions.AnimateDrawerReveal(InfoDrawerPanel);
+        }
     }
 
     private void PopulateInfoDrawer(PhotoItem item)
@@ -1233,9 +1640,19 @@ public sealed partial class PhotoPreviewWindow : Window
                 updatedTags.Add(targetTag);
             }
 
-            _items[_currentIndex] = item with { Tags = updatedTags };
+            var updatedItem = item with { Tags = updatedTags };
+            var idx = FindItemIndex(item);
+            if (idx >= 0)
+            {
+                _items[idx] = updatedItem;
+            }
+
             NewTagInputBox.Text = string.Empty;
-            RebuildTagsChips(_items[_currentIndex]);
+            if (CurrentItem is { } cur && cur.Id == item.Id && cur.Space == item.Space)
+            {
+                RebuildTagsChips(updatedItem);
+            }
+
             LibraryChanged?.Invoke(this, EventArgs.Empty);
             ShowMetadataStatus(LocalizationService.Current.GetString("PhotosTagAppliedToast"), isError: false);
         }
@@ -1267,8 +1684,18 @@ public sealed partial class PhotoPreviewWindow : Window
                 [tag.Id]);
 
             var updatedTags = (item.Tags ?? []).Where(t => t.Id != tag.Id).ToArray();
-            _items[_currentIndex] = item with { Tags = updatedTags };
-            RebuildTagsChips(_items[_currentIndex]);
+            var updatedItem = item with { Tags = updatedTags };
+            var idx = FindItemIndex(item);
+            if (idx >= 0)
+            {
+                _items[idx] = updatedItem;
+            }
+
+            if (CurrentItem is { } cur && cur.Id == item.Id && cur.Space == item.Space)
+            {
+                RebuildTagsChips(updatedItem);
+            }
+
             LibraryChanged?.Invoke(this, EventArgs.Empty);
             ShowMetadataStatus(LocalizationService.Current.GetString("PhotosTagRemovedToast"), isError: false);
         }
@@ -1323,7 +1750,14 @@ public sealed partial class PhotoPreviewWindow : Window
                 description: nextDesc,
                 rating: _pendingRating);
 
-            _items[_currentIndex] = item with { Description = nextDesc, Rating = _pendingRating };
+            var updatedItem = item with { Description = nextDesc, Rating = _pendingRating };
+            var idx = FindItemIndex(item);
+            if (idx >= 0)
+            {
+                _items[idx] = updatedItem;
+            }
+
+            ItemUpdated?.Invoke(this, updatedItem);
             LibraryChanged?.Invoke(this, EventArgs.Empty);
             ShowMetadataStatus(LocalizationService.Current.GetString("PhotosMetadataSavedToast"), isError: false);
         }
@@ -1365,6 +1799,20 @@ public sealed partial class PhotoPreviewWindow : Window
         }
     }
 
+    private void ShowStatusBanner(string message)
+    {
+        StatusText.Text = message;
+        StatusBannerBorder.IsVisible = true;
+    }
+
+    private void HideStatusBanner()
+    {
+        StatusBannerBorder.IsVisible = false;
+        StatusText.Text = string.Empty;
+    }
+
+    private void DismissStatusBanner_Click(object? sender, RoutedEventArgs e) => HideStatusBanner();
+
     private void PhotoPreviewWindow_KeyDown(object? sender, KeyEventArgs e)
     {
         var isEditingText = DescriptionEditorBox.IsFocused || NewTagInputBox.IsFocused;
@@ -1374,6 +1822,7 @@ public sealed partial class PhotoPreviewWindow : Window
         }
 
         var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         if (e.Key == Key.Left)
         {
             PrevButton_Click(sender, new RoutedEventArgs());
@@ -1384,14 +1833,42 @@ public sealed partial class PhotoPreviewWindow : Window
             NextButton_Click(sender, new RoutedEventArgs());
             e.Handled = true;
         }
-        else if (e.Key == Key.Space)
+        else if (e.Key == Key.F5 || (shift && e.Key == Key.Space))
         {
             SlideshowButton_Click(sender, new RoutedEventArgs());
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Space)
+        {
+            if (_animatedImagePlayer?.IsAnimated == true)
+            {
+                _animatedImagePlayer.TogglePlayPause();
+                e.Handled = true;
+            }
+            else if (CurrentItem is { } cur && (cur.IsVideo || cur.IsLivePhoto))
+            {
+                PlayVideoButton_Click(sender, new RoutedEventArgs());
+                e.Handled = true;
+            }
+        }
+        else if (e.Key == Key.Delete)
+        {
+            DeletePhotoButton_Click(sender, new RoutedEventArgs());
             e.Handled = true;
         }
         else if (e.Key == Key.I && !ctrl)
         {
             ToggleInfoDrawerButton_Click(sender, new RoutedEventArgs());
+            e.Handled = true;
+        }
+        else if (ctrl && (e.Key == Key.D0 || e.Key == Key.NumPad0))
+        {
+            _isActualSize = false;
+            PreviewImage.Stretch = Stretch.Uniform;
+            _zoom = 1.0;
+            _imageTranslateTransform.X = 0;
+            _imageTranslateTransform.Y = 0;
+            UpdateZoomUi();
             e.Handled = true;
         }
         else if (ctrl && (e.Key == Key.OemPlus || e.Key == Key.Add))

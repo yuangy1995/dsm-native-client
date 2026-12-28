@@ -306,13 +306,24 @@ public sealed class LiveMetricChartControl : UserControl
             areaPoints.AddRange(points);
             areaPoints.Add(new Point(points[^1].X, baseY));
 
-            var fillColor = strokeBrush is ISolidColorBrush solid
-                ? Color.FromArgb(0x28, solid.Color.R, solid.Color.G, solid.Color.B)
-                : Color.FromArgb(0x24, 0x25, 0x63, 0xEB);
+            var baseColor = strokeBrush is ISolidColorBrush solid
+                ? solid.Color
+                : Color.FromArgb(0xFF, 0x25, 0x63, 0xEB);
+
+            var gradientFill = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(Color.FromArgb(0x42, baseColor.R, baseColor.G, baseColor.B), 0.0),
+                    new GradientStop(Color.FromArgb(0x06, baseColor.R, baseColor.G, baseColor.B), 1.0),
+                },
+            };
 
             var polygon = new Polygon
             {
-                Fill = new SolidColorBrush(fillColor),
+                Fill = gradientFill,
                 IsHitTestVisible = false,
             };
             foreach (var pt in areaPoints)
@@ -325,7 +336,7 @@ public sealed class LiveMetricChartControl : UserControl
             var polyline = new Polyline
             {
                 Stroke = strokeBrush,
-                StrokeThickness = 2,
+                StrokeThickness = 2.2,
                 StrokeJoin = PenLineJoin.Round,
                 StrokeLineCap = PenLineCap.Round,
                 IsHitTestVisible = false,
@@ -338,17 +349,33 @@ public sealed class LiveMetricChartControl : UserControl
             _plotCanvas.Children.Add(polyline);
         }
 
-        // 在最新采样点绘制圆点标识
+        // 在最新采样点绘制柔和光晕 + 中心圆点标识
         var last = points[^1];
+        if (strokeBrush is ISolidColorBrush dotSolid)
+        {
+            var halo = new Ellipse
+            {
+                Width = 14,
+                Height = 14,
+                Fill = new SolidColorBrush(Color.FromArgb(0x36, dotSolid.Color.R, dotSolid.Color.G, dotSolid.Color.B)),
+                IsHitTestVisible = false,
+            };
+            Canvas.SetLeft(halo, last.X - 7);
+            Canvas.SetTop(halo, last.Y - 7);
+            _plotCanvas.Children.Add(halo);
+        }
+
         var dot = new Ellipse
         {
-            Width = 6,
-            Height = 6,
+            Width = 7,
+            Height = 7,
             Fill = strokeBrush,
+            Stroke = ResolveThemeBrush("LanStashCardSurfaceBrush", Colors.White),
+            StrokeThickness = 1.5,
             IsHitTestVisible = false,
         };
-        Canvas.SetLeft(dot, last.X - 3);
-        Canvas.SetTop(dot, last.Y - 3);
+        Canvas.SetLeft(dot, last.X - 3.5);
+        Canvas.SetTop(dot, last.Y - 3.5);
         _plotCanvas.Children.Add(dot);
     }
 

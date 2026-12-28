@@ -781,8 +781,23 @@ public sealed class AppSessionCoordinator
 
     private void ReportStage(Guid profileId, ConnectionProgressStage stage, IProgress<ConnectionProgressStage>? progress)
     {
-        progress?.Report(stage);
-        ConnectionProgressChanged?.Invoke(this, new ConnectionProgressEventArgs(profileId, stage));
+        try
+        {
+            progress?.Report(stage);
+        }
+        catch
+        {
+            // 进度回调仅用于界面状态提示，绝不能中断认证与自动登录主流程。
+        }
+
+        try
+        {
+            ConnectionProgressChanged?.Invoke(this, new ConnectionProgressEventArgs(profileId, stage));
+        }
+        catch
+        {
+            // 防止外部订阅者异常导致启动自动登录或重连失败。
+        }
     }
 
     private ConnectedWorkspaceContext RegisterConnectedWorkspace(

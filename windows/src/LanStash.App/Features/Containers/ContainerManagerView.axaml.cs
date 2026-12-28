@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using LanStash.App.Common;
@@ -385,8 +386,55 @@ public sealed partial class ContainerManagerView : UserControl, ISectionNavigabl
         ProjectsList.ItemsSource = _projects;
         EventsList.ItemsSource = _visibleEvents;
 
+        KeyDown += ContainerManagerView_KeyDown;
         AttachedToVisualTree += OnAttachedToVisualTree;
         DetachedFromVisualTree += OnDetachedFromVisualTree;
+    }
+
+    private void ContainerManagerView_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Source is TextBox && e.Key != Key.Escape)
+        {
+            return;
+        }
+
+        var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        if (e.Key == Key.F5 || (ctrl && e.Key == Key.R))
+        {
+            RefreshButton_Click(sender, new RoutedEventArgs());
+            e.Handled = true;
+        }
+        else if (ctrl && e.Key == Key.F)
+        {
+            if (_activePane == "Containers") { ContainerSearchBox.Focus(); ContainerSearchBox.SelectAll(); e.Handled = true; }
+            else if (_activePane == "Images") { ImageSearchBox.Focus(); ImageSearchBox.SelectAll(); e.Handled = true; }
+            else if (_activePane == "Events") { EventsSearchBox.Focus(); EventsSearchBox.SelectAll(); e.Handled = true; }
+        }
+        else if (e.Key == Key.Enter && _activePane == "Containers" && ContainersList.SelectedItem is ContainerRowItem row)
+        {
+            _ = ShowContainerDetailsModalAsync(row.Item);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Delete)
+        {
+            if (_activePane == "Containers" && DeleteButton.IsEnabled) { DeleteButton_Click(sender, new RoutedEventArgs()); e.Handled = true; }
+            else if (_activePane == "Images" && DeleteImageButton.IsEnabled) { DeleteImageButton_Click(sender, new RoutedEventArgs()); e.Handled = true; }
+            else if (_activePane == "Networks" && DeleteNetworkButton.IsEnabled) { DeleteNetworkButton_Click(sender, new RoutedEventArgs()); e.Handled = true; }
+        }
+        else if (e.Key == Key.Escape && e.Source is TextBox tb && !string.IsNullOrEmpty(tb.Text))
+        {
+            tb.Text = string.Empty;
+            e.Handled = true;
+        }
+    }
+
+    private void ContainersList_DoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (ContainersList.SelectedItem is ContainerRowItem row)
+        {
+            _ = ShowContainerDetailsModalAsync(row.Item);
+            e.Handled = true;
+        }
     }
 
     public ContainerManagerView(ConnectedWorkspaceContext workspace, Window hostWindow, Action<string> showToast)
@@ -1056,6 +1104,17 @@ public sealed partial class ContainerManagerView : UserControl, ISectionNavigabl
         if (sender is not Button { Tag: string tag } || _activePane == tag) return;
         _activePane = tag;
         UpdatePaneTabs();
+        Control? target = tag switch
+        {
+            "Overview" => OverviewPanel,
+            "Containers" => ContainersList,
+            "Images" => ImagesList,
+            "Networks" => NetworksSplitGrid,
+            "Projects" => ProjectsList,
+            "Events" => EventsList,
+            _ => null,
+        };
+        MotionTransitions.AnimateEnter(target, slideY: 7, durationMs: 175);
         _ = LoadCurrentPaneAsync();
     }
 
@@ -1312,7 +1371,7 @@ public sealed partial class ContainerManagerView : UserControl, ISectionNavigabl
 
         await RunMutationAsync(
             () => AppRuntimeServices.Current.ContainerRepository.DeleteImageAsync(
-                _workspace.ActiveConnectionProfile, _workspace.Capabilities, _workspace.Session, item.Repository, tag),
+                _workspace.ActiveConnectionProfile, _workspace.Capabilities, _workspace.Session, item.Repository, tag, item.Id),
             "ContainerImageDeletedToast");
     }
 

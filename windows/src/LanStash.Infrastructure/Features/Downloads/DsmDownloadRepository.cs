@@ -126,7 +126,7 @@ public sealed class DsmDownloadRepository(Func<NasProfile, DsmApiClient> clientF
         var hasDestination = !string.IsNullOrWhiteSpace(destination);
         var requiredMinVersion = hasDestination ? 2 : 1;
         var cap = capabilities.Require("SYNO.DownloadStation.Task", requiredMinVersion, 3);
-        var version = hasDestination ? 2 : Math.Min(2, cap.SelectedVersion!.Value);
+        var version = hasDestination ? 2 : 1;
 
         var fields = new Dictionary<string, string>(StringComparer.Ordinal);
         if (hasDestination)
@@ -165,12 +165,12 @@ public sealed class DsmDownloadRepository(Func<NasProfile, DsmApiClient> clientF
     {
         var cap = capabilities.Require("SYNO.DownloadStation.Task", 1, 3);
         using var client = clientFactory(profile);
-        await client.SendJsonAsync(
+        var data = await client.SendJsonAsync(
             profile, cap.Path, cap.Name, "pause", 1, DsmRequestFormat.Form,
             new Dictionary<string, string> { ["id"] = string.Join(',', taskIds) },
             session, cancellationToken: ct).ConfigureAwait(false);
 
-        return new MutationResult(MutationResultStatus.ConfirmedSuccess, "download.pause", true, true, new MutationResultCounts(taskIds.Count, 0, 0));
+        return EvaluatePerItemTaskMutation("download.pause", taskIds.Count, data);
     }
 
     public async Task<MutationResult> ResumeTasksAsync(
@@ -179,12 +179,12 @@ public sealed class DsmDownloadRepository(Func<NasProfile, DsmApiClient> clientF
     {
         var cap = capabilities.Require("SYNO.DownloadStation.Task", 1, 3);
         using var client = clientFactory(profile);
-        await client.SendJsonAsync(
+        var data = await client.SendJsonAsync(
             profile, cap.Path, cap.Name, "resume", 1, DsmRequestFormat.Form,
             new Dictionary<string, string> { ["id"] = string.Join(',', taskIds) },
             session, cancellationToken: ct).ConfigureAwait(false);
 
-        return new MutationResult(MutationResultStatus.ConfirmedSuccess, "download.resume", true, true, new MutationResultCounts(taskIds.Count, 0, 0));
+        return EvaluatePerItemTaskMutation("download.resume", taskIds.Count, data);
     }
 
     public async Task<MutationResult> FinishSeedingAsync(
@@ -252,7 +252,8 @@ public sealed class DsmDownloadRepository(Func<NasProfile, DsmApiClient> clientF
                     var succeeded = DsmServiceJson.ReadNullableBool(statusData, "success");
                     var hasError = statusData.ValueKind == JsonValueKind.Object &&
                                    statusData.TryGetProperty("error", out var errProp) &&
-                                   errProp.ValueKind == JsonValueKind.Object;
+                                   (errProp.ValueKind == JsonValueKind.Object ||
+                                    (errProp.ValueKind == JsonValueKind.Number && errProp.TryGetInt32(out var errCode) && errCode != 0));
                     if (succeeded == false || hasError)
                     {
                         rejected = true;
@@ -315,7 +316,7 @@ public sealed class DsmDownloadRepository(Func<NasProfile, DsmApiClient> clientF
     {
         var cap = capabilities.Require("SYNO.DownloadStation.Task", 2, 3);
         using var client = clientFactory(profile);
-        await client.SendJsonAsync(
+        var data = await client.SendJsonAsync(
             profile, cap.Path, cap.Name, "edit", 2, DsmRequestFormat.Form,
             new Dictionary<string, string>
             {
@@ -324,7 +325,7 @@ public sealed class DsmDownloadRepository(Func<NasProfile, DsmApiClient> clientF
             },
             session, cancellationToken: ct).ConfigureAwait(false);
 
-        return new MutationResult(MutationResultStatus.ConfirmedSuccess, "download.edit_destination", true, true, new MutationResultCounts(1, 0, 0));
+        return EvaluatePerItemTaskMutation("download.edit_destination", 1, data);
     }
 
     public async Task<MutationResult> DeleteTasksAsync(
@@ -333,7 +334,7 @@ public sealed class DsmDownloadRepository(Func<NasProfile, DsmApiClient> clientF
     {
         var cap = capabilities.Require("SYNO.DownloadStation.Task", 1, 3);
         using var client = clientFactory(profile);
-        await client.SendJsonAsync(
+        var data = await client.SendJsonAsync(
             profile, cap.Path, cap.Name, "delete", 1, DsmRequestFormat.Form,
             new Dictionary<string, string>
             {
@@ -342,7 +343,44 @@ public sealed class DsmDownloadRepository(Func<NasProfile, DsmApiClient> clientF
             },
             session, cancellationToken: ct).ConfigureAwait(false);
 
-        return new MutationResult(MutationResultStatus.ConfirmedSuccess, "download.delete", true, true, new MutationResultCounts(taskIds.Count, 0, 0));
+        return EvaluatePerItemTaskMutation("download.delete", taskIds.Count, data);
+    }
+
+    private static MutationResult EvaluatePerItemTaskMutation(string operation, int expectedCount, JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Array)
+        {
+            return new MutationResult(MutationResultStatus.ConfirmedSuccess, operation, true, true, new MutationResultCounts(expectedCount, 0, 0));
+        }
+
+        var succeeded = 0;
+        var failed = 0;
+        var hasPermissionError = false;
+        foreach (var entry in data.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object) continue;
+            var code = DsmServiceJson.ReadInt(entry, "error");
+            if (code == 0)
+            {
+                succeeded++;
+            }
+            else
+            {
+                failed++;
+                if (code == 402) hasPermissionError = true;
+            }
+        }
+
+        if (failed == 0)
+        {
+            return new MutationResult(MutationResultStatus.ConfirmedSuccess, operation, true, true, new MutationResultCounts(Math.Max(succeeded, expectedCount), 0, 0));
+        }
+
+        var status = succeeded > 0
+            ? MutationResultStatus.PartialSuccess
+            : (hasPermissionError ? MutationResultStatus.PermissionDenied : MutationResultStatus.ConfirmedFailure);
+        var category = hasPermissionError ? MutationErrorCategory.Permission : MutationErrorCategory.Server;
+        return new MutationResult(status, operation, submitted: true, requiresRefresh: true, new MutationResultCounts(succeeded, failed, 0), category);
     }
 
     public async Task<DownloadTaskDetails> GetTaskDetailsAsync(

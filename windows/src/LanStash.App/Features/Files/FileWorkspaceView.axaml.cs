@@ -72,8 +72,13 @@ public sealed partial class FileWorkspaceView : UserControl, ISectionNavigable, 
     private Point? _dragPressOrigin;
     private PointerPressedEventArgs? _dragPressArgs;
     private FilePresentationItem? _dragCandidate;
+    private FilePresentationItem? _deferredSingleSelectItem;
+    private string? _selectionAnchorPath;
     private bool _dragInProgress;
     private DragMoveUndoRecord? _lastDragMoveUndo;
+    private MarqueeSelectionController? _marqueeController;
+    private HashSet<string> _marqueeBaselinePaths = new(StringComparer.Ordinal);
+    private FilePreviewWindow? _activePreviewWindow;
 
     /// <summary>
     /// 供 Avalonia XAML 加载器与设计器使用的无参构造函数（消除 AVLN3001）。
@@ -131,6 +136,53 @@ public sealed partial class FileWorkspaceView : UserControl, ISectionNavigable, 
         AddHandler(DragDrop.DragOverEvent, OnWorkspaceDragOver);
         AddHandler(DragDrop.DragLeaveEvent, OnWorkspaceDragLeave);
         AddHandler(DragDrop.DropEvent, OnWorkspaceDrop);
+        AddHandler(KeyDownEvent, Workspace_KeyDown, RoutingStrategies.Tunnel);
+
+        _marqueeController = new MarqueeSelectionController(
+            surface: ContentHostGrid,
+            overlayCanvas: FileMarqueeCanvas,
+            canStartMarquee: (source, _) =>
+            {
+                if (!FileGridView.IsVisible && !FileGroupedGridScrollViewer.IsVisible && !FileListContainer.IsVisible)
+                {
+                    return false;
+                }
+
+                if (IsVisualDescendantOf(source, SelectionActionBar) ||
+                    IsVisualDescendantOf(source, FileListHeaderBorder))
+                {
+                    return false;
+                }
+
+                // 命中具体文件项时交给文件选择与拖拽移动；命中空白处/边距/底部空隙即启用橡皮筋框选。
+                var hitItem = FindAncestorPresentationItem(source);
+                if (hitItem is not null)
+                {
+                    return false;
+                }
+
+                _marqueeController?.MarkStartedOnBlank(true);
+                return true;
+            },
+            getScrollViewer: GetActiveFileScrollViewer,
+            hitTestItems: HitTestFileItemsInOverlayRect,
+            applySelection: ApplyFileMarqueeSelection,
+            onBlankClick: hasModifier =>
+            {
+                if (!hasModifier && _selectedPaths.Count > 0)
+                {
+                    ClearSelection();
+                }
+            },
+            onMarqueeStarted: () =>
+            {
+                _dragCandidate = null;
+                _dragPressOrigin = null;
+                _dragPressArgs = null;
+                _deferredSingleSelectItem = null;
+                _marqueeBaselinePaths = new HashSet<string>(_selectedPaths, StringComparer.Ordinal);
+            },
+            onMarqueeEnded: _ => _marqueeBaselinePaths.Clear());
 
         SizeChanged += OnWorkspaceSizeChanged;
         AttachedToVisualTree += OnAttachedToVisualTree;
@@ -231,6 +283,8 @@ public sealed partial class FileWorkspaceView : UserControl, ISectionNavigable, 
         }
 
         _isDisposed = true;
+        _marqueeController?.Dispose();
+        _marqueeController = null;
         if (Avalonia.Application.Current is { } app)
         {
             app.ActualThemeVariantChanged -= OnThemeOrLanguageChanged;
@@ -347,8 +401,13 @@ public sealed partial class FileWorkspaceView : UserControl, ISectionNavigable, 
         var showInspector = _userWantsInspector &&
                             width >= AutoHideInspectorBreakpoint &&
                             supportsViewAndInspector;
+        var wasVisible = InspectorPanel.IsVisible;
         FilesMainGrid.ColumnDefinitions[1].Width = showInspector ? new GridLength(244) : new GridLength(0);
         InspectorPanel.IsVisible = showInspector;
+        if (showInspector && !wasVisible)
+        {
+            MotionTransitions.AnimateDrawerReveal(InspectorPanel, slideX: 14, durationMs: 170);
+        }
         ToggleInspectorButton.IsVisible = supportsViewAndInspector;
         ToggleInspectorButton.Classes.Set("active", supportsViewAndInspector && _userWantsInspector);
         GridModeButton.IsVisible = supportsViewAndInspector;
@@ -920,6 +979,24 @@ public sealed partial class FileWorkspaceView : UserControl, ISectionNavigable, 
             _dragCandidate = presentation;
             _dragPressOrigin = e.GetPosition(this);
             _dragPressArgs = e;
+
+            var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+            var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+            if (!ctrl && !shift && _selectedPaths.Contains(presentation.Path) && _selectedPaths.Count > 1)
+            {
+                // 多选状态下按住已选中项准备拖拽移动时，阻止 ListBox 在 PointerPressed 立刻把多选塌缩为单项；
+                // 若未触发拖拽，再在 PointerReleased 收敛至该单项。
+                _deferredSingleSelectItem = presentation;
+                e.Handled = true;
+            }
+            else
+            {
+                _deferredSingleSelectItem = null;
+                if (!shift)
+                {
+                    _selectionAnchorPath = presentation.Path;
+                }
+            }
         }
     }
 
@@ -937,6 +1014,7 @@ public sealed partial class FileWorkspaceView : UserControl, ISectionNavigable, 
             if (!_selectedPaths.Contains(presentation.Path))
             {
                 SetSelectionToPaths([presentation.Path]);
+                _selectionAnchorPath = presentation.Path;
             }
 
             return;
@@ -948,25 +1026,30 @@ public sealed partial class FileWorkspaceView : UserControl, ISectionNavigable, 
             _dragPressOrigin = e.GetPosition(this);
             _dragPressArgs = e;
 
-            if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
+            var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+            var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+
+            if (ctrl)
             {
+                _deferredSingleSelectItem = null;
                 if (!_selectedPaths.Add(presentation.Path))
                 {
                     _selectedPaths.Remove(presentation.Path);
                 }
 
+                _selectionAnchorPath = presentation.Path;
                 SyncGroupedSelectionFlags();
                 RefreshSelectionDependentUi();
             }
-            else if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) && _selectedPaths.Count > 0)
+            else if (shift && !string.IsNullOrEmpty(_selectionAnchorPath))
             {
-                var anchorPath = _selectedPaths.First();
+                _deferredSingleSelectItem = null;
                 var startIdx = -1;
                 var endIdx = -1;
                 for (var i = 0; i < _visibleItems.Count; i++)
                 {
-                    if (_visibleItems[i].Path == anchorPath) startIdx = i;
-                    if (_visibleItems[i].Path == presentation.Path) endIdx = i;
+                    if (string.Equals(_visibleItems[i].Path, _selectionAnchorPath, StringComparison.Ordinal)) startIdx = i;
+                    if (string.Equals(_visibleItems[i].Path, presentation.Path, StringComparison.Ordinal)) endIdx = i;
                 }
 
                 if (startIdx >= 0 && endIdx >= 0)
@@ -976,8 +1059,14 @@ public sealed partial class FileWorkspaceView : UserControl, ISectionNavigable, 
                     SetSelectionToPaths(_visibleItems.Skip(min).Take(max - min + 1).Select(static i => i.Path));
                 }
             }
+            else if (_selectedPaths.Contains(presentation.Path) && _selectedPaths.Count > 1)
+            {
+                _deferredSingleSelectItem = presentation;
+            }
             else
             {
+                _deferredSingleSelectItem = null;
+                _selectionAnchorPath = presentation.Path;
                 SetSelectionToPaths([presentation.Path]);
             }
         }
@@ -988,6 +1077,97 @@ public sealed partial class FileWorkspaceView : UserControl, ISectionNavigable, 
         if (sender is Control { Tag: FilePresentationItem item })
         {
             ActivatePresentationItem(item);
+        }
+    }
+
+    private static bool IsVisualDescendantOf(Visual? source, Visual ancestor)
+    {
+        var cur = source;
+        while (cur is not null)
+        {
+            if (ReferenceEquals(cur, ancestor))
+            {
+                return true;
+            }
+
+            cur = cur.GetVisualParent();
+        }
+
+        return false;
+    }
+
+    private ScrollViewer? GetActiveFileScrollViewer()
+    {
+        if (FileGroupedGridScrollViewer.IsVisible)
+        {
+            return FileGroupedGridScrollViewer;
+        }
+
+        if (FileGridView.IsVisible)
+        {
+            return FileGridView.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        }
+
+        if (FileListContainer.IsVisible)
+        {
+            return FileListView.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        }
+
+        return null;
+    }
+
+    private IReadOnlyList<object> HitTestFileItemsInOverlayRect(Rect selectionRect)
+    {
+        Visual? host = FileGridView.IsVisible
+            ? FileGridView
+            : FileGroupedGridScrollViewer.IsVisible
+                ? FileGroupedItemsControl
+                : FileListContainer.IsVisible
+                    ? FileListView
+                    : null;
+        if (host is null)
+        {
+            return [];
+        }
+
+        var hits = new List<object>();
+        foreach (var visual in host.GetVisualDescendants())
+        {
+            if (visual is Border { Tag: FilePresentationItem item, IsVisible: true } border &&
+                border.Bounds.Width > 0 &&
+                border.Bounds.Height > 0)
+            {
+                var topLeft = border.TranslatePoint(default, FileMarqueeCanvas);
+                if (topLeft is not null)
+                {
+                    var itemRect = new Rect(topLeft.Value, border.Bounds.Size);
+                    if (MarqueeGeometry.Intersects(selectionRect, itemRect))
+                    {
+                        hits.Add(item);
+                    }
+                }
+            }
+        }
+
+        return hits;
+    }
+
+    private void ApplyFileMarqueeSelection(IReadOnlyList<object> hitObjects, bool isAdditive)
+    {
+        var hitPaths = hitObjects.OfType<FilePresentationItem>().Select(static i => i.Path);
+        if (isAdditive)
+        {
+            var combined = new HashSet<string>(_marqueeBaselinePaths, StringComparer.Ordinal);
+            foreach (var p in hitPaths)
+            {
+                combined.Add(p);
+            }
+
+            SetSelectionToPaths(combined);
+        }
+        else
+        {
+            SetSelectionToPaths(hitPaths);
         }
     }
 
@@ -1006,6 +1186,13 @@ public sealed partial class FileWorkspaceView : UserControl, ISectionNavigable, 
 
     private void FileView_PointerReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (_deferredSingleSelectItem is { } pendingSingle && !_dragInProgress)
+        {
+            _selectionAnchorPath = pendingSingle.Path;
+            SetSelectionToPaths([pendingSingle.Path]);
+        }
+
+        _deferredSingleSelectItem = null;
         _dragCandidate = null;
         _dragPressOrigin = null;
         _dragPressArgs = null;
@@ -1014,6 +1201,7 @@ public sealed partial class FileWorkspaceView : UserControl, ISectionNavigable, 
     private async void FileView_PointerMoved(object? sender, PointerEventArgs e)
     {
         if (_dragInProgress ||
+            _marqueeController?.IsDragging == true ||
             _dragCandidate is null ||
             _dragPressOrigin is null ||
             _dragPressArgs is null ||
@@ -1026,6 +1214,7 @@ public sealed partial class FileWorkspaceView : UserControl, ISectionNavigable, 
 
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
+            _deferredSingleSelectItem = null;
             _dragCandidate = null;
             _dragPressOrigin = null;
             _dragPressArgs = null;
@@ -1049,6 +1238,7 @@ public sealed partial class FileWorkspaceView : UserControl, ISectionNavigable, 
         }
 
         var pressArgs = _dragPressArgs;
+        _deferredSingleSelectItem = null;
         _dragCandidate = null;
         _dragPressOrigin = null;
         _dragPressArgs = null;
@@ -1442,8 +1632,16 @@ public sealed partial class FileWorkspaceView : UserControl, ISectionNavigable, 
         }
         else if (e.Key == Key.Space)
         {
-            PreviewSelectedButton_Click(sender, new RoutedEventArgs());
-            e.Handled = true;
+            if (_activePreviewWindow is { IsVisible: true } activePreview)
+            {
+                activePreview.Close();
+                e.Handled = true;
+            }
+            else if (SelectedItems is [var previewTarget] && !previewTarget.IsDirectory)
+            {
+                OpenPreview(previewTarget);
+                e.Handled = true;
+            }
         }
         else if (e.Key == Key.Enter && SelectedPresentations is [var only])
         {
@@ -1462,6 +1660,7 @@ public sealed partial class FileWorkspaceView : UserControl, ISectionNavigable, 
         }
         else if (e.Key == Key.Escape)
         {
+            _marqueeController?.Cancel();
             if (PathEditBox.IsVisible)
             {
                 CancelPathEdit();
@@ -1523,11 +1722,25 @@ public sealed partial class FileWorkspaceView : UserControl, ISectionNavigable, 
             return;
         }
 
+        if (_activePreviewWindow is { IsVisible: true } existing)
+        {
+            existing.Close();
+        }
+
         var siblings = _visibleItems.Where(static i => !i.IsDirectory).Select(static i => i.Item).ToArray();
         var startIndex = Array.FindIndex(siblings, s => string.Equals(s.Path, item.Path, StringComparison.Ordinal));
         var preview = startIndex >= 0
             ? new FilePreviewWindow(_workspace, siblings, startIndex)
             : new FilePreviewWindow(_workspace, item);
+
+        _activePreviewWindow = preview;
+        preview.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_activePreviewWindow, preview))
+            {
+                _activePreviewWindow = null;
+            }
+        };
 
         if (ResolveHostWindow() is { } owner)
         {

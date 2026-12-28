@@ -891,6 +891,10 @@ public sealed partial class NasAdminView : UserControl, ISectionNavigable, IDisp
 
         OverviewDashboardSubPanel.IsVisible = _overviewSubTab == "Dashboard";
         OverviewInfoCenterHost.IsVisible = _overviewSubTab != "Dashboard";
+        MotionTransitions.AnimateEnter(
+            _overviewSubTab == "Dashboard" ? OverviewDashboardSubPanel : OverviewInfoCenterHost,
+            slideY: 7,
+            durationMs: 170);
     }
 
     private async Task EnsureAndRenderInfoCenterSubTabAsync(int generation)

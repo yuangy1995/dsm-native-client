@@ -158,7 +158,7 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// 关闭与目标工作区模块无关的独立预览窗，避免已打开的预览窗在跨模块切换或退出后继续遮挡主窗口顶层。
     /// </summary>
-    private void CloseUnrelatedPreviewWindows(WorkspaceSection? targetSection)
+    private void CloseUnrelatedPreviewWindows(WorkspaceSection? targetSection, Guid? onlyProfileId = null)
     {
         foreach (var owned in OwnedWindows.ToArray())
         {
@@ -166,6 +166,7 @@ public sealed partial class MainWindow : Window
             {
                 PhotoPreviewWindow => targetSection is null || targetSection.Kind != WorkspaceSectionKind.Photos,
                 FilePreviewWindow => targetSection is null || !targetSection.BelongsToFileModule,
+                VirtualMachineConsoleWindow vmWin => targetSection is null && (onlyProfileId is null || vmWin.ProfileId == onlyProfileId.Value),
                 _ => false,
             };
 
@@ -360,7 +361,7 @@ public sealed partial class MainWindow : Window
         var hasAction = !string.IsNullOrWhiteSpace(notification.ActionLabel) && notification.OnAction is not null;
         ToastActionButton.IsVisible = hasAction;
         ToastActionButton.Content = notification.ActionLabel ?? string.Empty;
-        ToastOverlay.IsVisible = true;
+        MotionTransitions.AnimateFloatingShow(ToastOverlay, slideY: 14, durationMs: 210);
 
         var duration = hasAction ? TimeSpan.FromSeconds(6) : TimeSpan.FromSeconds(3.5);
         _ = Task.Run(async () =>
@@ -442,7 +443,7 @@ public sealed partial class MainWindow : Window
         using var autoCts = new CancellationTokenSource();
         Interlocked.Exchange(ref _startupCts, autoCts);
         await Dispatcher.UIThread.InvokeAsync(() =>
-            LoginHostView.SetExternalConnectingOverlay(true, targetProfile.DisplayName, autoCts));
+            LoginHostView.SetExternalConnectingOverlay(true, targetProfile.DisplayName, autoCts, targetProfile.Id));
 
         try
         {
@@ -464,7 +465,7 @@ public sealed partial class MainWindow : Window
                 coordinator.TrustCertificate(certEx.Prompt);
                 var pinnedProfile = targetProfile.WithPinnedCertificate(certEx.Prompt.PresentedSha256);
                 await Dispatcher.UIThread.InvokeAsync(() =>
-                    LoginHostView.SetExternalConnectingOverlay(true, pinnedProfile.DisplayName, autoCts));
+                    LoginHostView.SetExternalConnectingOverlay(true, pinnedProfile.DisplayName, autoCts, pinnedProfile.Id));
                 try
                 {
                     await ExecuteStartupConnectAsync(coordinator, pinnedProfile, autoCts.Token);
@@ -777,6 +778,7 @@ public sealed partial class MainWindow : Window
         if (!ReferenceEquals(WorkspaceContentHost.Content, view))
         {
             WorkspaceContentHost.Content = view;
+            MotionTransitions.AnimateEnter(view, slideY: 9, durationMs: 200);
         }
     }
 
@@ -816,7 +818,7 @@ public sealed partial class MainWindow : Window
 
     private void EvictCachedViewsForProfile(Guid profileId)
     {
-        CloseUnrelatedPreviewWindows(targetSection: null);
+        CloseUnrelatedPreviewWindows(targetSection: null, onlyProfileId: profileId);
         AppRuntimeServices.Current.ClearChatUnreadCount(profileId);
         _cachedLeases.Remove(profileId);
         var keysToRemove = _viewCache.Keys.Where(k => k.ProfileId == profileId).ToArray();
@@ -1004,6 +1006,7 @@ public sealed partial class MainWindow : Window
             sidebarColumn.MinWidth = MinSidebarWidth;
             sidebarColumn.Width = new GridLength(_savedSidebarWidth);
             SidebarContainer.IsVisible = true;
+            MotionTransitions.AnimateDrawerReveal(SidebarContainer, slideX: -14, durationMs: 180);
         }
 
         UpdateTitlebarContext(AppRuntimeServices.Current.SessionCoordinator.ActiveWorkspace);

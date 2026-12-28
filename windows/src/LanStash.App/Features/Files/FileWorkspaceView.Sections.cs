@@ -59,6 +59,14 @@ public sealed partial class FileWorkspaceView
             return;
         }
 
+        var normalizedTarget = FileBrowserController.NormalizePath(path);
+        var isSameDirectoryRefresh = !pushHistory &&
+                                     _sectionKind == WorkspaceSectionKind.Files &&
+                                     !_isShowingServerSearchResults &&
+                                     _visibleItems.Count > 0 &&
+                                     string.Equals(normalizedTarget, _controller.CurrentPath, StringComparison.Ordinal);
+        var savedScrollOffset = isSameDirectoryRefresh ? GetActiveFileScrollViewer()?.Offset : null;
+
         var ct = ResetLoadCts();
         var generation = _loadGeneration;
         _sectionKind = WorkspaceSectionKind.Files;
@@ -66,7 +74,10 @@ public sealed partial class FileWorkspaceView
         _activeAdvancedSearchQuery = null;
         UnindexedSearchWarningBanner.IsVisible = false;
         UpdateSectionHeaderChrome();
-        SetLoading(true);
+        if (!isSameDirectoryRefresh)
+        {
+            SetLoading(true);
+        }
 
         try
         {
@@ -80,6 +91,17 @@ public sealed partial class FileWorkspaceView
             UpdateSectionHeaderChrome();
             SetLoading(false);
             ApplyFilterAndRender();
+
+            if (savedScrollOffset is { } offset)
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!_isDisposed && GetActiveFileScrollViewer() is { } sv)
+                    {
+                        sv.Offset = offset;
+                    }
+                }, DispatcherPriority.Loaded);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -528,7 +550,7 @@ public sealed partial class FileWorkspaceView
         SetLoading(false);
         ErrorStatePanel.IsVisible = false;
         UpdateViewModeVisuals();
-        _ = LoadThumbnailsAsync(_visibleItems.Where(static i => i.Item.SupportsThumbnail).Take(80).ToArray(), ct);
+        _ = LoadThumbnailsAsync(_visibleItems.Where(static i => i.Item.SupportsThumbnail).Take(300).ToArray(), ct);
     }
 
     private static string LocalizeGroupHeader(string groupKey)
@@ -683,6 +705,20 @@ public sealed partial class FileWorkspaceView
     {
         ClearSearchButton.IsVisible = !string.IsNullOrWhiteSpace(SearchBox.Text) || _isShowingServerSearchResults;
         if (!_isRecursiveSearchMode || _sectionKind != WorkspaceSectionKind.Files)
+        {
+            ApplyFilterAndRender();
+        }
+    }
+
+    private void SubmitSearchButton_Click(object? sender, RoutedEventArgs e)
+    {
+        var text = (SearchBox.Text ?? string.Empty).Trim();
+        if (_isRecursiveSearchMode && _sectionKind == WorkspaceSectionKind.Files && !string.IsNullOrEmpty(text))
+        {
+            var scopeFolders = ResolveSearchScopeFolders();
+            _ = ExecuteServerSearchAsync(new FileSearchQuery(scopeFolders, text, Recursive: true));
+        }
+        else
         {
             ApplyFilterAndRender();
         }

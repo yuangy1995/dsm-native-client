@@ -11,21 +11,39 @@
     <Thickness x:Key="ButtonSpinnerButtonGroupBorderThickness">1,0,0,0</Thickness>
   </Styles.Resources>
 
-  <!-- 柔和分层卡片（对标 macOS 雾白/深墨，无重阴影，全部绑定 DynamicResource） -->
+  <!-- 柔和分层浮层卡片（浅色纯白微阴影浮层 / 深色高光细描边分层卡片，全动态绑定） -->
   <Style Selector="Border.mac-card">
     <Setter Property="Background" Value="{DynamicResource LanStashCardSurfaceBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource LanStashCardBorderBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="CornerRadius" Value="14" />
     <Setter Property="Padding" Value="16" />
+    <Setter Property="BoxShadow" Value="0 2 10 0 #0B0F172A" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.16" />
+        <BrushTransition Property="Background" Duration="0:0:0.16" />
+        <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.18" />
+      </Transitions>
+    </Setter>
   </Style>
 
   <Style Selector="Border.mac-subtle-card">
     <Setter Property="Background" Value="{DynamicResource LanStashCardBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource LanStashCardBorderBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource LanStashSeparatorBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="CornerRadius" Value="11" />
     <Setter Property="Padding" Value="12" />
+  </Style>
+
+  <!-- 精致分段导航轨道容器（替代松散方框按钮，统一 macOS/Fluent 质感） -->
+  <Style Selector="Border.mac-segment-track">
+    <Setter Property="Background" Value="{DynamicResource LanStashCardBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource LanStashSeparatorBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="11" />
+    <Setter Property="Padding" Value="3" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
   </Style>
 
   <!-- 现代分组设置卡片体系（对标 macOS 系统设置与 DSM 控制面板，全宽拉伸 + 1px 行分隔线） -->
@@ -33,10 +51,11 @@
     <Setter Property="Background" Value="{DynamicResource LanStashCardSurfaceBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource LanStashCardBorderBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="CornerRadius" Value="14" />
     <Setter Property="Padding" Value="0" />
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="ClipToBounds" Value="True" />
+    <Setter Property="BoxShadow" Value="0 2 10 0 #0A0F172A" />
   </Style>
 
   <Style Selector="Border.mac-settings-header">
@@ -194,19 +213,24 @@
     <Setter Property="Foreground" Value="{DynamicResource LanStashMutedTextBrush}" />
   </Style>
 
-  <!-- 侧边栏导航项：单色线性图标，选中态柔和蓝灰圆角块 + 品牌高对比强调色图标 -->
+  <!-- 侧边栏导航项：单色线性图标，选中态柔和浮层圆角块 + 品牌高对比强调色图标 + 平滑微过渡 -->
   <Style Selector="Button.sidebar-nav">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Foreground" Value="{DynamicResource LanStashPrimaryTextBrush}" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="CornerRadius" Value="8" />
-    <Setter Property="Padding" Value="10,6" />
-    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="Padding" Value="10,6.5" />
+    <Setter Property="MinHeight" Value="33" />
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="HorizontalContentAlignment" Value="Left" />
     <Setter Property="FontWeight" Value="Normal" />
     <Setter Property="FontSize" Value="13" />
     <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.15" />
+      </Transitions>
+    </Setter>
   </Style>
   <Style Selector="Button.sidebar-nav.sub-item">
     <Setter Property="Padding" Value="8,5" />
@@ -218,6 +242,7 @@
   </Style>
   <Style Selector="Button.sidebar-nav.active">
     <Setter Property="Background" Value="{DynamicResource LanStashSelectionBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource LanStashAccentTextBrush}" />
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
   <Style Selector="Button.sidebar-nav.active /template/ ContentPresenter">
@@ -227,44 +252,70 @@
     <Setter Property="Foreground" Value="{DynamicResource LanStashAccentTextBrush}" />
   </Style>
 
-  <!-- 主操作按钮（WCAG AA 钴蓝实心圆角矩形） -->
+  <!-- 主操作按钮（WCAG AA 钴蓝实心圆角矩形 + 细腻微影与按压反馈） -->
   <Style Selector="Button.mac-primary">
     <Setter Property="Background" Value="{DynamicResource LanStashAccentFillBrush}" />
     <Setter Property="Foreground" Value="White" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="CornerRadius" Value="9" />
     <Setter Property="Padding" Value="14,7" />
     <Setter Property="MinHeight" Value="32" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="FontSize" Value="13" />
     <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.15" />
+        <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.mac-primary /template/ ContentPresenter">
+    <Setter Property="BoxShadow" Value="0 2 8 0 #2B2563EB" />
   </Style>
   <Style Selector="Button.mac-primary:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource LanStashAccentHoverBrush}" />
     <Setter Property="Foreground" Value="White" />
+    <Setter Property="BoxShadow" Value="0 4 14 0 #3E2563EB" />
   </Style>
   <Style Selector="Button.mac-primary:disabled">
-    <Setter Property="Opacity" Value="0.48" />
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
+  <Style Selector="Button.mac-primary:disabled /template/ ContentPresenter">
+    <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
   </Style>
 
-  <!-- 次级柔和灰底圆角按钮 -->
+  <!-- 次级精致浮层圆角按钮 -->
   <Style Selector="Button.mac-secondary">
-    <Setter Property="Background" Value="{DynamicResource LanStashCardBrush}" />
+    <Setter Property="Background" Value="{DynamicResource LanStashCardSurfaceBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource LanStashPrimaryTextBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource LanStashCardBorderBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="CornerRadius" Value="9" />
     <Setter Property="Padding" Value="12,6" />
-    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="MinHeight" Value="31" />
     <Setter Property="FontSize" Value="12.5" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+        <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.mac-secondary /template/ ContentPresenter">
+    <Setter Property="BoxShadow" Value="0 1 3 0 #0A0F172A" />
   </Style>
   <Style Selector="Button.mac-secondary:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource LanStashSelectionBrush}" />
+    <Setter Property="Background" Value="{DynamicResource LanStashCardBrush}" />
   </Style>
   <Style Selector="Button.mac-secondary:disabled">
-    <Setter Property="Opacity" Value="0.48" />
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
+  <Style Selector="Button.mac-secondary:disabled /template/ ContentPresenter">
+    <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
   </Style>
 
   <!-- 危险操作按钮（柔和淡红底 + 主题自适应红字） -->
@@ -325,21 +376,27 @@
     <Setter Property="Background" Value="{DynamicResource LanStashHoverBrush}" />
   </Style>
 
-  <!-- 筛选胶囊按钮（支持 .active 高亮） -->
+  <!-- 筛选胶囊按钮（支持 .active 高亮 + 平滑过渡） -->
   <Style Selector="Button.mac-pill">
-    <Setter Property="Background" Value="{DynamicResource LanStashCardBrush}" />
-    <Setter Property="Foreground" Value="{DynamicResource LanStashPrimaryTextBrush}" />
+    <Setter Property="Background" Value="{DynamicResource LanStashCardSurfaceBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource LanStashSecondaryTextBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource LanStashCardBorderBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="14" />
-    <Setter Property="Padding" Value="12,4" />
-    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="CornerRadius" Value="15" />
+    <Setter Property="Padding" Value="13,4.5" />
+    <Setter Property="MinHeight" Value="29" />
     <Setter Property="FontSize" Value="12" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
   </Style>
   <Style Selector="Button.mac-pill:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource LanStashSelectionBrush}" />
+    <Setter Property="Background" Value="{DynamicResource LanStashCardBrush}" />
   </Style>
   <Style Selector="Button.mac-pill.active">
     <Setter Property="Background" Value="{DynamicResource LanStashAccentSoftBrush}" />
@@ -354,17 +411,23 @@
 
   <!-- 顶部工具栏 32x32 圆角方形图标按钮 -->
   <Style Selector="Button.mac-icon-btn">
-    <Setter Property="Background" Value="{DynamicResource LanStashCardBrush}" />
+    <Setter Property="Background" Value="{DynamicResource LanStashCardSurfaceBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource LanStashPrimaryTextBrush}" />
-    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{DynamicResource LanStashCardBorderBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="CornerRadius" Value="9" />
     <Setter Property="Width" Value="32" />
     <Setter Property="Height" Value="32" />
     <Setter Property="Padding" Value="0" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
   </Style>
   <Style Selector="Button.mac-icon-btn:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource LanStashSelectionBrush}" />
@@ -382,31 +445,38 @@
     <Setter Property="Foreground" Value="{DynamicResource LanStashAccentTextBrush}" />
   </Style>
 
-  <!-- 独立圆角胶囊 Tab 按钮（照片/容器/虚拟机/传输中心二级导航） -->
+  <!-- 精致分段 Tab 按钮（在 mac-segment-track 内自动呈现悬浮白/深色高亮胶囊；独立使用时呈柔和胶囊） -->
   <Style Selector="Button.mac-pill-tab">
-    <Setter Property="Background" Value="{DynamicResource LanStashCardBrush}" />
-    <Setter Property="Foreground" Value="{DynamicResource LanStashPrimaryTextBrush}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource LanStashSecondaryTextBrush}" />
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="8" />
     <Setter Property="Padding" Value="13,5" />
-    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="MinHeight" Value="29" />
     <Setter Property="FontSize" Value="12.5" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.15" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.15" />
+      </Transitions>
+    </Setter>
   </Style>
   <Style Selector="Button.mac-pill-tab:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource LanStashSelectionBrush}" />
+    <Setter Property="Background" Value="{DynamicResource LanStashHoverBrush}" />
   </Style>
   <Style Selector="Button.mac-pill-tab.active">
-    <Setter Property="Background" Value="{DynamicResource LanStashAccentSoftBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource LanStashAccentBrush}" />
+    <Setter Property="Background" Value="{DynamicResource LanStashCardSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource LanStashCardBorderBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource LanStashAccentTextBrush}" />
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
   <Style Selector="Button.mac-pill-tab.active /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource LanStashAccentSoftBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource LanStashAccentBrush}" />
+    <Setter Property="Background" Value="{DynamicResource LanStashCardSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource LanStashCardBorderBrush}" />
+    <Setter Property="BoxShadow" Value="0 1 5 0 #140F172A" />
   </Style>
 
   <!-- 外观模式选择卡片按钮 -->

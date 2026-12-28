@@ -247,7 +247,7 @@ public static class VmmConsoleSecurityRules
     public const int MaxLocaleBytes = 1 * 1024 * 1024;
 
     public const string ManagedContentSecurityPolicy =
-        "connect-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'self'; form-action 'none'";
+        "connect-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'";
 
     public static bool IsSecureOrigin(Uri? origin) =>
         origin is { IsAbsoluteUri: true, Scheme: "https" } &&

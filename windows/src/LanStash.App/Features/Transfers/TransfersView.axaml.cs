@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -12,19 +14,21 @@ using LanStash.Domain.Features.Files;
 
 namespace LanStash.App.Features.Transfers;
 
-public sealed class TransferRowItem
+public sealed class TransferRowItem : INotifyPropertyChanged
 {
-    public TransferTaskItem Task { get; }
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public TransferTaskItem Task { get; private set; }
     public Guid TaskId => Task.Id;
     public string DisplayName => Task.DisplayName;
-    public string RouteDetail { get; }
-    public string StateLabel { get; }
+    public string RouteDetail { get; private set; } = string.Empty;
+    public string StateLabel { get; private set; } = string.Empty;
     public double ProgressPercent => Task.ProgressPercent;
     public string PercentText => $"{Math.Round(Task.ProgressPercent):0}%";
-    public string ProgressDetail { get; }
-    public string? ErrorMessage { get; }
+    public string ProgressDetail { get; private set; } = string.Empty;
+    public string? ErrorMessage { get; private set; }
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
-    public StreamGeometry CategoryIcon { get; }
+    public StreamGeometry CategoryIcon { get; private set; } = MacIcons.Parse(MacIcons.Transfer);
 
     public bool IsRunning => Task.State == TransferTaskState.Running;
     public bool IsPausedOrQueued => Task.State is TransferTaskState.Paused or TransferTaskState.Queued or TransferTaskState.UnknownNeedsReview;
@@ -38,9 +42,15 @@ public sealed class TransferRowItem
     public bool CanCancel => Task.CanCancel;
     public bool IsTerminal => Task.IsTerminal;
     public string? LocalTargetPath => Task.LocalTargetPath;
-    public bool CanShowInExplorer { get; }
+    public bool CanShowInExplorer { get; private set; }
 
     public TransferRowItem(TransferTaskItem task)
+    {
+        Task = task;
+        UpdateFrom(task, notify: false);
+    }
+
+    public void UpdateFrom(TransferTaskItem task, bool notify = true)
     {
         Task = task;
         StateLabel = FormatState(task.State);
@@ -55,6 +65,11 @@ public sealed class TransferRowItem
         });
         CanShowInExplorer = !string.IsNullOrWhiteSpace(task.LocalTargetPath) &&
                             (File.Exists(task.LocalTargetPath) || Directory.Exists(task.LocalTargetPath));
+
+        if (notify)
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+        }
     }
 
     private static string BuildRouteDetail(string source, string dest)
@@ -162,6 +177,8 @@ public sealed partial class TransfersView : UserControl, ISectionNavigable
 
     private readonly ObservableCollection<TransferRowItem> _visibleAppRows = [];
     private readonly ObservableCollection<NasBackgroundTaskRow> _visibleNasRows = [];
+    private readonly DispatcherTimer _appRefreshThrottleTimer;
+    private bool _appRefreshPending;
     private IReadOnlyList<FileBackgroundTaskItem> _allNasTasks = [];
 
     /// <summary>
@@ -179,8 +196,30 @@ public sealed partial class TransfersView : UserControl, ISectionNavigable
         AppTasksListView.ItemsSource = _visibleAppRows;
         NasTasksListView.ItemsSource = _visibleNasRows;
 
+        _appRefreshThrottleTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+        _appRefreshThrottleTimer.Tick += (_, _) =>
+        {
+            _appRefreshThrottleTimer.Stop();
+            if (_appRefreshPending)
+            {
+                _appRefreshPending = false;
+                RefreshAppTasks();
+            }
+        };
+
+        KeyDown += TransfersView_KeyDown;
         AttachedToVisualTree += OnAttachedToVisualTree;
         DetachedFromVisualTree += OnDetachedFromVisualTree;
+    }
+
+    private void TransfersView_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.F5 || (e.Key == Key.R && e.KeyModifiers.HasFlag(KeyModifiers.Control)))
+        {
+            if (_activeSource == "Nas") _ = LoadNasTasksAsync();
+            else RefreshAppTasks();
+            e.Handled = true;
+        }
     }
 
     public void NavigateToSection(WorkspaceSection section)
@@ -222,6 +261,8 @@ public sealed partial class TransfersView : UserControl, ISectionNavigable
 
     private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {
+        _appRefreshThrottleTimer.Stop();
+        _appRefreshPending = false;
         var center = AppRuntimeServices.Current.TransferCenter;
         center.TaskUpdated -= OnTaskUpdated;
         center.TaskRemoved -= OnTaskRemoved;
@@ -235,7 +276,22 @@ public sealed partial class TransfersView : UserControl, ISectionNavigable
             return;
         }
 
-        Dispatcher.UIThread.Post(RefreshAppTasks);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (item.IsTerminal)
+            {
+                _appRefreshThrottleTimer.Stop();
+                _appRefreshPending = false;
+                RefreshAppTasks();
+                return;
+            }
+
+            _appRefreshPending = true;
+            if (!_appRefreshThrottleTimer.IsEnabled)
+            {
+                _appRefreshThrottleTimer.Start();
+            }
+        });
     }
 
     private void OnTaskRemoved(object? sender, Guid taskId) =>
@@ -267,10 +323,12 @@ public sealed partial class TransfersView : UserControl, ISectionNavigable
         if (isApp)
         {
             RefreshAppTasks();
+            MotionTransitions.AnimateEnter(AppTasksListView, slideY: 7, durationMs: 170);
         }
         else
         {
             _ = LoadNasTasksAsync();
+            MotionTransitions.AnimateEnter(NasTasksListView, slideY: 7, durationMs: 170);
         }
     }
 
@@ -347,10 +405,45 @@ public sealed partial class TransfersView : UserControl, ISectionNavigable
             _ => true,
         }).ToArray();
 
-        _visibleAppRows.Clear();
-        foreach (var item in filtered)
+        // 就地差量同步行对象，避免高频进度上报期间 Clear() 导致暂停/取消按钮点空或滚动跳动。
+        var desiredIds = filtered.Select(static f => f.Id).ToHashSet();
+        for (var i = _visibleAppRows.Count - 1; i >= 0; i--)
         {
-            _visibleAppRows.Add(new TransferRowItem(item));
+            if (!desiredIds.Contains(_visibleAppRows[i].TaskId))
+            {
+                _visibleAppRows.RemoveAt(i);
+            }
+        }
+
+        for (var i = 0; i < filtered.Length; i++)
+        {
+            var task = filtered[i];
+            if (i < _visibleAppRows.Count && _visibleAppRows[i].TaskId == task.Id)
+            {
+                _visibleAppRows[i].UpdateFrom(task);
+                continue;
+            }
+
+            var existingIdx = -1;
+            for (var j = i + 1; j < _visibleAppRows.Count; j++)
+            {
+                if (_visibleAppRows[j].TaskId == task.Id)
+                {
+                    existingIdx = j;
+                    break;
+                }
+            }
+
+            if (existingIdx >= 0)
+            {
+                var row = _visibleAppRows[existingIdx];
+                _visibleAppRows.Move(existingIdx, i);
+                row.UpdateFrom(task);
+            }
+            else
+            {
+                _visibleAppRows.Insert(i, new TransferRowItem(task));
+            }
         }
 
         ClearCompletedButton.IsEnabled = all.Any(static t =>

@@ -84,6 +84,17 @@
                     AutomationProperties.Name="{l10n:Loc FilesPreviewRotateTooltip}">
               <PathIcon Width="14" Height="14" Data="{x:Static icons:MacIcons.Refresh}" />
             </Button>
+            <Button x:Name="AnimPlayPauseButton"
+                    Classes="mac-secondary"
+                    IsVisible="False"
+                    Click="AnimPlayPauseButton_Click"
+                    ToolTip.Tip="{l10n:Loc MediaPlayerPlayPauseTooltip}"
+                    AutomationProperties.AutomationId="FilePreviewAnimPlayPauseButton">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <PathIcon x:Name="AnimPlayPauseIcon" Width="12" Height="12" Data="{x:Static icons:MacIcons.Pause}" />
+                <TextBlock x:Name="AnimBadgeText" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
           </StackPanel>
 
           <!-- PDF 翻页与缩放工具 -->
@@ -215,6 +226,7 @@
               IsVisible="False"
               ClipToBounds="True"
               Background="Transparent"
+              DoubleTapped="ImageViewport_DoubleTapped"
               PointerWheelChanged="ImageViewport_PointerWheelChanged"
               PointerPressed="ImageViewport_PointerPressed"
               PointerMoved="ImageViewport_PointerMoved"
@@ -277,33 +289,20 @@
         </StackPanel>
       </Border>
 
-      <!-- 视频 / 音频信息与播放卡片 -->
-      <Border x:Name="MediaPlayerPanel"
+      <!-- 应用内原生流式音乐播放器（WinRT MediaPlayer + Range 流代理，免整文件下载与外部程序联动） -->
+      <icons:InAppAudioPlayerControl x:Name="AudioPlayerControl"
+                                     IsVisible="False"
+                                     Margin="48,0" />
+
+      <!-- 应用内隔离流式视频播放器（WebView2 HTML5 Video + Range 流代理，左右避让切页箭头） -->
+      <Border x:Name="VideoPlayerFrame"
               IsVisible="False"
-              Classes="mac-card"
-              MaxWidth="480"
-              HorizontalAlignment="Center"
-              VerticalAlignment="Center"
-              Padding="28">
-        <StackPanel HorizontalAlignment="Center" Spacing="14">
-          <Border Width="72" Height="72" CornerRadius="36" Background="{DynamicResource LanStashAccentSoftBrush}" HorizontalAlignment="Center">
-            <PathIcon x:Name="MediaTypeIcon" Width="32" Height="32" Foreground="{DynamicResource LanStashAccentTextBrush}" Data="{x:Static icons:MacIcons.Play}" />
-          </Border>
-          <TextBlock x:Name="MediaFileNameText" FontSize="15" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
-          <TextBlock x:Name="MediaStatusText" FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
-          <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
-            <Button x:Name="PlayExternalButton"
-                    Classes="mac-primary"
-                    MinWidth="136"
-                    HorizontalContentAlignment="Center"
-                    Content="{l10n:Loc PreviewPlayVideoButton.Content}"
-                    Click="PlayExternalButton_Click"
-                    AutomationProperties.AutomationId="FilePreviewPlayExternalButton" />
-            <Button Classes="mac-secondary"
-                    Content="{l10n:Loc FilesPreviewSaveCopyButton}"
-                    Click="SaveCopyButton_Click" />
-          </StackPanel>
-        </StackPanel>
+              Margin="48,0"
+              CornerRadius="12"
+              ClipToBounds="True"
+              BorderBrush="{DynamicResource LanStashCardBorderBrush}"
+              BorderThickness="1">
+        <icons:InAppVideoPlayerControl x:Name="VideoPlayerControl" />
       </Border>
 
       <!-- 文本与代码查看 / 编辑器（支持 Ctrl+E 切换编辑、Ctrl+S 保存与格式化；左右预留 48px 边距避让悬浮切页箭头） -->

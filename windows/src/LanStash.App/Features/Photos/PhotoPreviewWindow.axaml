@@ -135,6 +135,19 @@
 
           <Border Width="1" Height="20" Margin="3,0" Background="{DynamicResource LanStashSeparatorBrush}" />
 
+          <!-- 动图暂停/继续 -->
+          <Button x:Name="AnimPlayPauseButton"
+                  Classes="mac-secondary"
+                  IsVisible="False"
+                  Click="AnimPlayPauseButton_Click"
+                  ToolTip.Tip="{l10n:Loc MediaPlayerPlayPauseTooltip}"
+                  AutomationProperties.AutomationId="PhotoPreviewAnimPlayPauseButton">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <PathIcon x:Name="AnimPlayPauseIcon" Width="12" Height="12" Data="{x:Static icons:MacIcons.Pause}" />
+              <TextBlock x:Name="AnimBadgeText" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
           <!-- 加载原图 / 播放视频或实况 / 下载原图 -->
           <Button x:Name="LoadOriginalButton"
                   Classes="mac-secondary"
@@ -203,6 +216,7 @@
                 IsVisible="False"
                 ClipToBounds="True"
                 Background="Transparent"
+                DoubleTapped="ImageViewport_DoubleTapped"
                 PointerWheelChanged="ImageViewport_PointerWheelChanged"
                 PointerPressed="ImageViewport_PointerPressed"
                 PointerMoved="ImageViewport_PointerMoved"
@@ -212,6 +226,17 @@
                  HorizontalAlignment="Center"
                  VerticalAlignment="Center"
                  RenderTransformOrigin="50%,50%" />
+        </Border>
+
+        <!-- 视频与实况照片应用内流式播放舞台（左右避让上下项切换按钮） -->
+        <Border x:Name="InlineVideoPlayerFrame"
+                IsVisible="False"
+                Margin="52,0"
+                CornerRadius="12"
+                ClipToBounds="True"
+                BorderBrush="{DynamicResource LanStashCardBorderBrush}"
+                BorderThickness="1">
+          <icons:InAppVideoPlayerControl x:Name="InlineVideoPlayer" />
         </Border>
 
         <!-- 视频/实况封面上的居中大播放按钮 -->
@@ -232,13 +257,44 @@
           <PathIcon Width="28" Height="28" Foreground="White" Data="{x:Static icons:MacIcons.Play}" />
         </Button>
 
-        <TextBlock x:Name="StatusText"
-                   IsVisible="False"
-                   HorizontalAlignment="Center"
-                   VerticalAlignment="Center"
-                   Foreground="{DynamicResource LanStashSecondaryTextBrush}"
-                   FontSize="13.5"
-                   TextWrapping="Wrap" />
+        <!-- 高对比度底部悬浮提示胶囊（永不遮挡中央播放键，且在浅色/亮色照片上依然清晰可读） -->
+        <Border x:Name="StatusBannerBorder"
+                IsVisible="False"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Bottom"
+                Margin="56,0,56,16"
+                MaxWidth="560"
+                CornerRadius="20"
+                Padding="16,9"
+                Background="#E6141A24"
+                BorderBrush="#33FFFFFF"
+                BorderThickness="1"
+                BoxShadow="0 8 24 0 #44000000">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBlock x:Name="StatusText"
+                       Grid.Column="0"
+                       Foreground="#FFF8FAFC"
+                       FontSize="12.5"
+                       FontWeight="Medium"
+                       VerticalAlignment="Center"
+                       TextWrapping="Wrap" />
+            <Button x:Name="DismissStatusBannerButton"
+                    Grid.Column="1"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Width="22"
+                    Height="22"
+                    Padding="0"
+                    HorizontalContentAlignment="Center"
+                    VerticalContentAlignment="Center"
+                    Cursor="Hand"
+                    Click="DismissStatusBanner_Click"
+                    ToolTip.Tip="{l10n:Loc ActionClose}"
+                    AutomationProperties.Name="{l10n:Loc ActionClose}">
+              <PathIcon Width="10" Height="10" Foreground="#CCFFFFFF" Data="{x:Static icons:MacIcons.Close}" />
+            </Button>
+          </Grid>
+        </Border>
 
         <!-- 左右切换按钮 -->
         <Button x:Name="PrevButton"

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using LanStash.App.Localization;
 using LanStash.Domain.Common;
@@ -159,11 +160,13 @@ internal static class DownloadTaskStatusClassifier
 }
 
 /// <summary>
-/// 下载任务 8 列表格展示行（零冻结 IBrush，全部斑马纹与状态色由 XAML DynamicResource 样式类驱动）。
+/// 下载任务 8 列表格展示行（零冻结 IBrush，支持 INotifyPropertyChanged 就地差量刷新以保活选择与右键菜单）。
 /// </summary>
-public sealed class DownloadTaskRow
+public sealed class DownloadTaskRow : INotifyPropertyChanged
 {
-    public DownloadTaskItem Item { get; }
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public DownloadTaskItem Item { get; private set; }
     public string Id => Item.Id;
     public string Title => Item.Title;
     public long SizeBytes => Item.SizeBytes;
@@ -175,11 +178,11 @@ public sealed class DownloadTaskRow
     public string? Destination => Item.Destination;
     public bool HasDestination => !string.IsNullOrWhiteSpace(Item.Destination);
     public string DestinationSubtitle => Item.Destination ?? string.Empty;
-    public string TaskTypeBadge { get; }
-    public string TitleTooltip { get; }
+    public string TaskTypeBadge { get; private set; } = string.Empty;
+    public string TitleTooltip { get; private set; } = string.Empty;
 
-    public bool IsAlternateRow { get; }
-    public string LocalizedStatus { get; }
+    public bool IsAlternateRow { get; private set; }
+    public string LocalizedStatus { get; private set; } = string.Empty;
     public double Progress => Math.Clamp(Item.Progress * 100.0, 0.0, 100.0);
     public string PercentText => $"{Math.Round(Progress):0}%";
     public string FormattedSize => Item.SizeBytes > 0 ? DisplayFormatters.FormatBytes(Item.SizeBytes) : "—";
@@ -194,10 +197,10 @@ public sealed class DownloadTaskRow
     public string FormattedUploadSpeed => Item.UploadSpeedBytesPerSec > 0
         ? DisplayFormatters.FormatSpeed(Item.UploadSpeedBytesPerSec)
         : "—";
-    public string FormattedShareRatio { get; }
-    public string FormattedSeedsPeers { get; }
-    public double? EtaSeconds { get; }
-    public string FormattedEta { get; }
+    public string FormattedShareRatio { get; private set; } = "—";
+    public string FormattedSeedsPeers { get; private set; } = "—";
+    public double? EtaSeconds { get; private set; }
+    public string FormattedEta { get; private set; } = "—";
 
     public bool IsDownloading => DownloadTaskStatusClassifier.IsDownloading(Item.Status);
     public bool IsSeeding => DownloadTaskStatusClassifier.IsSeeding(Item.Status);
@@ -211,6 +214,12 @@ public sealed class DownloadTaskRow
     public bool CanFinishSeeding => IsSeeding && Item.DownloadedBytes > 0;
 
     public DownloadTaskRow(DownloadTaskItem item, bool isAlternateRow)
+    {
+        Item = item;
+        UpdateFrom(item, isAlternateRow, notify: false);
+    }
+
+    public void UpdateFrom(DownloadTaskItem item, bool isAlternateRow, bool notify = true)
     {
         Item = item;
         IsAlternateRow = isAlternateRow;
@@ -255,6 +264,11 @@ public sealed class DownloadTaskRow
         }
 
         TitleTooltip = string.Join(Environment.NewLine, tooltipLines);
+
+        if (notify)
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+        }
     }
 }
 

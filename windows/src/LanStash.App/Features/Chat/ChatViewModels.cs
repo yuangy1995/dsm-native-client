@@ -215,22 +215,62 @@ internal static class ChatTimeFormatter
     }
 }
 
-/// <summary>语音/音频波形可视化单柱高度模型。</summary>
-public sealed record ChatWaveformBarItem(double BarHeight);
+/// <summary>语音/音频波形可视化单柱交互模型（支持播放进度高亮与点击拖动定位）。</summary>
+public sealed class ChatWaveformBarItem : INotifyPropertyChanged
+{
+    private bool _isPlayed;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public ChatAttachmentItem Owner { get; }
+    public int Index { get; }
+    public double BarHeight { get; }
+    public double SeekFraction { get; }
+
+    public bool IsPlayed
+    {
+        get => _isPlayed;
+        set
+        {
+            if (_isPlayed != value)
+            {
+                _isPlayed = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsPlayed)));
+            }
+        }
+    }
+
+    public ChatWaveformBarItem(ChatAttachmentItem owner, int index, int totalBars, double barHeight)
+    {
+        Owner = owner;
+        Index = index;
+        BarHeight = barHeight;
+        SeekFraction = totalBars > 0 ? Math.Clamp((index + 0.5) / totalBars, 0.0, 1.0) : 0.0;
+    }
+}
 
 /// <summary>
-/// Chat 结构化附件展示项（零静态画刷，支持异步缩略图懒加载、.jfif 图像与确定性音频波形）。
+/// Chat 结构化附件展示项（零静态画刷，支持异步缩略图懒加载、.jfif/动图、视频独立卡片与 WhatsApp 风格行内可播放语音条）。
 /// </summary>
 public sealed class ChatAttachmentItem : INotifyPropertyChanged
 {
     private Bitmap? _thumbnail;
     private bool _isLoadingThumbnail;
     private bool _thumbnailFailed;
+    private bool _isVoicePlaying;
+    private bool _isVoiceLoading;
+    private double _voicePlaybackRate = 1.0;
+    private double _elapsedSeconds;
+    private double _resolvedDurationSeconds;
+    private double _playbackProgress;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public string PostId { get; }
     public ChatAttachment Attachment { get; }
+    public bool IsMine { get; }
+    public string FormattedTimestamp { get; }
+    public bool IsPinned { get; }
     public string FileId => Attachment.FileId;
     public string FileName => Attachment.FileName;
     public long FileSize => Attachment.FileSize;
@@ -241,20 +281,183 @@ public sealed class ChatAttachmentItem : INotifyPropertyChanged
     public bool IsAudio => Kind == ChatAttachmentKind.Audio;
     public bool IsVideo => Kind == ChatAttachmentKind.Video;
     public bool IsFileOnly => Kind == ChatAttachmentKind.File;
-    public bool IsGenericFile => Kind is ChatAttachmentKind.File or ChatAttachmentKind.Video;
-    public bool HasDuration => Attachment.DurationMs is > 0;
-    public string FormattedDuration => Attachment.DurationMs is > 0
-        ? DisplayFormatters.FormatDuration(Attachment.DurationMs.Value / 1000.0)
+    public bool IsGenericFile => Kind == ChatAttachmentKind.File;
+    public bool HasDuration => EffectiveDurationSeconds > 0;
+    public double EffectiveDurationSeconds =>
+        _resolvedDurationSeconds > 0
+            ? _resolvedDurationSeconds
+            : (Attachment.DurationMs is > 0 ? Attachment.DurationMs.Value / 1000.0 : 0.0);
+
+    public string FormattedDuration => EffectiveDurationSeconds > 0
+        ? DisplayFormatters.FormatDuration(EffectiveDurationSeconds)
         : string.Empty;
 
-    public string AudioMetaLine =>
+    public string VoiceTimeDisplay
+    {
+        get
+        {
+            if (_isVoicePlaying || _elapsedSeconds > 0.05)
+            {
+                var elapsed = DisplayFormatters.FormatDuration(_elapsedSeconds);
+                return EffectiveDurationSeconds > 0
+                    ? $"{elapsed} / {DisplayFormatters.FormatDuration(EffectiveDurationSeconds)}"
+                    : elapsed;
+            }
+
+            if (!string.IsNullOrEmpty(FormattedDuration))
+            {
+                return FormattedDuration;
+            }
+
+            return !string.IsNullOrEmpty(FormattedSize)
+                ? FormattedSize
+                : LocalizationService.Current.GetString("ChatVoiceMessageBadge");
+        }
+    }
+
+    public string VoiceSpeedLabel => _voicePlaybackRate == Math.Floor(_voicePlaybackRate)
+        ? string.Format(CultureInfo.InvariantCulture, "{0:0}×", _voicePlaybackRate)
+        : string.Format(CultureInfo.InvariantCulture, "{0:0.#}×", _voicePlaybackRate);
+
+    public bool ShowVoiceSpeedPill => _isVoicePlaying || _elapsedSeconds > 0.05;
+
+    public double VoiceBubbleWidth
+    {
+        get
+        {
+            var seconds = EffectiveDurationSeconds;
+            if (seconds <= 0)
+            {
+                return 252;
+            }
+
+            var ratio = Math.Clamp((seconds - 2.0) / 43.0, 0.0, 1.0);
+            return Math.Round(236.0 + ratio * 84.0);
+        }
+    }
+
+    public string VideoMetaSummary =>
         !string.IsNullOrEmpty(FormattedDuration) && !string.IsNullOrEmpty(FormattedSize)
             ? $"{FormattedDuration} · {FormattedSize}"
-            : !string.IsNullOrEmpty(FormattedDuration)
-                ? FormattedDuration
-                : FormattedSize;
+            : !string.IsNullOrEmpty(FormattedSize)
+                ? FormattedSize
+                : LocalizationService.Current.GetString("ChatVideoBadgeLabel");
+
+    public string FileMetaSummary =>
+        !string.IsNullOrEmpty(FormattedSize) && !string.IsNullOrEmpty(FormattedTimestamp)
+            ? $"{FormattedSize} · {FormattedTimestamp}"
+            : !string.IsNullOrEmpty(FormattedSize)
+                ? FormattedSize
+                : FormattedTimestamp;
+
+    public string FileExtensionBadge
+    {
+        get
+        {
+            var ext = Path.GetExtension(FileName).TrimStart('.').ToUpperInvariant();
+            if (string.IsNullOrEmpty(ext))
+            {
+                return "FILE";
+            }
+
+            return ext.Length > 4 ? ext[..4] : ext;
+        }
+    }
+
+    public string AudioMetaLine => VoiceTimeDisplay;
 
     public IReadOnlyList<ChatWaveformBarItem> WaveformBars { get; }
+
+    public bool IsVoicePlaying
+    {
+        get => _isVoicePlaying;
+        set
+        {
+            if (_isVoicePlaying != value)
+            {
+                _isVoicePlaying = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(IsVoicePausedOrIdle));
+                OnPropertyChanged(nameof(ShowVoiceSpeedPill));
+                OnPropertyChanged(nameof(VoiceTimeDisplay));
+            }
+        }
+    }
+
+    public bool IsVoicePausedOrIdle => !_isVoicePlaying && !_isVoiceLoading;
+
+    public bool IsVoiceLoading
+    {
+        get => _isVoiceLoading;
+        set
+        {
+            if (_isVoiceLoading != value)
+            {
+                _isVoiceLoading = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(IsVoicePausedOrIdle));
+            }
+        }
+    }
+
+    public double VoicePlaybackRate
+    {
+        get => _voicePlaybackRate;
+        set
+        {
+            if (Math.Abs(_voicePlaybackRate - value) > 0.001)
+            {
+                _voicePlaybackRate = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(VoiceSpeedLabel));
+            }
+        }
+    }
+
+    public double PlaybackProgress => _playbackProgress;
+
+    public void UpdateVoiceProgress(double elapsedSeconds, double totalDurationSeconds)
+    {
+        _elapsedSeconds = Math.Max(0, elapsedSeconds);
+        if (totalDurationSeconds > 0)
+        {
+            var changedWidth = Math.Abs(_resolvedDurationSeconds - totalDurationSeconds) > 0.5;
+            _resolvedDurationSeconds = totalDurationSeconds;
+            if (changedWidth)
+            {
+                OnPropertyChanged(nameof(VoiceBubbleWidth));
+                OnPropertyChanged(nameof(FormattedDuration));
+            }
+        }
+
+        _playbackProgress = totalDurationSeconds > 0
+            ? Math.Clamp(_elapsedSeconds / totalDurationSeconds, 0.0, 1.0)
+            : 0.0;
+
+        for (var i = 0; i < WaveformBars.Count; i++)
+        {
+            var barThreshold = (i + 0.35) / Math.Max(1, WaveformBars.Count);
+            WaveformBars[i].IsPlayed = _playbackProgress >= barThreshold;
+        }
+
+        OnPropertyChanged(nameof(PlaybackProgress));
+        OnPropertyChanged(nameof(VoiceTimeDisplay));
+        OnPropertyChanged(nameof(ShowVoiceSpeedPill));
+    }
+
+    public void ResetVoiceProgress()
+    {
+        _elapsedSeconds = 0;
+        _playbackProgress = 0;
+        foreach (var bar in WaveformBars)
+        {
+            bar.IsPlayed = false;
+        }
+
+        OnPropertyChanged(nameof(PlaybackProgress));
+        OnPropertyChanged(nameof(VoiceTimeDisplay));
+        OnPropertyChanged(nameof(ShowVoiceSpeedPill));
+    }
 
     public Bitmap? Thumbnail
     {
@@ -302,18 +505,26 @@ public sealed class ChatAttachmentItem : INotifyPropertyChanged
     public bool HasThumbnail => _thumbnail is not null;
     public bool ShowImagePlaceholder => IsImage && _thumbnail is null;
 
-    public ChatAttachmentItem(string postId, ChatAttachment attachment)
+    public ChatAttachmentItem(
+        string postId,
+        ChatAttachment attachment,
+        bool isMine = false,
+        string formattedTimestamp = "",
+        bool isPinned = false)
     {
         PostId = postId;
         Attachment = attachment;
+        IsMine = isMine;
+        FormattedTimestamp = formattedTimestamp;
+        IsPinned = isPinned;
         WaveformBars = attachment.Kind == ChatAttachmentKind.Audio
-            ? BuildDeterministicWaveform($"{postId}:{attachment.FileId}:{attachment.FileName}")
+            ? BuildDeterministicWaveform(this, $"{postId}:{attachment.FileId}:{attachment.FileName}")
             : [];
     }
 
-    private static IReadOnlyList<ChatWaveformBarItem> BuildDeterministicWaveform(string seedKey)
+    private static IReadOnlyList<ChatWaveformBarItem> BuildDeterministicWaveform(ChatAttachmentItem owner, string seedKey)
     {
-        const int barCount = 18;
+        const int barCount = 26;
         uint hash = 2166136261u;
         foreach (var ch in seedKey)
         {
@@ -327,10 +538,10 @@ public sealed class ChatAttachmentItem : INotifyPropertyChanged
             hash ^= (uint)(i * 31 + 17);
             hash *= 16777619u;
             var normalized = (hash % 100) / 100.0;
-            // 中间略高、两端柔和收敛的自然语音波形轮廓
-            var envelope = 0.55 + 0.45 * Math.Sin((i + 1) * Math.PI / (barCount + 1));
-            var height = Math.Round(6.0 + normalized * 18.0 * envelope, 1);
-            bars.Add(new ChatWaveformBarItem(height));
+            // 中间略高、两端柔和收敛的 WhatsApp 语音波形轮廓
+            var envelope = 0.45 + 0.55 * Math.Sin((i + 1) * Math.PI / (barCount + 1));
+            var height = Math.Round(5.0 + normalized * 20.0 * envelope, 1);
+            bars.Add(new ChatWaveformBarItem(owner, i, barCount, height));
         }
 
         return bars;
@@ -373,7 +584,7 @@ public sealed class ChatPollViewModel
     public string MetaSummary { get; }
     public IReadOnlyList<ChatPollChoiceItem> Choices { get; }
 
-    public ChatPollViewModel(string postId, ChatPollSummary poll)
+    public ChatPollViewModel(string postId, ChatPollSummary poll, int? currentUserId = null)
     {
         PostId = postId;
         Poll = poll;
@@ -399,7 +610,7 @@ public sealed class ChatPollViewModel
                 Text: c.Text,
                 Count: c.Count,
                 Percentage: totalVotes > 0 ? Math.Clamp(c.Count * 100.0 / totalVotes, 0.0, 100.0) : 0.0,
-                SelectedByMe: c.SelectedByMe,
+                SelectedByMe: c.SelectedByMe || (currentUserId is { } uid && c.VoterIds is { Count: > 0 } && c.VoterIds.Contains(uid)),
                 CanVote: !poll.IsClosed))
             .ToArray();
     }
@@ -736,7 +947,16 @@ public sealed class ChatPostItem : INotifyPropertyChanged
 
     public bool IsMine { get; }
     public bool IsOther => !IsMine;
+    public bool IsSystemNotice { get; }
+    public bool IsRegularMessage => !IsSystemNotice;
+    public bool IsGroupedWithPrevious { get; }
+    public bool ShowPeerAvatar => IsRegularMessage && !IsMine && !IsGroupedWithPrevious;
+    public bool ShowPeerAvatarSpacer => IsRegularMessage && !IsMine && IsGroupedWithPrevious;
+    public bool ShowSenderNameLine => IsRegularMessage && !IsMine && !IsGroupedWithPrevious && _showSenderLabel;
     public HorizontalAlignment BubbleAlignment => IsMine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+    public Avalonia.Thickness MessageRowMargin => IsGroupedWithPrevious ? new Avalonia.Thickness(0, 1, 0, 1) : new Avalonia.Thickness(0, 5, 0, 2);
+
+    private readonly bool _showSenderLabel;
 
     public string Message { get; }
     public bool HasMessageText => !string.IsNullOrWhiteSpace(Message);
@@ -816,15 +1036,21 @@ public sealed class ChatPostItem : INotifyPropertyChanged
         IReadOnlyDictionary<int, ChatUser> users,
         string? currentUsername,
         string? timeDividerText = null,
-        bool isSelectionMode = false)
+        bool isSelectionMode = false,
+        bool isGroupedWithPrevious = false,
+        bool showSenderLabel = true)
     {
         Post = post;
         _isSelectionMode = isSelectionMode;
+        IsGroupedWithPrevious = isGroupedWithPrevious;
+        _showSenderLabel = showSenderLabel;
 
         var isMine = false;
+        string? senderUsername = null;
         if (users.TryGetValue(post.CreatorId, out var user))
         {
             SenderName = ChatChannelItem.FormatUserDisplayName(user);
+            senderUsername = user.Username;
             isMine = !string.IsNullOrEmpty(currentUsername) &&
                      string.Equals(user.Username, currentUsername, StringComparison.OrdinalIgnoreCase);
         }
@@ -834,6 +1060,7 @@ public sealed class ChatPostItem : INotifyPropertyChanged
         }
 
         IsMine = isMine;
+        IsSystemNotice = !isMine && ChatPostDisplayRules.IsSystemOrBotNotice(post, senderUsername);
         SenderInitials = ChatChannelItem.GetInitials(SenderName);
         AvatarSlot = ChatChannelItem.PickAvatarSlot(SenderName);
         FormattedTime = ChatTimeFormatter.FormatMessageTime(post.CreatedAt);
@@ -843,7 +1070,9 @@ public sealed class ChatPostItem : INotifyPropertyChanged
 
         Attachments = IsDeleted
             ? []
-            : post.Attachments.Select(a => new ChatAttachmentItem(post.PostId, a)).ToArray();
+            : post.Attachments
+                .Select(a => new ChatAttachmentItem(post.PostId, a, isMine, FormattedTime, IsPinned))
+                .ToArray();
 
         Reactions = IsDeleted
             ? []
@@ -852,8 +1081,21 @@ public sealed class ChatPostItem : INotifyPropertyChanged
                 .Select(r => new ChatReactionChip(post.PostId, r.Emoji, r.Count, r.SelectedByMe))
                 .ToArray();
 
+        int? currentUserId = null;
+        if (!string.IsNullOrEmpty(currentUsername))
+        {
+            foreach (var pair in users)
+            {
+                if (string.Equals(pair.Value.Username, currentUsername, StringComparison.OrdinalIgnoreCase))
+                {
+                    currentUserId = pair.Key;
+                    break;
+                }
+            }
+        }
+
         Poll = !IsDeleted && post.Poll is not null
-            ? new ChatPollViewModel(post.PostId, post.Poll)
+            ? new ChatPollViewModel(post.PostId, post.Poll, currentUserId)
             : null;
 
         if (IsDeleted)
@@ -863,11 +1105,6 @@ public sealed class ChatPostItem : INotifyPropertyChanged
         else if (_hasRawMessageText)
         {
             Message = post.Message;
-        }
-        else if (Attachments.Count == 0 && Poll is null)
-        {
-            // 当服务端返回无正文、无附件且无投票的机器人/系统事件时，展示可读占位文案而非空白小灰条。
-            Message = LocalizationService.Current.GetString("ChatUnsupportedMessagePlaceholder");
         }
         else
         {

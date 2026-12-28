@@ -595,7 +595,7 @@ public static class DialogHelper
     }
 
     /// <summary>
-    /// 显示固定尺寸的自定义内容模态弹窗，支持异步主按钮校验回调（返回 false 时保持打开，且自动防重复提交）。
+    /// 显示自定义内容模态弹窗，支持可选尺寸调整、屏幕高度安全限制、直接托管自适应内容与异步主按钮防重复提交。
     /// </summary>
     public static async Task<bool> ShowCustomContentAsync(
         Window owner,
@@ -606,15 +606,26 @@ public static class DialogHelper
         string? primaryLabel = null,
         Func<Task<bool>>? onPrimary = null,
         string? closeLabel = null,
-        bool isPrimaryDestructive = false)
+        bool isPrimaryDestructive = false,
+        bool canResize = false,
+        bool wrapInScrollViewer = true)
     {
         var tcs = new TaskCompletionSource<bool>();
+        var maxScreenHeight = ResolveMaxDialogHeight(owner);
+        var maxScreenWidth = ResolveMaxDialogWidth(owner);
+        var clampedWidth = Math.Min(width, maxScreenWidth);
+        var clampedHeight = Math.Min(height, maxScreenHeight);
+
         var dialog = new Window
         {
             Title = title,
-            Width = width,
-            Height = height,
-            CanResize = false,
+            Width = clampedWidth,
+            Height = clampedHeight,
+            MaxHeight = maxScreenHeight,
+            MaxWidth = maxScreenWidth,
+            CanResize = canResize,
+            MinWidth = canResize ? Math.Min(clampedWidth, 460) : 0,
+            MinHeight = canResize ? Math.Min(clampedHeight, 360) : 0,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             WindowDecorations = WindowDecorations.None,
             ExtendClientAreaToDecorationsHint = false,
@@ -628,14 +639,16 @@ public static class DialogHelper
             RowSpacing = 14,
         };
 
-        var scroll = new ScrollViewer
-        {
-            Content = content,
-            Padding = new Thickness(0, 0, 12, 0),
-            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
-        };
-        Grid.SetRow(scroll, 0);
-        layout.Children.Add(scroll);
+        Control bodyHost = wrapInScrollViewer
+            ? new ScrollViewer
+            {
+                Content = content,
+                Padding = new Thickness(0, 0, 12, 0),
+                VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            }
+            : content;
+        Grid.SetRow(bodyHost, 0);
+        layout.Children.Add(bodyHost);
 
         var actions = CreateActionsRow();
         var closeBtn = CreateSecondaryButton(
@@ -707,8 +720,49 @@ public static class DialogHelper
 
     private static async Task ShowWithScrimAsync(Window owner, Window dialog)
     {
+        if (double.IsInfinity(dialog.MaxHeight) || dialog.MaxHeight <= 0)
+        {
+            dialog.MaxHeight = ResolveMaxDialogHeight(owner);
+        }
+
         using var scrim = (owner as MainWindow)?.AcquireModalScrim();
         await dialog.ShowDialog(owner);
+    }
+
+    private static double ResolveMaxDialogHeight(Window owner)
+    {
+        try
+        {
+            var screen = owner.Screens?.ScreenFromWindow(owner) ?? owner.Screens?.Primary;
+            if (screen is not null && screen.Scaling > 0)
+            {
+                var dipHeight = screen.WorkingArea.Height / screen.Scaling;
+                return Math.Max(420, dipHeight * 0.90);
+            }
+        }
+        catch
+        {
+        }
+
+        return 860;
+    }
+
+    private static double ResolveMaxDialogWidth(Window owner)
+    {
+        try
+        {
+            var screen = owner.Screens?.ScreenFromWindow(owner) ?? owner.Screens?.Primary;
+            if (screen is not null && screen.Scaling > 0)
+            {
+                var dipWidth = screen.WorkingArea.Width / screen.Scaling;
+                return Math.Max(540, dipWidth * 0.92);
+            }
+        }
+        catch
+        {
+        }
+
+        return 1280;
     }
 
     private static Window CreateBaseDialog(string title, double width) =>

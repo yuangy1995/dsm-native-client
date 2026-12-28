@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using LanStash.App.Common;
@@ -269,12 +270,14 @@ public sealed partial class VirtualMachineManagerView : UserControl, ISectionNav
     private VmClusterOverview? _clusterOverview;
     private IReadOnlyList<string> _protectionPlanIds = [];
     private IReadOnlyList<VmEventLogItem> _allEvents = [];
+    private readonly Dictionary<string, string> _imageNameById = new(StringComparer.OrdinalIgnoreCase);
 
     private string _activePane = "Guests";
     private string _guestStatusFilter = "All";
     private string _protectionSubTab = "Plans";
     private string _eventSeverityFilter = "All";
     private bool _isMutating;
+    private bool _isOpeningConsole;
     private bool _disposed;
     private int _loadGeneration;
     private int _inspectorGeneration;
@@ -291,8 +294,82 @@ public sealed partial class VirtualMachineManagerView : UserControl, ISectionNav
         ProtectionList.ItemsSource = _protectionItems;
         EventsList.ItemsSource = _visibleEvents;
 
+        SizeChanged += OnViewSizeChanged;
+        KeyDown += VirtualMachineManagerView_KeyDown;
         AttachedToVisualTree += OnAttachedToVisualTree;
         DetachedFromVisualTree += OnDetachedFromVisualTree;
+    }
+
+    private void OnViewSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (GuestsContentSplitGrid.ColumnDefinitions.Count < 2)
+        {
+            return;
+        }
+
+        var w = e.NewSize.Width;
+        if (w > 0 && w < 780)
+        {
+            GuestsContentSplitGrid.ColumnDefinitions[1].Width = new GridLength(0);
+            VmInspectorBorder.IsVisible = false;
+        }
+        else if (w > 0 && w < 980)
+        {
+            GuestsContentSplitGrid.ColumnDefinitions[1].Width = new GridLength(290);
+            VmInspectorBorder.IsVisible = true;
+        }
+        else
+        {
+            GuestsContentSplitGrid.ColumnDefinitions[1].Width = new GridLength(372);
+            VmInspectorBorder.IsVisible = true;
+        }
+    }
+
+    private void VirtualMachineManagerView_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Source is TextBox && e.Key != Key.Escape)
+        {
+            return;
+        }
+
+        var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        if (e.Key == Key.F5 || (ctrl && e.Key == Key.R))
+        {
+            RefreshButton_Click(sender, new RoutedEventArgs());
+            e.Handled = true;
+        }
+        else if (ctrl && e.Key == Key.F)
+        {
+            if (_activePane == "Guests") { GuestSearchBox.Focus(); GuestSearchBox.SelectAll(); e.Handled = true; }
+            else if (_activePane == "Events") { EventsSearchBox.Focus(); EventsSearchBox.SelectAll(); e.Handled = true; }
+        }
+        else if (e.Key == Key.Enter && _activePane == "Guests" && GuestsList.SelectedItem is VmGuestRowItem row)
+        {
+            if (row.IsRunning) _ = ShowConsoleModalAsync(row.Item);
+            else _ = ShowEditVmModalAsync(row.Item);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Delete)
+        {
+            if (_activePane == "Guests" && DeleteVmButton.IsEnabled) { DeleteVmButton_Click(sender, new RoutedEventArgs()); e.Handled = true; }
+            else if (_activePane == "Networks" && DeleteNetButton.IsEnabled) { DeleteNetworkButton_Click(sender, new RoutedEventArgs()); e.Handled = true; }
+            else if (_activePane == "Images" && DeleteImageButton.IsEnabled) { DeleteImageButton_Click(sender, new RoutedEventArgs()); e.Handled = true; }
+        }
+        else if (e.Key == Key.Escape && e.Source is TextBox tb && !string.IsNullOrEmpty(tb.Text))
+        {
+            tb.Text = string.Empty;
+            e.Handled = true;
+        }
+    }
+
+    private void GuestsList_DoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (GuestsList.SelectedItem is VmGuestRowItem row)
+        {
+            if (row.IsRunning) _ = ShowConsoleModalAsync(row.Item);
+            else _ = ShowEditVmModalAsync(row.Item);
+            e.Handled = true;
+        }
     }
 
     public VirtualMachineManagerView(ConnectedWorkspaceContext workspace, Window hostWindow, Action<string> showToast)
@@ -792,8 +869,9 @@ public sealed partial class VirtualMachineManagerView : UserControl, ISectionNav
             InspectorFirmwareText.Text = l10n.GetString(settings.UseOvmf ? "VmmFirmwareUefi" : "VmmFirmwareLegacy");
             InspectorBootFromText.Text = string.IsNullOrWhiteSpace(settings.BootFrom) ? unknown : settings.BootFrom;
             InspectorIsoText.Text = settings.IsoImages.Count > 0
-                ? string.Join(", ", settings.IsoImages)
+                ? await ResolveIsoDisplayNamesAsync(settings.IsoImages)
                 : l10n.GetString("VmmNoIsoMounted");
+            ToolTip.SetTip(InspectorIsoText, settings.IsoImages.Count > 0 ? string.Join(", ", settings.IsoImages) : null);
             InspectorUsbText.Text = string.IsNullOrWhiteSpace(settings.UsbVersion) ? unknown : settings.UsbVersion;
             InspectorVideoCardText.Text = string.IsNullOrWhiteSpace(settings.VideoCard) ? unknown : settings.VideoCard;
             InspectorKeyboardText.Text = string.IsNullOrWhiteSpace(settings.KeyboardLayout) ||
@@ -1024,12 +1102,65 @@ public sealed partial class VirtualMachineManagerView : UserControl, ISectionNav
         }
     }
 
+    private async Task<string> ResolveIsoDisplayNamesAsync(IReadOnlyList<string> isoIds)
+    {
+        if (_workspace is not null && isoIds.Any(id => !_imageNameById.ContainsKey(id)))
+        {
+            try
+            {
+                var images = await AppRuntimeServices.Current.VirtualMachineRepository.ListImagesAsync(
+                    _workspace.ActiveConnectionProfile,
+                    _workspace.Capabilities,
+                    _workspace.Session);
+                foreach (var img in images)
+                {
+                    if (!string.IsNullOrWhiteSpace(img.ImageId) && !string.IsNullOrWhiteSpace(img.Name))
+                    {
+                        _imageNameById[img.ImageId] = img.Name;
+                    }
+                }
+            }
+            catch
+            {
+                // 映像列表读取失败时回退展示原始标识。
+            }
+        }
+
+        return string.Join(", ", isoIds.Select(id =>
+            _imageNameById.TryGetValue(id, out var name) && !string.IsNullOrWhiteSpace(name) ? name : id));
+    }
+
+    private void RowOpenConsole_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: VirtualMachineItem item })
+        {
+            _ = ShowConsoleModalAsync(item);
+        }
+    }
+
     private void PaneTab_Click(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: string tag } || _activePane == tag) return;
         _activePane = tag;
         UpdatePaneTabs();
+        AnimateActivePaneHost();
         _ = LoadCurrentPaneAsync();
+    }
+
+    private void AnimateActivePaneHost()
+    {
+        Control? target = _activePane switch
+        {
+            "Guests" => GuestsSplitGrid,
+            "Hosts" => HostsList,
+            "Storages" => StoragesList,
+            "Networks" => NetworksList,
+            "Images" => ImagesList,
+            "Protection" => ProtectionList,
+            "Events" => EventsList,
+            _ => null,
+        };
+        MotionTransitions.AnimateEnter(target, slideY: 7, durationMs: 175);
     }
 
     private void RefreshButton_Click(object? sender, RoutedEventArgs e) => _ = LoadCurrentPaneAsync();

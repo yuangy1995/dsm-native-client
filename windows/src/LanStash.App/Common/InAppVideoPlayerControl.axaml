@@ -1,0 +1,67 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l10n="using:LanStash.App.Localization"
+             xmlns:icons="using:LanStash.App.Common"
+             x:Class="LanStash.App.Common.InAppVideoPlayerControl">
+  <Grid Background="#FF0D1017">
+    <!-- 隔离 WebView2 视频播放画布 -->
+    <Border x:Name="WebViewContainer" IsVisible="False" />
+
+    <!-- 初始化加载态 -->
+    <StackPanel x:Name="LoadingOverlay"
+                IsVisible="False"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="10">
+      <ProgressBar IsIndeterminate="True" Width="180" Height="4" />
+      <TextBlock x:Name="LoadingHintText"
+                 Text="{l10n:Loc MediaPlayerVideoLoading}"
+                 FontSize="12.5"
+                 HorizontalAlignment="Center"
+                 Foreground="#CCFFFFFF" />
+    </StackPanel>
+
+    <!-- 编解码不支持或缺失 WebView2 Runtime 时的清晰恢复卡片 -->
+    <Border x:Name="FallbackOverlay"
+            IsVisible="False"
+            Classes="mac-card"
+            MaxWidth="460"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Padding="24,22">
+      <StackPanel Spacing="12" HorizontalAlignment="Center">
+        <Border Width="48"
+                Height="48"
+                CornerRadius="24"
+                HorizontalAlignment="Center"
+                Background="{DynamicResource LanStashWarningSoftBrush}">
+          <PathIcon Width="22"
+                    Height="22"
+                    Foreground="{DynamicResource LanStashWarningBrush}"
+                    Data="{x:Static icons:MacIcons.Video}" />
+        </Border>
+        <TextBlock x:Name="FallbackTitleText"
+                   FontSize="14.5"
+                   FontWeight="SemiBold"
+                   TextAlignment="Center"
+                   Foreground="{DynamicResource LanStashPrimaryTextBrush}" />
+        <TextBlock x:Name="FallbackMessageText"
+                   FontSize="12.5"
+                   TextWrapping="Wrap"
+                   TextAlignment="Center"
+                   Foreground="{DynamicResource LanStashSecondaryTextBrush}" />
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,4,0,0">
+          <Button x:Name="FallbackRetryButton"
+                  Classes="mac-secondary"
+                  Content="{l10n:Loc ActionRetry}"
+                  Click="FallbackRetryButton_Click" />
+          <Button x:Name="FallbackExternalButton"
+                  Classes="mac-primary"
+                  IsVisible="False"
+                  Content="{l10n:Loc MediaPlayerOpenExternalFallbackButton}"
+                  Click="FallbackExternalButton_Click" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

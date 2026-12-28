@@ -381,14 +381,16 @@
               </StackPanel>
             </Border>
 
-            <!-- 总览二级子标签：仪表板 | 信息中心（常规 / 网络 / 服务 / 存储） -->
-            <WrapPanel Orientation="Horizontal">
-              <Button x:Name="OverviewSubTabDashboardBtn" Classes="mac-pill-tab active" Margin="0,0,6,4" Tag="Dashboard" Content="{l10n:Loc AdminOverviewTabDashboard}" Click="OverviewSubTab_Click" AutomationProperties.AutomationId="AdminOverviewTabDashboard" />
-              <Button x:Name="OverviewSubTabGeneralBtn" Classes="mac-pill-tab" Margin="0,0,6,4" Tag="General" Content="{l10n:Loc AdminOverviewTabGeneral}" Click="OverviewSubTab_Click" AutomationProperties.AutomationId="AdminOverviewTabGeneral" />
-              <Button x:Name="OverviewSubTabNetworkBtn" Classes="mac-pill-tab" Margin="0,0,6,4" Tag="Network" Content="{l10n:Loc AdminOverviewTabNetwork}" Click="OverviewSubTab_Click" AutomationProperties.AutomationId="AdminOverviewTabNetwork" />
-              <Button x:Name="OverviewSubTabServiceBtn" Classes="mac-pill-tab" Margin="0,0,6,4" Tag="Service" Content="{l10n:Loc AdminOverviewTabService}" Click="OverviewSubTab_Click" AutomationProperties.AutomationId="AdminOverviewTabService" />
-              <Button x:Name="OverviewSubTabStorageBtn" Classes="mac-pill-tab" Margin="0,0,0,4" Tag="Storage" Content="{l10n:Loc AdminOverviewTabStorage}" Click="OverviewSubTab_Click" AutomationProperties.AutomationId="AdminOverviewTabStorage" />
-            </WrapPanel>
+            <!-- 总览二级子标签：精致分段轨道（仪表板 | 信息中心） -->
+            <Border Classes="mac-segment-track">
+              <WrapPanel Orientation="Horizontal">
+                <Button x:Name="OverviewSubTabDashboardBtn" Classes="mac-pill-tab active" Margin="0,0,2,0" Tag="Dashboard" Content="{l10n:Loc AdminOverviewTabDashboard}" Click="OverviewSubTab_Click" AutomationProperties.AutomationId="AdminOverviewTabDashboard" />
+                <Button x:Name="OverviewSubTabGeneralBtn" Classes="mac-pill-tab" Margin="0,0,2,0" Tag="General" Content="{l10n:Loc AdminOverviewTabGeneral}" Click="OverviewSubTab_Click" AutomationProperties.AutomationId="AdminOverviewTabGeneral" />
+                <Button x:Name="OverviewSubTabNetworkBtn" Classes="mac-pill-tab" Margin="0,0,2,0" Tag="Network" Content="{l10n:Loc AdminOverviewTabNetwork}" Click="OverviewSubTab_Click" AutomationProperties.AutomationId="AdminOverviewTabNetwork" />
+                <Button x:Name="OverviewSubTabServiceBtn" Classes="mac-pill-tab" Margin="0,0,2,0" Tag="Service" Content="{l10n:Loc AdminOverviewTabService}" Click="OverviewSubTab_Click" AutomationProperties.AutomationId="AdminOverviewTabService" />
+                <Button x:Name="OverviewSubTabStorageBtn" Classes="mac-pill-tab" Tag="Storage" Content="{l10n:Loc AdminOverviewTabStorage}" Click="OverviewSubTab_Click" AutomationProperties.AutomationId="AdminOverviewTabStorage" />
+              </WrapPanel>
+            </Border>
 
             <!-- 1A. 实时性能仪表板 -->
             <StackPanel x:Name="OverviewDashboardSubPanel" Spacing="12">
