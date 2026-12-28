@@ -64,6 +64,11 @@ extension DsmNasAdministrationRepository {
             let item = DsmDynamicJSON.object(raw)
             let id = item.string(["id", "uuid", "num_id"]) ?? "pool-\(index)"
             let size = item["size"] ?? .object([:])
+            let scrubbingStatus = item.string(["scrubbingStatus"])?.lowercased()
+            let reportedScrubbingFlag: Bool? = scrubbingStatus != nil
+                ? (scrubbingStatus == "running" || scrubbingStatus == "scrubbing")
+                : item.boolean(["data_scrubbing", "is_actioning"])
+            let isScrubbingRunning = reportedScrubbingFlag ?? (item.boolean(["is_actioning"]) ?? false)
             return NasStoragePool(
                 id: id,
                 name: item.string(["desc", "vol_desc"]) ?? L10n.string("shared.cecdcf599fc46c06", String(describing: index + 1)),
@@ -72,13 +77,13 @@ extension DsmNasAdministrationRepository {
                 totalBytes: size.integer(["total"]),
                 usedBytes: size.integer(["used"]),
                 isWritable: item.boolean(["is_writable"]) ?? false,
-                isScrubbing: item.boolean(["data_scrubbing", "is_actioning"]) ?? false,
+                isScrubbing: isScrubbingRunning,
                 nextScrubbingDate: Self.date(from: item.string(["next_schedule_time"])),
                 diskIDs: item.strings(["disks"]),
                 spareDiskIDs: item.strings(["spares"]),
                 supportsMultipleVolumes: item.string(["raidType"]).map { $0 != "single" },
                 reportedWritable: item.boolean(["is_writable"]),
-                reportedScrubbing: item.boolean(["data_scrubbing", "is_actioning"])
+                reportedScrubbing: reportedScrubbingFlag
             )
         }
         let volumes = value.objects("volumes").enumerated().map { index, raw in

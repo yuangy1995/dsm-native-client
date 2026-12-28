@@ -9,6 +9,7 @@ struct FilePermissionEditor: View {
     @State private var snapshot: FilePermissionSnapshot?
     @State private var access: FileStationAdvancedAccess?
     @State private var rules: [FileACLRule] = []
+    @State private var includeInherited = true
     @State private var mode = "000"
     @State private var owner: FileStationPrincipal?
     @State private var group: FileStationPrincipal?
@@ -54,6 +55,8 @@ struct FilePermissionEditor: View {
                                     .foregroundStyle(.red)
                             }
                             Text(L10n.string("files.permissions.inherited")).font(.headline)
+                            Toggle(L10n.string("files.permissions.include_inherited"), isOn: $includeInherited)
+                                .disabled(!editable || !snapshot.canChangePermissions)
                             if snapshot.rules.allSatisfy({ $0.level == 0 }) {
                                 Text(L10n.string("files.permissions.noInherited")).foregroundStyle(.secondary)
                             }
@@ -130,6 +133,7 @@ struct FilePermissionEditor: View {
             .onChange(of: owner) { _, _ in resetConfirmation() }
             .onChange(of: group) { _, _ in resetConfirmation() }
             .onChange(of: recursive) { _, _ in resetConfirmation() }
+            .onChange(of: includeInherited) { _, _ in resetConfirmation() }
     }
 
     private var permitsChanges: Bool {
@@ -138,7 +142,9 @@ struct FilePermissionEditor: View {
     private var editable: Bool { !loading && !busy && submitted == nil && access?.writesEnabled == true && permitsChanges }
     private var hasChanges: Bool {
         guard let snapshot else { return false }
-        return rules != snapshot.rules.filter { $0.level == 0 } || mode != (snapshot.posixMode ?? "000") || owner != nil || group != nil
+        return rules != snapshot.rules.filter { $0.level == 0 }
+            || (snapshot.isACL && includeInherited != snapshot.isInherited)
+            || mode != (snapshot.posixMode ?? "000") || owner != nil || group != nil
     }
     private var removedRules: [FileACLRule] {
         snapshot?.rules.filter { old in old.level == 0 && !rules.contains { sameAccount($0, old) } } ?? []
@@ -252,7 +258,7 @@ struct FilePermissionEditor: View {
         defer { loading = false }
         do {
             let loaded = try await model.loadFilePermissions(item)
-            snapshot = loaded; rules = loaded.rules.filter { $0.level == 0 }; mode = loaded.posixMode ?? "000"
+            snapshot = loaded; rules = loaded.rules.filter { $0.level == 0 }; includeInherited = loaded.isInherited; mode = loaded.posixMode ?? "000"
             access = try await model.loadFileStationAdvancedAccess()
         } catch { self.error = (error as? AppError)?.safeUserMessage ?? L10n.string("files.advanced.readFailed") }
     }
@@ -267,6 +273,7 @@ struct FilePermissionEditor: View {
                 change = .init(baseline: snapshot, explicitRules: snapshot.isACL && rules != snapshot.rules.filter { $0.level == 0 } ? rules : nil,
                     posixMode: !snapshot.isACL && mode != snapshot.posixMode ? mode : nil,
                     owner: owner, group: group, recursive: recursive,
+                    inherited: snapshot.isACL && includeInherited != snapshot.isInherited ? includeInherited : nil,
                     confirmedScope: confirmedRecursive, confirmedOwner: confirmedOwner, confirmedAccessRemoval: !mayRemoveAccess || confirmedRemoval)
                 submitted = change
             }

@@ -73,17 +73,20 @@ extension DsmFileRepository {
                 throw Self.advancedFileError(.permissionDenied, "files.permissions.cannotEdit")
             }
             let rules = change.explicitRules ?? baseline.rules.filter { $0.level == 0 }
+            let targetInherited = change.inherited ?? baseline.isInherited
+            let inheritanceChanged = targetInherited != baseline.isInherited
             guard rules.count <= 200, rules.allSatisfy({ $0.level == 0 }),
-                  change.explicitRules != nil || change.owner != nil else { throw Self.advancedFileError() }
+                  change.explicitRules != nil || change.owner != nil || inheritanceChanged else { throw Self.advancedFileError() }
             for rule in rules where !baseline.rules.contains(where: {
                 $0.ownerType == rule.ownerType && $0.ownerName == rule.ownerName && $0.ownerID == rule.ownerID
             }) {
                 guard let kind = FileStationPrincipal.Kind(rawValue: rule.ownerType), rule.ownerID == nil else { throw Self.advancedFileError() }
                 try await requireFilePrincipal(.init(name: rule.ownerName, kind: kind))
             }
-            parameters = ["file_path": .string(baseline.resolvedPath), "change_acl": .boolean(change.explicitRules != nil),
-                "rules": .objectArray(rules.map(Self.permissionRuleParameters)), "inherited": .boolean(baseline.isInherited),
-                "acl_recur": .boolean(change.recursive && change.explicitRules != nil)]
+            let changesACL = change.explicitRules != nil || inheritanceChanged
+            parameters = ["file_path": .string(baseline.resolvedPath), "change_acl": .boolean(changesACL),
+                "rules": .objectArray(rules.map(Self.permissionRuleParameters)), "inherited": .boolean(targetInherited),
+                "acl_recur": .boolean(change.recursive && changesACL)]
             if let owner = change.owner {
                 parameters["change_acl_owner"] = .boolean(true); parameters["acl_owner_type"] = .string(owner.kind.rawValue)
                 parameters["acl_owner"] = .string(owner.name); parameters["acl_owner_recur"] = .boolean(change.recursive)

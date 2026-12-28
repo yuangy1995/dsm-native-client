@@ -91,6 +91,28 @@ public struct SynologyPhotoAlbumContext: Hashable, Sendable {
     }
 }
 
+public struct SynologyPhotoPersonSummary: Identifiable, Hashable, Sendable {
+    public let id: Int
+    public let name: String
+
+    public init(id: Int, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
+public struct SynologyPhotoSearchSuggestion: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    public let category: String
+
+    public init(id: String, name: String, category: String) {
+        self.id = id
+        self.name = name
+        self.category = category
+    }
+}
+
 public struct SynologyPhoto: Identifiable, Hashable, Sendable {
     public let id: SynologyPhotoID
     public let filename: String
@@ -116,6 +138,7 @@ public struct SynologyPhoto: Identifiable, Hashable, Sendable {
     public var iso: String? = nil
     public var rating: Int? = nil
     public var tags: [SynologyPhotoFilterChoice]? = nil
+    public var people: [SynologyPhotoPersonSummary]? = nil
     public var addressComponents: [String] = []
     public var latitude: Double? = nil
     public var longitude: Double? = nil
@@ -135,7 +158,7 @@ public struct SynologyPhoto: Identifiable, Hashable, Sendable {
     }
 
     public var canPlayMotion: Bool {
-        mediaType == "live" && (originalOrientation == nil || originalOrientation == orientation)
+        ["live", "motion_photo"].contains(mediaType) && (originalOrientation == nil || originalOrientation == orientation)
     }
 
     /// 官方下载菜单限定的原尺寸转换格式，仍需核对NAS解码能力与下载权限。
@@ -482,6 +505,7 @@ public protocol SynologyPhotosServing: Sendable {
     func previewImage(for photo: SynologyPhoto) async throws -> Data
     func videoSource(for photo: SynologyPhoto) async throws -> MediaStreamSource
     func videoQualities(for photo: SynologyPhoto) async throws -> [SynologyPhotoVideoQualityOption]
+    func searchSuggestions(keyword: String, in space: SynologyPhotoSpace) async throws -> [SynologyPhotoSearchSuggestion]
     func downloadOriginal(_ photo: SynologyPhoto, to destination: URL, progress: @escaping FileTransferProgress) async throws
     func download(_ photo: SynologyPhoto, format: SynologyPhotoDownloadFormat, to destination: URL, progress: @escaping FileTransferProgress) async throws -> SynologyPhotoDownloadFormat
     func downloadArchive(_ target: SynologyPhotoArchiveTarget, format: SynologyPhotoDownloadFormat, to destination: URL, progress: @escaping FileTransferProgress) async throws
@@ -661,6 +685,9 @@ public extension SynologyPhotosServing {
     func videoQualities(for photo: SynologyPhoto) async throws -> [SynologyPhotoVideoQualityOption] {
         let source = try await videoSource(for: photo)
         return [SynologyPhotoVideoQualityOption(qualityKey: "original", source: source)]
+    }
+    func searchSuggestions(keyword: String, in space: SynologyPhotoSpace) async throws -> [SynologyPhotoSearchSuggestion] {
+        []
     }
     func downloadOriginal(_ photo: SynologyPhoto, to destination: URL, progress: @escaping FileTransferProgress) async throws { throw CapabilitySelectionError.unsupported(apiName: "Photos.Download") }
     func downloadArchive(_ target: SynologyPhotoArchiveTarget, format: SynologyPhotoDownloadFormat, to destination: URL, progress: @escaping FileTransferProgress) async throws { throw CapabilitySelectionError.unsupported(apiName: "Photos.Download.Archive") }

@@ -207,11 +207,14 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
     private static let downloadControlPageSize = 500
     private static let downloadBTSearchResultLimit = 200
     private static let downloadFinishMaxPollAttempts = 120
-    private let capabilities: CapabilitySet
-    private let credential: DsmSessionCredential
-    private let baseURL: URL
-    private let client: DsmAPIClient
-    private let transport: any DsmHTTPTransport
+    let capabilities: CapabilitySet
+    let credential: DsmSessionCredential
+    let baseURL: URL
+    let client: DsmAPIClient
+    let transport: any DsmHTTPTransport
+    let expectedHost: String
+    let pinnedCertificateSHA256: String?
+    let requiresSystemCertificateTrust: Bool
     private let downloadFinishPollingIntervalNanoseconds: UInt64
     private let consoleTransportFactory: @Sendable (VirtualMachineConsolePolicy, String) throws -> any VirtualMachineConsoleTransport
     private var activeDownloadSettings = false
@@ -276,6 +279,9 @@ public actor DsmServiceManagementRepository: ServiceManagementRepository,
         self.transport = resolvedTransport
         let host = profile.host, fingerprint = profile.pinnedCertificateSHA256
         let requiresSystemTrust = DsmQuickConnectResolver.isTrustedRelayHost(host)
+        self.expectedHost = host
+        self.pinnedCertificateSHA256 = fingerprint
+        self.requiresSystemCertificateTrust = requiresSystemTrust
         let consoleHTTP = transport ?? URLSessionTransport(expectedHost: host, pinnedCertificateSHA256: fingerprint,
             requiresSystemCertificateTrust: requiresSystemTrust, allowsRedirects: false)
         self.consoleTransportFactory = consoleTransportFactory ?? { policy, cookie in

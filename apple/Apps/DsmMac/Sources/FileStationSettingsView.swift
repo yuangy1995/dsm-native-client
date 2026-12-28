@@ -49,6 +49,7 @@ private struct FileStationGeneralForm: View {
     @State private var value: FileStationSettings
     @State private var locked = false
     @State private var picker: Int?
+    @State private var showsTransferLogs = false
     init(model: WorkspaceModel, baseline: FileStationSettings) {
         self.model = model; self.baseline = baseline; _value = State(initialValue: baseline)
     }
@@ -56,6 +57,7 @@ private struct FileStationGeneralForm: View {
         VStack {
             Form {
                 Toggle(L10n.string("files.settings.recordTransfers"), isOn: $value.recordsTransfers)
+                Button(L10n.string("files.transfer_logs.open")) { showsTransferLogs = true }
                 Toggle(L10n.string("files.settings.defaultPermissions"), isOn: $value.usesDefaultPermissions)
                 Toggle(L10n.string("files.settings.showAccounts"), isOn: $value.showsAccounts)
                 if value.usesCustomSharingPage != nil {
@@ -90,6 +92,9 @@ private struct FileStationGeneralForm: View {
                     selection: Binding(get: { picker == 0 ? value.sharingAccounts : value.requestAccounts }, set: {
                         if picker == 0 { value.sharingAccounts = $0 } else { value.requestAccounts = $0 }
                     })) { picker = nil }
+            }
+            .macSheet(isPresented: $showsTransferLogs) {
+                FileTransferLogsSheet(model: model)
             }
     }
     private func accessPicker(_ title: String, value: Binding<FileStationAccessScope>, selected: Bool = true) -> some View {

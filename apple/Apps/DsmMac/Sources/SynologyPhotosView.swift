@@ -33,6 +33,7 @@ struct SynologyPhotosView: View {
     @State private var selectionRectangle: CGRect?
     @State private var selectionModifiers: NSEvent.ModifierFlags = []
     @State private var selectionBase: Set<SynologyPhotoID> = []
+    @State private var hoveredPhotoID: SynologyPhotoID?
     @FocusState private var galleryHasFocus: Bool
     var onSectionChange: ((SynologyPhotosSection) -> Void)? = nil
     @Environment(\.colorScheme) private var scheme
@@ -146,13 +147,46 @@ struct SynologyPhotosView: View {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField(L10n.string(model.isRequestList ? "photos.request.search" : "photos.library.search"), text: Binding(
                         get: { model.isRequestList ? model.requestSearchText : model.searchText },
-                        set: { if model.isRequestList { model.requestSearchText = $0 } else { model.searchText = $0 } }))
+                        set: { value in
+                            if model.isRequestList {
+                                model.requestSearchText = value
+                            } else {
+                                model.searchText = value
+                                model.updateSearchSuggestions(for: value)
+                            }
+                        }))
                         .textFieldStyle(.plain)
-                        .onSubmit { if !model.isRequestList { Task { await model.refresh() } } }
+                        .onSubmit {
+                            if !model.isRequestList {
+                                model.clearSearchSuggestions()
+                                Task { await model.refresh() }
+                            }
+                        }
+                    if !model.isRequestList && !model.searchText.isEmpty {
+                        Button {
+                            model.searchText = ""
+                            model.clearSearchSuggestions()
+                            Task { await model.refresh() }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help(L10n.string("photos.search.clear"))
+                    }
                 }
                 .padding(.horizontal, 10).frame(minWidth: 140, idealWidth: 230, maxWidth: 280).frame(height: 36)
                 .background(palette.searchField, in: RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(contrast == .increased ? 0.55 : 0.25), lineWidth: 1))
+                .popover(
+                    isPresented: Binding(
+                        get: { !model.isRequestList && !model.searchSuggestions.isEmpty && !model.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty },
+                        set: { if !$0 { model.clearSearchSuggestions() } }
+                    ),
+                    arrowEdge: .bottom
+                ) {
+                    PhotoSearchSuggestionsPopover(model: model)
+                }
                 .disabled(model.filter.isActive || (model.section == .sharing && !model.isRequestList))
                 .help(L10n.string(model.isRequestList ? "photos.request.search" : "photos.filters.searchHint"))
                 if model.section == .timeline {
@@ -214,76 +248,16 @@ struct SynologyPhotosView: View {
                 }.padding(.horizontal, 16).padding(.bottom, 8)
             }
 
-            if !model.items.isEmpty || (model.section == .folders && (!model.collections.isEmpty || !model.folderHistory.isEmpty)) {
+            if model.section == .folders && (!model.collections.isEmpty || !model.folderHistory.isEmpty) {
                 HStack(spacing: 8) {
-                    if model.section == .folders, !model.isSelecting { folderBreadcrumbs }
-                    if !model.isSelecting { Spacer(minLength: 8) }
-                    if model.section == .folders, !model.isSelecting, !model.collections.isEmpty {
-                        Button { model.isSelecting = true } label: {
+                    folderBreadcrumbs
+                    Spacer(minLength: 8)
+                    if !model.showsMultiSelectionChrome, !model.collections.isEmpty {
+                        Button { model.isExplicitMultiSelect = true; model.isSelecting = true } label: {
                             Label(L10n.string("photos.selection.start"), systemImage: "checkmark.circle")
                         }
                     }
-                    if model.isSelecting {
-                        Button { model.clearSelection() } label: {
-                            Label(L10n.string("photos.selection.clear"), systemImage: "xmark.circle")
-                        }
-                        Text(L10n.string("photos.selection.count", model.selectedItemCount)).foregroundStyle(.secondary)
-                        Button(L10n.string(model.section == .folders ? "photos.folder.selectLoaded" : "photos.selection.loaded")) { model.selectLoadedItems() }
-                        Spacer()
-                        if let target = model.selectedArchive {
-                            PhotoArchiveDownloadMenu(target: target, name: L10n.string("photos.download.defaultName"), model: model)
-                        } else {
-                            Menu {
-                                Button(L10n.string("photos.download.original")) { chooseSaveFolder() }
-                                Button(L10n.string("photos.download.jpeg")) { chooseSaveFolder(format: .optimizedJPEG) }
-                                if model.selectedCategory != .similar, model.selectedPhotos.count == 1,
-                                   let photo = model.selectedPhotos.first, model.canDownloadOriginalSizeJPEG(photo) {
-                                    Button(L10n.string("photos.download.originalSizeJPEG")) { chooseSaveFolder(format: .originalSizeJPEG) }
-                                }
-                            } label: { Label(L10n.string("photos.manage.download"), systemImage: "square.and.arrow.down") }
-                                .disabled(!model.selectedFolders.isEmpty || model.selectedPhotoIDs.isEmpty || model.isSaving || !model.selectedPhotos.allSatisfy(model.canDownload))
-                        }
-                        Button {
-                            selectionSharingSheet = .init(kind: .createAlbum, photos: model.selectedPhotos)
-                        } label: { Label(L10n.string("photos.selectionShare.title"), systemImage: "square.and.arrow.up") }
-                            .disabled(!model.canManageSelection || !canManage(.createAlbum))
-                        Menu {
-                            if model.selectedCategory == .similar {
-                                Button(L10n.string("photos.similar.ungroupSelected")) {
-                                    Task { if let groups = await model.prepareSelectedSimilarGroups() { pendingSimilarGroups = groups } }
-                                }.disabled(model.selectedPhotos.isEmpty || !model.managementFeatures.contains(.similarGroups) || model.isPreparingSimilarBatch)
-                                Divider()
-                            }
-                            if model.selectedCategory == .concept, let concept = model.selectedCategoryItem {
-                                ForEach([PhotoManagementKind.conceptCover, .removeConceptItems], id: \.self) { kind in
-                                    Button(kind.title) { managementSheet = .init(kind: kind, photos: model.selectedPhotos, concept: concept, space: concept.space) }
-                                        .disabled(!model.canManageConceptPhotos(model.selectedPhotos, cover: kind == .conceptCover))
-                                }
-                                Divider()
-                            }
-                            if model.selectedCategory == .person, let person = model.selectedCategoryItem {
-                                ForEach([PhotoManagementKind.removeFaces, .reassignFaces, .personCover], id: \.self) { kind in
-                                    Button(kind.title) { managementSheet = PhotoManagementSheet(kind: kind, photos: model.selectedPhotos, person: person, space: person.space) }
-                                        .disabled(!model.canManageSelection || !model.managementFeatures.contains(kind.feature) || (kind == .personCover && model.selectedPhotos.count != 1))
-                                }
-                                Divider()
-                            }
-                            if let folder = model.currentCoverFolder, model.selectedFolders.isEmpty, model.selectedPhotos.count == 1, let photo = model.selectedPhotos.first {
-                                Button(L10n.string("photos.folderCover.set")) { folderCoverTarget = .init(folder: folder, photo: photo) }
-                                    .disabled(model.isManaging || model.pendingMutationID != nil)
-                            }
-                            ForEach(PhotoManagementKind.selectionCases, id: \.self) { kind in
-                                Button(kind.title) { managementSheet = PhotoManagementSheet(kind: kind, photos: model.selectedPhotos, album: model.selectedAlbum, folders: model.selectedFolders, space: model.selectedPhotos.first?.id.space ?? model.selectedSpace) }
-                                    .disabled((([PhotoManagementKind.move, .copy].contains(kind) && !model.selectedFolders.isEmpty) ? (model.isManaging || model.isDeleting || model.isCheckingDeletion || model.pendingMutationID != nil) : !model.canManageSelection) || !canManage(kind) || ([.removeAlbum, .cover].contains(kind) && model.selectedAlbum == nil) || (kind == .cover && model.selectedPhotos.count != 1) || (kind == .removeAlbum && model.selectedAlbum?.acceptsManualMembers == false))
-                            }
-                        } label: { Label(L10n.string("photos.manage.actions"), systemImage: "ellipsis.circle") }
-                        Button(role: .destructive) {
-                            if model.selectedFolders.isEmpty { model.requestDeletion(model.selectedPhotos) }
-                            else { managementSheet = .init(kind: .deleteFolders, photos: model.selectedPhotos, folders: model.selectedFolders) }
-                        } label: {
-                            Label(L10n.string("photos.delete.action"), systemImage: "trash")
-                        }.disabled(!model.canDeleteSelection)
-                    } else { folderActions }
+                    folderActions
                 }
                 .buttonStyle(MacToolbarButtonStyle())
                 .padding(.horizontal, 16).padding(.bottom, 10)
@@ -299,7 +273,15 @@ struct SynologyPhotosView: View {
                 }.padding(.horizontal, 16).padding(.bottom, 8)
             }
             HStack(spacing: 0) {
-                galleryContent.fillsAvailableContentArea(alignment: .topLeading)
+                galleryContent
+                    .fillsAvailableContentArea(alignment: .topLeading)
+                    .overlay(alignment: .bottom) {
+                        if model.showsMultiSelectionChrome && model.selectedItemCount > 0 {
+                            photoFloatingSelectionBar
+                                .padding(16)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
+                    }
                 if model.showsTimeline, !model.timelineMonths.isEmpty {
                     Divider()
                     PhotoTimelineRail(months: model.timelineMonths, selectedID: model.selectedTimelineMonthID) { month in
@@ -628,7 +610,7 @@ struct SynologyPhotosView: View {
                             LazyVGrid(columns: columns, spacing: 8) {
                                 ForEach(model.collections) { collection in
                                     Button {
-                                        if model.section == .folders && model.isSelecting { model.toggleFolderSelection(collection) }
+                                        if model.section == .folders && model.showsMultiSelectionChrome { model.toggleFolderSelection(collection) }
                                         else { Task { await model.open(collection) } }
                                     } label: {
                                         VStack(spacing: 10) {
@@ -640,19 +622,23 @@ struct SynologyPhotosView: View {
                                             } else {
                                                 Image(systemName: model.section == .folders ? "folder.fill" : "rectangle.stack.fill").font(.system(size: 36)).foregroundStyle(.tint)
                                             }
-                                            Text(collection.name.isEmpty && model.selectedCategory == .person ? L10n.string("photos.people.unnamed") : collection.name).lineLimit(2)
+                                            PhotoCollectionCardFooter(
+                                                collection: collection,
+                                                isPersonCategory: model.selectedCategory == .person,
+                                                showsAlbumBadges: model.section == .albums && model.selectedCategory == nil
+                                            )
                                         }
                                         .frame(maxWidth: .infinity).frame(height: 105 * thumbnailScale + 45)
                                         .background(palette.card, in: RoundedRectangle(cornerRadius: 10))
                                     }.buttonStyle(.plain)
                                     .overlay(alignment: .topLeading) {
-                                        if model.section == .folders, model.isSelecting {
+                                        if model.section == .folders, model.showsMultiSelectionChrome {
                                             Image(systemName: model.selectedFolderIDs.contains(collection.id) ? "checkmark.circle.fill" : "circle")
                                                 .foregroundStyle(model.selectedFolderIDs.contains(collection.id) ? Color.accentColor : .secondary)
                                                 .font(.title2).padding(8).allowsHitTesting(false)
                                         }
                                     }
-                                    .accessibilityValue(model.section == .folders && model.isSelecting ? L10n.string(model.selectedFolderIDs.contains(collection.id) ? "photos.selection.selected" : "photos.selection.unselected") : "")
+                                    .accessibilityValue(model.section == .folders && model.showsMultiSelectionChrome ? L10n.string(model.selectedFolderIDs.contains(collection.id) ? "photos.selection.selected" : "photos.selection.unselected") : "")
                                     .modifier(PhotoDragSource(model: model, folder: collection))
                                     .modifier(PhotoFolderDropTarget(model: model, target: model.section == .folders ? collection : nil, onDrop: showPhotoDrop))
                                     .contextMenu {
@@ -717,7 +703,7 @@ struct SynologyPhotosView: View {
                                 HStack {
                                     Text(model.formattedPhotoDate(group.date, group: true))
                                         .font(.headline).accessibilityAddTraits(.isHeader)
-                                    if model.selectedItemCount > 0 {
+                                    if model.showsMultiSelectionChrome {
                                         Button { model.selectGroup(group.photos) } label: {
                                             Image(systemName: Set(group.photos.map(\.id)).isSubset(of: model.selectedPhotoIDs)
                                                 ? "checkmark.circle.fill" : "circle")
@@ -746,8 +732,10 @@ struct SynologyPhotosView: View {
                                 .task { await model.loadNextPageAutomatically() }
                         }
                     }
-                    .frame(minHeight: max(0, availableSpace.size.height - 32), alignment: .topLeading)
-                    .padding(16)
+                    .padding(.top, 24)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, model.showsMultiSelectionChrome && model.selectedItemCount > 0 ? 88 : 24)
+                    .frame(minWidth: availableSpace.size.width, minHeight: availableSpace.size.height, alignment: .topLeading)
                     .coordinateSpace(name: "photos.selection")
                     .overlay(alignment: .topLeading) {
                         if let rectangle = selectionRectangle {
@@ -773,8 +761,15 @@ struct SynologyPhotosView: View {
                                 guard selectionRectangle == nil, let start = selectionStart,
                                       hypot(point.x - start.x, point.y - start.y) < 3 else { return }
                                 if let photo = model.items.first(where: { selectionFrames[$0.id]?.contains(point) == true }) {
-                                    if count == 2, selectionModifiers.intersection([.command, .shift, .control, .option]).isEmpty {
+                                    let frame = selectionFrames[photo.id] ?? .zero
+                                    let cornerCheckboxRect = CGRect(x: frame.minX, y: frame.minY, width: 34, height: 34)
+                                    let hitCorner = cornerCheckboxRect.contains(point)
+                                    if count == 2, !hitCorner, selectionModifiers.intersection([.command, .shift, .control, .option]).isEmpty {
                                         model.showPreview(photo)
+                                    } else if hitCorner {
+                                        model.toggleSelection(photo, extending: selectionModifiers.contains(.shift))
+                                    } else if model.isExplicitMultiSelect && selectionModifiers.intersection([.command, .shift]).isEmpty {
+                                        model.toggleSelection(photo)
                                     } else {
                                         model.selectPhoto(photo, extending: selectionModifiers.contains(.shift), adding: selectionModifiers.contains(.command))
                                     }
@@ -812,6 +807,10 @@ struct SynologyPhotosView: View {
                     guard let photo = model.selectedPhotos.first else { return .ignored }
                     model.showPreview(photo); return .handled
                 }
+                .onKeyPress(.return) {
+                    guard let photo = model.selectedPhotos.first else { return .ignored }
+                    model.showPreview(photo); return .handled
+                }
                 .onKeyPress(keys: ["a"]) { key in
                     guard key.modifiers.contains(.command) else { return .ignored }
                     if model.section == .folders { model.selectLoadedItems() }
@@ -837,7 +836,80 @@ struct SynologyPhotosView: View {
         model.selectPhotoIDs(selectionBase.union(enclosed), preservingFolders: !selectionModifiers.intersection([.command, .shift]).isEmpty)
     }
     private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: model.thumbnailSize.minimumWidth, maximum: model.thumbnailSize.maximumWidth), spacing: 8)]
+        [GridItem(.adaptive(minimum: model.thumbnailSize.minimumWidth, maximum: model.thumbnailSize.maximumWidth), spacing: 14)]
+    }
+
+    private var photoFloatingSelectionBar: some View {
+        HStack(spacing: 10) {
+            Text(L10n.string("photos.selection.count", model.selectedItemCount))
+                .font(.callout.weight(.medium))
+            Divider().frame(height: 16)
+            Button(L10n.string(model.section == .folders ? "photos.folder.selectLoaded" : "photos.selection.loaded")) {
+                model.selectLoadedItems()
+            }
+            if let target = model.selectedArchive {
+                PhotoArchiveDownloadMenu(target: target, name: L10n.string("photos.download.defaultName"), model: model)
+            } else {
+                Menu {
+                    Button(L10n.string("photos.download.original")) { chooseSaveFolder() }
+                    Button(L10n.string("photos.download.jpeg")) { chooseSaveFolder(format: .optimizedJPEG) }
+                    if model.selectedCategory != .similar, model.selectedPhotos.count == 1,
+                       let photo = model.selectedPhotos.first, model.canDownloadOriginalSizeJPEG(photo) {
+                        Button(L10n.string("photos.download.originalSizeJPEG")) { chooseSaveFolder(format: .originalSizeJPEG) }
+                    }
+                } label: { Label(L10n.string("photos.manage.download"), systemImage: "square.and.arrow.down") }
+                    .disabled(!model.selectedFolders.isEmpty || model.selectedPhotoIDs.isEmpty || model.isSaving || !model.selectedPhotos.allSatisfy(model.canDownload))
+            }
+            Button {
+                selectionSharingSheet = .init(kind: .createAlbum, photos: model.selectedPhotos)
+            } label: { Label(L10n.string("photos.selectionShare.title"), systemImage: "square.and.arrow.up") }
+                .disabled(!model.canManageSelection || !canManage(.createAlbum))
+            Menu {
+                if model.selectedCategory == .similar {
+                    Button(L10n.string("photos.similar.ungroupSelected")) {
+                        Task { if let groups = await model.prepareSelectedSimilarGroups() { pendingSimilarGroups = groups } }
+                    }.disabled(model.selectedPhotos.isEmpty || !model.managementFeatures.contains(.similarGroups) || model.isPreparingSimilarBatch)
+                    Divider()
+                }
+                if model.selectedCategory == .concept, let concept = model.selectedCategoryItem {
+                    ForEach([PhotoManagementKind.conceptCover, .removeConceptItems], id: \.self) { kind in
+                        Button(kind.title) { managementSheet = .init(kind: kind, photos: model.selectedPhotos, concept: concept, space: concept.space) }
+                            .disabled(!model.canManageConceptPhotos(model.selectedPhotos, cover: kind == .conceptCover))
+                    }
+                    Divider()
+                }
+                if model.selectedCategory == .person, let person = model.selectedCategoryItem {
+                    ForEach([PhotoManagementKind.removeFaces, .reassignFaces, .personCover], id: \.self) { kind in
+                        Button(kind.title) { managementSheet = PhotoManagementSheet(kind: kind, photos: model.selectedPhotos, person: person, space: person.space) }
+                            .disabled(!model.canManageSelection || !model.managementFeatures.contains(kind.feature) || (kind == .personCover && model.selectedPhotos.count != 1))
+                    }
+                    Divider()
+                }
+                ForEach(PhotoManagementKind.selectionCases, id: \.self) { kind in
+                    Button(kind.title) { managementSheet = PhotoManagementSheet(kind: kind, photos: model.selectedPhotos, album: model.selectedAlbum, folders: model.selectedFolders, space: model.selectedPhotos.first?.id.space ?? model.selectedSpace) }
+                        .disabled((([PhotoManagementKind.move, .copy].contains(kind) && !model.selectedFolders.isEmpty) ? (model.isManaging || model.isDeleting || model.isCheckingDeletion || model.pendingMutationID != nil) : !model.canManageSelection) || !canManage(kind) || ([.removeAlbum, .cover].contains(kind) && model.selectedAlbum == nil) || (kind == .cover && model.selectedPhotos.count != 1) || (kind == .removeAlbum && model.selectedAlbum?.acceptsManualMembers == false))
+                }
+            } label: { Label(L10n.string("photos.manage.actions"), systemImage: "ellipsis.circle") }
+            Button(role: .destructive) {
+                if model.selectedFolders.isEmpty { model.requestDeletion(model.selectedPhotos) }
+                else { managementSheet = .init(kind: .deleteFolders, photos: model.selectedPhotos, folders: model.selectedFolders) }
+            } label: {
+                Label(L10n.string("photos.delete.action"), systemImage: "trash")
+            }.disabled(!model.canDeleteSelection)
+            Button { model.clearSelection() } label: {
+                Label(L10n.string("photos.selection.clear"), systemImage: "xmark")
+            }
+        }
+        .buttonStyle(MacToolbarButtonStyle())
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background {
+            MacGlassSurface(role: .selectionBar)
+                .clipShape(Capsule())
+        }
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.75))
+        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+        .disabled(model.isDeleting || model.isCheckingDeletion || model.isBrowsingBlocked)
     }
 
     private func loadPreviousPage(using proxy: ScrollViewProxy) async {
@@ -853,20 +925,45 @@ struct SynologyPhotosView: View {
     }
 
     private func photoGrid(_ photos: [SynologyPhoto]) -> some View {
-        LazyVGrid(columns: columns, spacing: 8) {
+        LazyVGrid(columns: columns, spacing: 14) {
             ForEach(photos) { photo in
+                let isSelected = model.selectedPhotoIDs.contains(photo.id)
+                let isHovered = hoveredPhotoID == photo.id
+                let showChecked = isSelected && model.showsMultiSelectionChrome
                 ZStack(alignment: .topLeading) {
                     SynologyPhotoCell(photo: photo, model: model)
                     .contentShape(Rectangle())
-                    .overlay(RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(model.selectedPhotoIDs.contains(photo.id) ? Color.accentColor : .clear, lineWidth: 3))
-                    if model.selectedPhotoIDs.contains(photo.id) {
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .strokeBorder(
+                                isSelected ? Color.accentColor.opacity(showChecked ? 0.95 : 0.75) : .clear,
+                                lineWidth: showChecked ? 2.5 : 2
+                            )
+                    )
+                    if showChecked {
                         Image(systemName: "checkmark.circle.fill")
-                            .font(.title3).symbolRenderingMode(.palette)
-                            .foregroundStyle(Color.accentColor, .white)
-                            .padding(5).background(.black.opacity(0.35), in: Circle())
-                            .padding(6).allowsHitTesting(false).accessibilityHidden(true)
+                            .font(.system(size: 18, weight: .semibold))
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, Color.accentColor)
+                            .padding(3)
+                            .background(.black.opacity(0.32), in: Circle())
+                            .padding(6)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    } else if isHovered || model.showsMultiSelectionChrome {
+                        Image(systemName: "circle")
+                            .font(.system(size: 18, weight: .medium))
+                            .foregroundStyle(.white.opacity(isHovered ? 0.92 : 0.65))
+                            .padding(3)
+                            .background(.black.opacity(isHovered ? 0.42 : 0.24), in: Circle())
+                            .padding(6)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                     }
+                }
+                .onHover { hovering in
+                    if hovering { hoveredPhotoID = photo.id }
+                    else if hoveredPhotoID == photo.id { hoveredPhotoID = nil }
                 }
                 .id(photo.id)
                 .accessibilityElement(children: .ignore)
@@ -1277,33 +1374,14 @@ struct SynologyPhotoPreview: View {
                     if !showsInfo { PhotoPreviewInformation(model: model) }
                 }
                 if showsInfo, let photo = model.previewPhoto {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text(photo.filename).font(.headline).textSelection(.enabled)
-                            detailRow("photos.detail.taken", model.formattedPhotoDate(photo.takenAt, includesTime: true))
-                            detailRow("photos.detail.added", model.formattedPhotoDate(photo.indexedAt, includesTime: true))
-                            detailRow("photos.detail.size", photo.sizeBytes.formatted(.byteCount(style: .file).locale(L10n.locale)))
-                            detailRow("photos.detail.format", (photo.filename as NSString).pathExtension.uppercased())
-                            if let width = photo.width, let height = photo.height { detailRow("photos.detail.resolution", L10n.string("photos.media.dimensions", width, height)) }
-                            detailRow("photos.detail.camera", photo.camera)
-                            detailRow("photos.detail.lens", photo.lens)
-                            detailRow("photos.detail.aperture", photo.aperture)
-                            detailRow("photos.detail.shutter", photo.exposureTime)
-                            detailRow("photos.detail.focal", photo.focalLength)
-                            detailRow("photos.detail.iso", photo.iso)
-                            if !photo.addressComponents.isEmpty {
-                                detailRow("photos.detail.location", locationText(photo.addressComponents))
-                            }
-                            if let latitude = photo.latitude, let longitude = photo.longitude {
-                                detailRow("photos.detail.coordinates", L10n.string("photos.coordinates",
-                                    latitude.formatted(.number.precision(.fractionLength(5)).locale(L10n.locale)),
-                                    longitude.formatted(.number.precision(.fractionLength(5)).locale(L10n.locale))))
-                            }
-                            if let duration = photo.duration { detailRow("photos.detail.duration", L10n.string("photos.seconds", duration.formatted(.number.precision(.fractionLength(1)).locale(L10n.locale)))) }
-                            if let rating = photo.rating { detailRow("photos.detail.rating", L10n.string("photos.stars", rating)) }
-                            detailRow("photos.detail.description", photo.description)
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding()
-                    }.frame(width: 280).background(MacGlassSurface(role: .content))
+                    PhotoPreviewInfoSidebar(
+                        model: model,
+                        photo: photo,
+                        onManageTags: {
+                            model.finishMotion()
+                            managementSheet = managementTarget(.tagsAdd, photo: photo)
+                        }
+                    )
                 }
             }
             if model.isLoadingSimilarPreview {
@@ -1484,7 +1562,7 @@ struct SynologyPhotoPreview: View {
                         }
                     }
                 )
-                .id(model.previewPhoto?.id)
+                .id("\(model.previewPhoto?.id.unitID ?? 0)-\(model.selectedVideoQualityKey ?? "")")
             } else {
                 ContentUnavailableView {
                     Label(L10n.string("photos.media.open"), systemImage: "video.slash")
@@ -1569,6 +1647,8 @@ struct SynologyPhotoPreview: View {
             Spacer(minLength: 16)
 
             HStack(spacing: 4) {
+                PhotoVideoQualityMenu(model: model)
+
                 Button { model.startSlideshow() } label: {
                     Image(systemName: "play.rectangle")
                         .frame(width: 30, height: 28)
@@ -1821,6 +1901,32 @@ struct PhotoSlideshowView: View {
                 }.keyboardShortcut(.space, modifiers: [])
                 Button { model.advanceSlideshow(1) } label: { Label(L10n.string("photos.media.next"), systemImage: "forward.end.fill") }
                     .keyboardShortcut(.rightArrow, modifiers: [])
+                Menu {
+                    ForEach([3.0, 5.0, 10.0], id: \.self) { seconds in
+                        Button {
+                            model.slideshowIntervalSeconds = seconds
+                        } label: {
+                            HStack {
+                                Text(L10n.string("photos.slideshow.intervalSeconds", Int(seconds)))
+                                if abs(model.slideshowIntervalSeconds - seconds) < 0.1 {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    Text(L10n.string("photos.slideshow.intervalShort", Int(model.slideshowIntervalSeconds)))
+                        .font(.caption.monospacedDigit())
+                        .padding(.horizontal, 6)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help(L10n.string("photos.slideshow.interval"))
+                Button { model.slideshowShuffled.toggle() } label: {
+                    Label(L10n.string("photos.slideshow.shuffle"), systemImage: "shuffle")
+                        .foregroundStyle(model.slideshowShuffled ? Color.accentColor : Color.white)
+                }
+                .help(L10n.string("photos.slideshow.shuffle"))
                 Button { model.stopSlideshow() } label: { Label(L10n.string("photos.slideshow.stop"), systemImage: "stop.fill") }
                     .keyboardShortcut(.cancelAction)
             }.labelStyle(.iconOnly).buttonStyle(.bordered).padding(16)

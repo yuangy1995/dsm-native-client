@@ -193,6 +193,7 @@ public struct ChatPoll: Identifiable, Codable, Hashable, Sendable {
     public let question: String
     public let allowsMultipleSelection: Bool
     public let isAnonymous: Bool
+    public let allowsAddingOptions: Bool
     public let closesAt: Date?
     public let isClosed: Bool
     public let options: [ChatPollOption]
@@ -202,6 +203,7 @@ public struct ChatPoll: Identifiable, Codable, Hashable, Sendable {
         question: String,
         allowsMultipleSelection: Bool,
         isAnonymous: Bool,
+        allowsAddingOptions: Bool = false,
         closesAt: Date? = nil,
         isClosed: Bool = false,
         options: [ChatPollOption]
@@ -210,9 +212,26 @@ public struct ChatPoll: Identifiable, Codable, Hashable, Sendable {
         self.question = question
         self.allowsMultipleSelection = allowsMultipleSelection
         self.isAnonymous = isAnonymous
+        self.allowsAddingOptions = allowsAddingOptions
         self.closesAt = closesAt
         self.isClosed = isClosed
         self.options = options
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, question, allowsMultipleSelection, isAnonymous, allowsAddingOptions, closesAt, isClosed, options
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        question = try container.decode(String.self, forKey: .question)
+        allowsMultipleSelection = try container.decode(Bool.self, forKey: .allowsMultipleSelection)
+        isAnonymous = try container.decode(Bool.self, forKey: .isAnonymous)
+        allowsAddingOptions = try container.decodeIfPresent(Bool.self, forKey: .allowsAddingOptions) ?? false
+        closesAt = try container.decodeIfPresent(Date.self, forKey: .closesAt)
+        isClosed = try container.decodeIfPresent(Bool.self, forKey: .isClosed) ?? false
+        options = try container.decode([ChatPollOption].self, forKey: .options)
     }
 }
 
@@ -261,6 +280,7 @@ public struct ChatMessage: Identifiable, Codable, Hashable, Sendable {
     public let deliveryState: ChatMessageDeliveryState
     public let encryptionState: ChatEncryptionState
     public let pinnedAt: Date?
+    public let isStarred: Bool
     public let kind: ChatMessageKind?
     public let threadID: String?
     public let replyCount: Int?
@@ -280,6 +300,7 @@ public struct ChatMessage: Identifiable, Codable, Hashable, Sendable {
         deliveryState: ChatMessageDeliveryState = .sent,
         encryptionState: ChatEncryptionState = .notEncrypted,
         pinnedAt: Date? = nil,
+        isStarred: Bool = false,
         kind: ChatMessageKind? = nil,
         threadID: String? = nil,
         replyCount: Int? = nil,
@@ -298,10 +319,39 @@ public struct ChatMessage: Identifiable, Codable, Hashable, Sendable {
         self.deliveryState = deliveryState
         self.encryptionState = encryptionState
         self.pinnedAt = pinnedAt
+        self.isStarred = isStarred
         self.kind = kind
         self.threadID = threadID
         self.replyCount = replyCount
         self.editedAt = editedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, clientRequestID, conversationID, senderID, senderDisplayName, isFromCurrentUser
+        case sentAt, text, attachments, poll, deliveryState, encryptionState, pinnedAt
+        case isStarred, kind, threadID, replyCount, editedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        clientRequestID = try container.decodeIfPresent(UUID.self, forKey: .clientRequestID)
+        conversationID = try container.decode(String.self, forKey: .conversationID)
+        senderID = try container.decode(String.self, forKey: .senderID)
+        senderDisplayName = try container.decodeIfPresent(String.self, forKey: .senderDisplayName)
+        isFromCurrentUser = try container.decodeIfPresent(Bool.self, forKey: .isFromCurrentUser)
+        sentAt = try container.decode(Date.self, forKey: .sentAt)
+        text = try container.decodeIfPresent(String.self, forKey: .text)
+        attachments = try container.decodeIfPresent([ChatAttachment].self, forKey: .attachments) ?? []
+        poll = try container.decodeIfPresent(ChatPoll.self, forKey: .poll)
+        deliveryState = try container.decodeIfPresent(ChatMessageDeliveryState.self, forKey: .deliveryState) ?? .sent
+        encryptionState = try container.decodeIfPresent(ChatEncryptionState.self, forKey: .encryptionState) ?? .notEncrypted
+        pinnedAt = try container.decodeIfPresent(Date.self, forKey: .pinnedAt)
+        isStarred = try container.decodeIfPresent(Bool.self, forKey: .isStarred) ?? false
+        kind = try container.decodeIfPresent(ChatMessageKind.self, forKey: .kind)
+        threadID = try container.decodeIfPresent(String.self, forKey: .threadID)
+        replyCount = try container.decodeIfPresent(Int.self, forKey: .replyCount)
+        editedAt = try container.decodeIfPresent(Date.self, forKey: .editedAt)
     }
 
     public var isPinned: Bool {
@@ -491,6 +541,7 @@ public struct ChatPollDraft: Equatable, Sendable {
     public let options: [String]
     public let allowsMultipleSelection: Bool
     public let isAnonymous: Bool
+    public let allowsAddingOptions: Bool
     public let closesAt: Date?
 
     public init(
@@ -500,6 +551,7 @@ public struct ChatPollDraft: Equatable, Sendable {
         options: [String],
         allowsMultipleSelection: Bool,
         isAnonymous: Bool,
+        allowsAddingOptions: Bool = false,
         closesAt: Date? = nil
     ) throws {
         let normalizedConversationID = conversationID
@@ -528,6 +580,7 @@ public struct ChatPollDraft: Equatable, Sendable {
         self.options = normalizedOptions
         self.allowsMultipleSelection = allowsMultipleSelection
         self.isAnonymous = isAnonymous
+        self.allowsAddingOptions = allowsAddingOptions
         self.closesAt = closesAt
     }
 }
@@ -693,6 +746,16 @@ public protocol ChatRepository: Sendable {
     func realtimeEvents() async -> AsyncStream<ChatRealtimeEvent>
     func startRealtime() async
     func stopRealtime() async
+    func setMessageStarred(_ message: ChatMessage, isStarred: Bool) async throws -> ChatMessage
+    func listPublicChannels() async throws -> [ChatPublicChannel]
+    func createPublicChannel(name: String, purpose: String) async throws -> ChatConversation
+    func joinPublicChannel(id: String) async throws -> ChatConversation
+    func inviteChannelMembers(conversationID: String, userIDs: [String]) async throws
+    func kickChannelMember(conversationID: String, userID: String) async throws
+    func loadChannelPreferences(conversationID: String) async throws -> ChatChannelPreferences
+    func saveChannelPreferences(_ preferences: ChatChannelPreferences) async throws
+    func loadUserPreferences() async throws -> ChatUserPreferences
+    func saveUserPreferences(_ preferences: ChatUserPreferences) async throws
 }
 
 public extension ChatRepository {

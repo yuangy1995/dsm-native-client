@@ -603,6 +603,9 @@ public actor SynologyPhotosRepository: SynologyPhotosServing {
         result.iso = item.additional?.exif?.iso
         result.rating = item.additional?.rating
         result.tags = item.additional?.tag
+        result.people = item.additional?.person?.map {
+            SynologyPhotoPersonSummary(id: $0.id, name: $0.name ?? "")
+        }
         if let gps = item.additional?.gps, (-90...90).contains(gps.latitude), (-180...180).contains(gps.longitude) {
             result.latitude = gps.latitude
             result.longitude = gps.longitude
@@ -1555,9 +1558,11 @@ private struct ItemPayload: Decodable, Sendable {
         let video_convert_status: String?
         let rating: Int?
         let tag: [SynologyPhotoFilterChoice]?
+        let person: [PersonSummary]?
         let address: [String: String]?
         let gps: GPS?
     }
+    struct PersonSummary: Decodable, Sendable { let id: Int; let name: String? }
     struct Exif: Decodable, Sendable {
         let camera: String?; let lens: String?; let aperture: String?
         let exposure_time: String?; let focal_length: String?; let iso: String?
@@ -5095,6 +5100,32 @@ extension SynologyPhotosRepository {
         let condition = try normalizedCondition(entry.additional.condition_object)
         _ = try conditionSourceUser(in: condition.sourceSpace)
         return condition
+    }
+
+    public func searchSuggestions(keyword: String, in space: SynologyPhotoSpace) async throws -> [SynologyPhotoSearchSuggestion] {
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let generation = accessGeneration
+        struct SuggestList: Decodable, Sendable {
+            let list: [Entry]
+            struct Entry: Decodable, Sendable {
+                let id: Int?
+                let name: String
+                let type: String?
+            }
+        }
+        let payload: SuggestList = try await call(
+            api("Search.Search", in: space),
+            version: 6,
+            method: "suggest",
+            parameters: ["keyword": .string(trimmed)]
+        )
+        guard generation == accessGeneration else { throw Self.failure(.permissionDenied) }
+        return payload.list.enumerated().map { index, entry in
+            let category = entry.type ?? "keyword"
+            let identifier = "\(category)-\(entry.id.map(String.init) ?? String(index))-\(entry.name)"
+            return SynologyPhotoSearchSuggestion(id: identifier, name: entry.name, category: category)
+        }
     }
 
     public func conditionSuggestions(keyword: String) async throws -> [String: [SynologyPhotoConditionOption]] {

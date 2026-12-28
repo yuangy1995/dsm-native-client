@@ -58,10 +58,11 @@ public actor DsmChatRepository: ChatRepository {
     private var completedEdits: [UUID: ChatMessage] = [:]
     private var completedVotes: [UUID: ChatMessage] = [:]
     private var mutatingMessageIDs: Set<String> = []
-    private var knownUsersByID: [String: ChatUser] = [:]
-    private var knownMessagesByID: [String: ChatMessage] = [:]
-    private var knownConversationsByID: [String: ChatConversation] = [:]
-    private var cachedCurrentUserID: String?
+    var knownUsersByID: [String: ChatUser] = [:]
+    var knownMessagesByID: [String: ChatMessage] = [:]
+    var knownConversationsByID: [String: ChatConversation] = [:]
+    private var latestRawPostDateByConversationID: [String: Date] = [:]
+    var cachedCurrentUserID: String?
     private let currentAccountName: String?
     private var avatarCache: [String: Data] = [:]
     private var unavailableAvatarUserIDs: Set<String> = []
@@ -702,13 +703,15 @@ public actor DsmChatRepository: ChatRepository {
         // 必须是本适配器实际读取的消息时间，不能用本机当前时间越过未读消息。
         guard knownMessagesByID.values.contains(where: { $0.conversationID == conversationID && $0.sentAt == through }),
               through > .distantPast else { throw invalidChatResponse() }
-        let timestamp = Int((through.timeIntervalSince1970 * 1_000).rounded())
+        // 若服务器在最后一条可见消息之后附加了无正文系统事件，使用该频道最新拉取到的真实事件时间覆盖，避免幽灵未读无法消除。
+        let effectiveThrough = max(through, latestRawPostDateByConversationID[conversationID] ?? .distantPast)
+        let timestamp = Int((effectiveThrough.timeIntervalSince1970 * 1_000).rounded())
         try await callVoid(DsmAPIName.chatChannel, method: "view", parameters: [
             "channel_id": .string(conversationID), "last_view_at": .integer(timestamp)
         ], version: 2)
         let channels = try await listConversations()
         guard let updated = channels.first(where: { $0.id == conversationID }),
-              updated.lastViewedAt.map({ $0 >= through }) == true else { throw messageUpdatePending() }
+              updated.lastViewedAt.map({ $0 >= effectiveThrough }) == true else { throw messageUpdatePending() }
         return updated
     }
 
@@ -761,6 +764,16 @@ public actor DsmChatRepository: ChatRepository {
         guard let postValues = payload.objectValue?["posts"]?.arrayValue,
               postValues.count <= safeLimit + (cursor == nil ? 0 : 1) else {
             throw invalidChatResponse()
+        }
+        if cachesMessages, cursor == nil, threadID == nil {
+            let maxRawDate = postValues.compactMap { row -> Date? in
+                guard let ts = row.objectValue?.firstDouble(for: ["create_at", "created_at", "timestamp"]) else { return nil }
+                return Self.date(from: ts)
+            }.max()
+            if let maxRawDate {
+                let current = latestRawPostDateByConversationID[conversationID] ?? .distantPast
+                latestRawPostDateByConversationID[conversationID] = max(current, maxRawDate)
+            }
         }
         if let totalValue = payload.objectValue?["total"] {
             guard let number = totalValue.doubleValue, let total = Int(exactly: number), total >= 0 else { throw invalidChatResponse() }
@@ -2250,7 +2263,7 @@ public actor DsmChatRepository: ChatRepository {
             poll: message.poll,
             deliveryState: .sent,
             encryptionState: message.encryptionState,
-            pinnedAt: message.pinnedAt, kind: message.kind, threadID: message.threadID,
+            pinnedAt: message.pinnedAt, isStarred: message.isStarred, kind: message.kind, threadID: message.threadID,
             replyCount: message.replyCount, editedAt: message.editedAt
         )
         knownMessagesByID[confirmed.id] = confirmed
@@ -2729,7 +2742,7 @@ public actor DsmChatRepository: ChatRepository {
     }
 
     /// 只有读到完整分页的末尾才能确认不存在，不能将“不在最新一页”当成已删除。
-    private func findMessage(id: String, conversationID: String, threadID: String? = nil) async throws -> ChatMessage? {
+    func findMessage(id: String, conversationID: String, threadID: String? = nil) async throws -> ChatMessage? {
         var cursor: String?
         var visited: Set<String> = []
         var seenMessageIDs: Set<String> = []
@@ -3117,10 +3130,10 @@ public actor DsmChatRepository: ChatRepository {
         guard supportsVersion(DsmAPIName.chatPostVote, version: 1) else {
             throw unsupported(L10n.string("chat.send.unsupported"))
         }
-        guard draft.closesAt == nil else { throw unsupported(L10n.string("chat.feature.unavailable")) }
+        let expireAtMilliseconds = draft.closesAt.map { max(0, Int(($0.timeIntervalSince1970 * 1000).rounded())) } ?? 0
         let options: [String: DsmJSONValue] = [
             "multiple": .boolean(draft.allowsMultipleSelection), "anonymous": .boolean(draft.isAnonymous),
-            "add_option": .boolean(false), "expire_at": .integer(0)
+            "add_option": .boolean(draft.allowsAddingOptions), "expire_at": .integer(expireAtMilliseconds)
         ]
         if let pending = pendingPollCreations[draft.clientRequestID] {
             guard pending.draft == draft else { throw invalidChatResponse() }
@@ -3167,7 +3180,7 @@ public actor DsmChatRepository: ChatRepository {
                   poll.options.map(\.text) == draft.options,
                   poll.allowsMultipleSelection == draft.allowsMultipleSelection,
                   poll.isAnonymous == draft.isAnonymous,
-                  poll.closesAt == draft.closesAt else { throw unconfirmedPollError() }
+                  Self.matchesPollCloseTime(poll.closesAt, expected: draft.closesAt) else { throw unconfirmedPollError() }
             let messageDraft = try ChatMessageDraft(
                 clientRequestID: draft.clientRequestID, conversationID: draft.conversationID, text: draft.question
             )
@@ -3177,6 +3190,14 @@ public actor DsmChatRepository: ChatRepository {
             return confirmed
         } catch {
             throw unconfirmedPollError()
+        }
+    }
+
+    private static func matchesPollCloseTime(_ actual: Date?, expected: Date?) -> Bool {
+        switch (actual, expected) {
+        case (nil, nil): return true
+        case let (lhs?, rhs?): return abs(lhs.timeIntervalSince(rhs)) <= 2.0
+        default: return false
         }
     }
 
@@ -3326,7 +3347,7 @@ public actor DsmChatRepository: ChatRepository {
         }
     }
 
-    private func callRaw(
+    func callRaw(
         _ name: String,
         method: String,
         parameters: [String: DsmParameterValue],
@@ -3350,7 +3371,7 @@ public actor DsmChatRepository: ChatRepository {
     /// Chat Server 的删除消息、关闭会话等内部接口在成功时通常只返回
     /// `{ "success": true }`。若按读取接口强制解析 `data`，会在写入已经
     /// 生效后错误地向用户报告失败。
-    private func callVoid(
+    func callVoid(
         _ name: String,
         method: String,
         parameters: [String: DsmParameterValue],
@@ -3372,7 +3393,7 @@ public actor DsmChatRepository: ChatRepository {
         }
     }
 
-    private func makeConversation(
+    func makeConversation(
         from value: ChatJSON,
         userNames: [String: String],
         currentUserID: String?
@@ -3483,6 +3504,7 @@ public actor DsmChatRepository: ChatRepository {
             poll: poll,
             encryptionState: isEncrypted ? .locked : .notEncrypted,
             pinnedAt: pinnedAt,
+            isStarred: object.firstBool(for: ["is_star", "starred"]) ?? false,
             kind: object.firstString(for: ["type"]).map { ChatMessageKind(rawValue: $0) ?? .unknown },
             threadID: object.firstString(for: ["thread_id"]).flatMap { $0 == "0" ? nil : $0 },
             replyCount: object.firstInt(for: ["comment_count"]),
@@ -3539,6 +3561,7 @@ public actor DsmChatRepository: ChatRepository {
                 ?? L10n.string("shared.3c5a0fdbcf55aaa8"),
             allowsMultipleSelection: settings.firstBool(for: ["multiple", "allow_multiple"]) ?? false,
             isAnonymous: settings.firstBool(for: ["anonymous", "is_anonymous"]) ?? false,
+            allowsAddingOptions: settings.firstBool(for: ["add_option", "allow_add_option"]) ?? false,
             closesAt: settings.firstDouble(for: ["expire_at", "close_at", "closes_at"]).flatMap { $0 > 0 ? Self.date(from: $0) : nil },
             isClosed: pollObject.firstString(for: ["state"]).map { $0 != "open" }
                 ?? pollObject.firstBool(for: ["closed", "is_closed", "expired"]) ?? false,
@@ -3650,7 +3673,7 @@ public actor DsmChatRepository: ChatRepository {
         return message.senderID == cachedCurrentUserID
     }
 
-    private func rejectKnownEncryptedConversation(_ id: String) throws {
+    func rejectKnownEncryptedConversation(_ id: String) throws {
         if knownConversationsByID[id]?.isEncrypted == true {
             throw unsupported(L10n.string("chat.encrypted.description"))
         }
@@ -3823,7 +3846,7 @@ public actor DsmChatRepository: ChatRepository {
         capabilities[name]?.selectedVersion != nil
     }
 
-    private func supportsVersion(_ name: String, version: Int) -> Bool {
+    func supportsVersion(_ name: String, version: Int) -> Bool {
         guard let capability = capabilities[name], capability.selectedVersion != nil else { return false }
         return capability.minVersion <= version && capability.maxVersion >= version
     }
@@ -3918,7 +3941,7 @@ public actor DsmChatRepository: ChatRepository {
         return version
     }
 
-    private func mapChatError(_ error: DsmNetworkError) -> AppError {
+    func mapChatError(_ error: DsmNetworkError) -> AppError {
         if case .api(let code, let requestID) = error, code == 119 {
             return AppError(
                 category: .permissionDenied,
@@ -3931,11 +3954,11 @@ public actor DsmChatRepository: ChatRepository {
         return DsmErrorMapper.map(error)
     }
 
-    private func unsupported(_ message: String) -> AppError {
+    func unsupported(_ message: String) -> AppError {
         AppError(category: .apiUnavailable, isRetryable: false, safeUserMessage: message)
     }
 
-    private func invalidChatResponse() -> AppError {
+    func invalidChatResponse() -> AppError {
         AppError(
             category: .invalidResponse,
             isRetryable: false,
@@ -4004,7 +4027,7 @@ private final class ChatAttachmentSubmissionState: @unchecked Sendable {
 }
 
 /// 用于兼容 Chat Server 不同版本返回字段的最小动态 JSON 类型。
-private indirect enum ChatJSON: Decodable, Sendable {
+indirect enum ChatJSON: Decodable, Sendable {
     case object([String: ChatJSON])
     case array([ChatJSON])
     case string(String)
@@ -4074,7 +4097,7 @@ private struct ChatUploadError: Decodable, Sendable {
     let code: Int
 }
 
-private extension Dictionary where Key == String, Value == ChatJSON {
+extension Dictionary where Key == String, Value == ChatJSON {
     func array(for key: String) -> [ChatJSON] {
         guard case .array(let value)? = self[key] else { return [] }
         return value

@@ -89,10 +89,11 @@ final class ServiceManagementModel {
     private var isRefreshingDownloads = false
     private var downloadsRevision = 0
     private(set) var containers: ContainerManagerSnapshot?
+    var containerStatsByName: [String: ContainerLiveStat] = [:]
     private(set) var virtualMachines: VirtualMachineManagerSnapshot?
     private(set) var isLoading = false
     private(set) var isPerformingAction = false
-    private var enabledModules = Set(Module.allCases)
+    var enabledModules = Set(Module.allCases)
     private var consoleGeneration = UUID()
     @ObservationIgnored private var consoleSessions: [UUID: VirtualMachineConsoleSession] = [:]
     @ObservationIgnored private var consoleWindows: [UUID: @MainActor () -> Void] = [:]
@@ -114,7 +115,7 @@ final class ServiceManagementModel {
     var virtualMachineNetworkSelection: Set<String> = []
     var virtualMachineImageSelection: Set<String> = []
 
-    @ObservationIgnored private let repository: any ServiceManagementRepository
+    @ObservationIgnored let repository: any ServiceManagementRepository
     @ObservationIgnored let imagePulls: ContainerImagePullModel
     @ObservationIgnored private let fileRepository: (any FileRepository)?
     @ObservationIgnored private var loadedModules: Set<Module> = []
@@ -256,6 +257,10 @@ final class ServiceManagementModel {
 
     func loadDownloadDestinationFolders(in path: String?) async throws -> [FileItem] {
         guard enabledModules.contains(.downloads) else { throw CancellationError() }
+        return try await loadNasItems(in: path, foldersOnly: true)
+    }
+
+    func loadNasItems(in path: String?, foldersOnly: Bool) async throws -> [FileItem] {
         guard let fileRepository else {
             throw AppError(
                 category: .apiUnavailable,
@@ -264,7 +269,7 @@ final class ServiceManagementModel {
             )
         }
 
-        var folders: [FileItem] = []
+        var items: [FileItem] = []
         var offset = 0
         while true {
             let page = if let path {
@@ -272,15 +277,20 @@ final class ServiceManagementModel {
             } else {
                 try await fileRepository.listShares(offset: offset, limit: 500)
             }
-            folders.append(contentsOf: page.items.filter(\.isDirectory))
+            if foldersOnly {
+                items.append(contentsOf: page.items.filter(\.isDirectory))
+            } else {
+                items.append(contentsOf: page.items)
+            }
             guard page.hasMore else { break }
             let nextOffset = page.offset + page.items.count
             guard nextOffset > offset else { break }
             offset = nextOffset
         }
 
-        return folders.sorted {
-            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        return items.sorted { lhs, rhs in
+            if lhs.isDirectory != rhs.isDirectory { return lhs.isDirectory }
+            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
         }
     }
 
@@ -517,8 +527,29 @@ final class ServiceManagementModel {
             return false
         }
         let ids = confirmedIDs ?? Array(virtualMachineSelection)
+        let unverifiedMessage = L10n.string("virtual-machine.power.unverified")
+        let supportsTransitionPolling = action == .shutdown || action == .powerOn || action == .powerOff
         return await perform(module: .virtualMachines, success: virtualMachineActionMessage(action)) {
-            try await self.repository.controlVirtualMachines(ids: ids, action: action)
+            do {
+                try await self.repository.controlVirtualMachines(ids: ids, action: action)
+            } catch let error as AppError where supportsTransitionPolling && error.safeUserMessage == unverifiedMessage {
+                // 正常关机或开机属于异步系统操作，指令已被 NAS 接受，短暂轮询只读状态等待过渡完成，不重复发送电源指令。
+                for _ in 0..<20 {
+                    try await Task.sleep(for: .milliseconds(1500))
+                    try Task.checkCancellation()
+                    do {
+                        try await self.repository.controlVirtualMachines(ids: ids, action: action)
+                        return
+                    } catch let retryError as AppError where retryError.safeUserMessage == unverifiedMessage {
+                        continue
+                    }
+                }
+                throw AppError(
+                    category: .conflict,
+                    isRetryable: true,
+                    safeUserMessage: L10n.string("virtual-machine.power.inProgress")
+                )
+            }
         }
     }
 
@@ -654,7 +685,7 @@ final class ServiceManagementModel {
         return succeeded
     }
 
-    private func perform(
+    func perform(
         module: Module,
         success: String,
         operation: () async throws -> Void
@@ -764,7 +795,7 @@ final class ServiceManagementModel {
         }
     }
 
-    private func show(_ error: Error) {
+    func show(_ error: Error) {
         if let error = error as? AppError {
             message = error.safeUserMessage
         } else {

@@ -62,6 +62,7 @@ final class ChatWorkspaceModel {
     @ObservationIgnored private var notificationBaseline: [String: Date]?
     @ObservationIgnored private var readSyncInFlight: Set<String> = []
     @ObservationIgnored private var synchronizedReadThrough: [String: Date] = [:]
+    @ObservationIgnored private var synchronizedUnreadActivity: [String: Date] = [:]
     struct EditingDraft {
         let original: ChatMessage
         let text: String
@@ -510,9 +511,13 @@ final class ChatWorkspaceModel {
     func synchronizeVisibleReadState() async {
         guard isModuleEnabled, isChatVisible, isChatWindowActive, isConversationAtBottom,
               availability.supportedFeatures.contains(.readSynchronization),
-              let id = selectedConversationID, selectedConversation?.isEncrypted == false,
-              let latest = messages.last(where: { $0.deliveryState == .sent }), latest.id == visibleMessageID,
-              latest.sentAt > (synchronizedReadThrough[id] ?? .distantPast),
+              let id = selectedConversationID, let conversation = selectedConversation,
+              conversation.isEncrypted == false,
+              let latest = messages.last(where: { $0.deliveryState == .sent }), latest.id == visibleMessageID else { return }
+        let activityMarker = conversation.lastActivityAt ?? latest.sentAt
+        let hasNewVisible = latest.sentAt > (synchronizedReadThrough[id] ?? .distantPast)
+        let hasRemainingUnread = conversation.unreadCount > 0 && activityMarker != synchronizedUnreadActivity[id]
+        guard hasNewVisible || hasRemainingUnread,
               readSyncInFlight.insert(id).inserted else { return }
         let through = latest.sentAt
         defer { readSyncInFlight.remove(id) }
@@ -520,6 +525,7 @@ final class ChatWorkspaceModel {
             let updated = try await repository.markRead(conversationID: id, through: through)
             guard isModuleEnabled, updated.id == id else { return }
             synchronizedReadThrough[id] = through
+            synchronizedUnreadActivity[id] = updated.lastActivityAt ?? activityMarker
             if let index = conversations.firstIndex(where: { $0.id == id }) { conversations[index] = updated }
             if selectedConversationID == id, updated.unreadCount == 0 { newMessageCount = 0 }
         } catch {
@@ -573,6 +579,148 @@ final class ChatWorkspaceModel {
             discardTemporaryMedia(stale)
         }
         attachmentsByConversationID[conversationID] = urls.isEmpty ? nil : urls
+    }
+
+    func appendAttachments(_ urls: [URL], for conversationID: String) {
+        let current = attachmentsByConversationID[conversationID] ?? []
+        var merged = current
+        for url in urls where !merged.contains(url) {
+            merged.append(url)
+        }
+        attachmentsByConversationID[conversationID] = merged.isEmpty ? nil : merged
+    }
+
+    func removeAttachment(_ url: URL, for conversationID: String) {
+        var current = attachmentsByConversationID[conversationID] ?? []
+        current.removeAll { $0 == url }
+        discardTemporaryMedia(url)
+        attachmentsByConversationID[conversationID] = current.isEmpty ? nil : current
+    }
+
+    var starredMessages: [ChatMessage] {
+        messages.filter { $0.isStarred && $0.deliveryState == .sent }
+    }
+
+    func setMessageStarred(_ message: ChatMessage, isStarred: Bool) async -> Bool {
+        guard canUseSelectedConversation, !isPerformingAction else { return false }
+        isPerformingAction = true
+        defer { isPerformingAction = false }
+        do {
+            let updated = try await repository.setMessageStarred(message, isStarred: isStarred)
+            if let index = messages.firstIndex(where: { $0.id == updated.id }) {
+                messages[index] = updated
+            }
+            showToast(
+                isStarred ? L10n.string("chat.star.added") : L10n.string("chat.star.removed"),
+                icon: isStarred ? "star.fill" : "star.slash"
+            )
+            return true
+        } catch {
+            show(error)
+            return false
+        }
+    }
+
+    func loadPublicChannels() async throws -> [ChatPublicChannel] {
+        try await repository.listPublicChannels()
+    }
+
+    func createPublicChannel(name: String, purpose: String) async -> Bool {
+        guard !isPerformingAction else { return false }
+        isPerformingAction = true
+        defer { isPerformingAction = false }
+        do {
+            let created = try await repository.createPublicChannel(name: name, purpose: purpose)
+            await reload()
+            await selectConversation(id: created.id)
+            showToast(L10n.string("chat.channel.public.created"), icon: "number")
+            return true
+        } catch {
+            show(error)
+            return false
+        }
+    }
+
+    func joinPublicChannel(id: String) async -> Bool {
+        guard !isPerformingAction else { return false }
+        isPerformingAction = true
+        defer { isPerformingAction = false }
+        do {
+            let joined = try await repository.joinPublicChannel(id: id)
+            await reload()
+            await selectConversation(id: joined.id)
+            showToast(L10n.string("chat.channel.public.joined"), icon: "checkmark.circle.fill")
+            return true
+        } catch {
+            show(error)
+            return false
+        }
+    }
+
+    func inviteChannelMembers(conversationID: String, userIDs: [String]) async -> Bool {
+        guard !isPerformingAction, !userIDs.isEmpty else { return false }
+        isPerformingAction = true
+        defer { isPerformingAction = false }
+        do {
+            try await repository.inviteChannelMembers(conversationID: conversationID, userIDs: userIDs)
+            await loadConversationMembers()
+            showToast(L10n.string("chat.channel.members.invited"), icon: "person.badge.plus")
+            return true
+        } catch {
+            show(error)
+            return false
+        }
+    }
+
+    func kickChannelMember(conversationID: String, userID: String) async -> Bool {
+        guard !isPerformingAction else { return false }
+        isPerformingAction = true
+        defer { isPerformingAction = false }
+        do {
+            try await repository.kickChannelMember(conversationID: conversationID, userID: userID)
+            await loadConversationMembers()
+            showToast(L10n.string("chat.channel.members.removed"), icon: "person.badge.minus")
+            return true
+        } catch {
+            show(error)
+            return false
+        }
+    }
+
+    func loadChannelPreferences(conversationID: String) async throws -> ChatChannelPreferences {
+        try await repository.loadChannelPreferences(conversationID: conversationID)
+    }
+
+    func saveChannelPreferences(_ preferences: ChatChannelPreferences) async -> Bool {
+        guard !isPerformingAction else { return false }
+        isPerformingAction = true
+        defer { isPerformingAction = false }
+        do {
+            try await repository.saveChannelPreferences(preferences)
+            showToast(L10n.string("chat.channel.settings.saved"), icon: "checkmark.circle.fill")
+            return true
+        } catch {
+            show(error)
+            return false
+        }
+    }
+
+    func loadUserPreferences() async throws -> ChatUserPreferences {
+        try await repository.loadUserPreferences()
+    }
+
+    func saveUserPreferences(_ preferences: ChatUserPreferences) async -> Bool {
+        guard !isPerformingAction else { return false }
+        isPerformingAction = true
+        defer { isPerformingAction = false }
+        do {
+            try await repository.saveUserPreferences(preferences)
+            showToast(L10n.string("chat.preferences.saved"), icon: "checkmark.circle.fill")
+            return true
+        } catch {
+            show(error)
+            return false
+        }
     }
 
     func isAwaitingMessageConfirmation(_ id: String) -> Bool {
@@ -1427,18 +1575,29 @@ final class ChatWorkspaceModel {
         question: String,
         options: [String],
         allowsMultipleSelection: Bool,
-        isAnonymous: Bool
+        isAnonymous: Bool,
+        allowsAddingOptions: Bool = false,
+        closesAt: Date? = nil
     ) async -> Bool {
         guard canCreatePoll, !isPerformingAction,
               let conversationID = selectedConversationID else { return false }
         let draft: ChatPollDraft
         do {
-            let input = try ChatPollDraft(conversationID: conversationID, question: question, options: options,
-                                         allowsMultipleSelection: allowsMultipleSelection, isAnonymous: isAnonymous)
+            let input = try ChatPollDraft(
+                conversationID: conversationID,
+                question: question,
+                options: options,
+                allowsMultipleSelection: allowsMultipleSelection,
+                isAnonymous: isAnonymous,
+                allowsAddingOptions: allowsAddingOptions,
+                closesAt: closesAt
+            )
             if let pending = pendingPollDrafts[conversationID] {
                 guard pending.question == input.question, pending.options == input.options,
                       pending.allowsMultipleSelection == input.allowsMultipleSelection,
-                      pending.isAnonymous == input.isAnonymous else {
+                      pending.isAnonymous == input.isAnonymous,
+                      pending.allowsAddingOptions == input.allowsAddingOptions,
+                      pending.closesAt == input.closesAt else {
                     statusIsError = true
                     statusMessage = L10n.string("chat.poll.unconfirmed")
                     return false
@@ -1473,6 +1632,25 @@ final class ChatWorkspaceModel {
               expectedConversationID == nil || expectedConversationID == selectedConversationID,
               canUseSelectedConversation else { return false }
         guard attachmentURLs.isEmpty ? canSendText : canSendAttachments else { return false }
+        if attachmentURLs.count > 1 {
+            draftsByConversationID[selectedConversationID] = nil
+            attachmentsByConversationID[selectedConversationID] = nil
+            var allSucceeded = true
+            for (index, url) in attachmentURLs.enumerated() {
+                let itemText = index == 0 ? text : nil
+                let sent = await sendSingleMessage(text: itemText, attachmentURLs: [url], conversationID: selectedConversationID)
+                if !sent { allSucceeded = false }
+            }
+            return allSucceeded
+        }
+        return await sendSingleMessage(text: text, attachmentURLs: attachmentURLs, conversationID: selectedConversationID)
+    }
+
+    private func sendSingleMessage(
+        text: String?,
+        attachmentURLs: [URL],
+        conversationID selectedConversationID: String
+    ) async -> Bool {
         let draft: ChatMessageDraft
         do {
             draft = try ChatMessageDraft(

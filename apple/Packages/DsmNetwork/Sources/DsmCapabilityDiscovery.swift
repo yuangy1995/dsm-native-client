@@ -20,6 +20,9 @@ public enum DsmAPIName {
     public static let fileStationExtract = "SYNO.FileStation.Extract"
     public static let fileStationSearch = "SYNO.FileStation.Search"
     public static let fileStationMD5 = "SYNO.FileStation.MD5"
+    public static let fileStationPropertyCompressSize = "SYNO.FileStation.Property.CompressSize"
+    public static let fileStationSearchHistory = "SYNO.FileStation.Search.History"
+    public static let coreRecycleBin = "SYNO.Core.RecycleBin"
     /// File Station 官方目录大小任务；固定使用 v2 的 start/status/stop 工作流。
     public static let fileStationDirSize = "SYNO.FileStation.DirSize"
     public static let fileStationFavorite = "SYNO.FileStation.Favorite"
@@ -54,8 +57,12 @@ public enum DsmAPIName {
     public static let chatChannelAnonymous = "SYNO.Chat.Channel.Anonymous"
     /// Synology Chat 会话成员内部接口；用于读取当前账号可见的群成员。
     public static let chatChannelMember = "SYNO.Chat.Channel.Member"
+    /// Synology Chat 频道偏好内部接口。
+    public static let chatChannelPreference = "SYNO.Chat.Channel.Preference"
     /// Synology Chat 用户目录内部接口。
     public static let chatUser = "SYNO.Chat.User"
+    /// Synology Chat 用户偏好内部接口。
+    public static let chatUserPreference = "SYNO.Chat.User.Preference"
     /// Synology Chat 用户头像内部接口；仅用于读取当前账号可见的头像。
     public static let chatUserAvatar = "SYNO.Chat.User.Avatar"
     /// Synology Chat 消息内部接口。
@@ -85,6 +92,16 @@ public enum DsmAPIName {
     public static let downloadStation2Statistic = "SYNO.DownloadStation2.Task.Statistic"
     public static let downloadStation2Location = "SYNO.DownloadStation2.Settings.Location"
     public static let downloadStation2RSSFeed = "SYNO.DownloadStation2.RSS.Feed"
+    public static let downloadStation2RSSFilter = "SYNO.DownloadStation2.RSS.Filter"
+    public static let downloadStation2TaskBT = "SYNO.DownloadStation2.Task.BT"
+    public static let downloadStation2TaskBTFile = "SYNO.DownloadStation2.Task.BT.File"
+    public static let downloadStation2TaskBTTracker = "SYNO.DownloadStation2.Task.BT.Tracker"
+    public static let downloadStation2SettingsBT = "SYNO.DownloadStation2.Settings.BT"
+    public static let downloadStation2SettingsAutoExtraction = "SYNO.DownloadStation2.Settings.AutoExtraction"
+    public static let downloadStation2SettingsScheduler = "SYNO.DownloadStation2.Settings.Scheduler"
+    public static let downloadStation2SettingsFtpHttp = "SYNO.DownloadStation2.Settings.FtpHttp"
+    public static let downloadStation2SettingsRss = "SYNO.DownloadStation2.Settings.Rss"
+    public static let downloadStation2SettingsBTSearch = "SYNO.DownloadStation2.Settings.BTSearch"
     // Virtual Machine Manager 公开接口。
     public static let virtualizationAPIGuest = "SYNO.Virtualization.API.Guest"
     public static let virtualizationAPIGuestAction = "SYNO.Virtualization.API.Guest.Action"
@@ -103,9 +120,15 @@ public enum DsmAPIName {
     public static let virtualizationRepo = "SYNO.Virtualization.Repo"
     public static let virtualizationNetwork = "SYNO.Virtualization.Network"
     public static let virtualizationProtectionPlan = "SYNO.Virtualization.GuestProtect.Plan"
+    public static let virtualizationProtectionSnap = "SYNO.Virtualization.GuestProtect.Snap"
+    public static let virtualizationProtectionPolicy = "SYNO.Virtualization.GuestProtect.Policy"
+    public static let virtualizationSharingVNC = "SYNO.Virtualization.Sharing.VNC"
     public static let virtualizationLog = "SYNO.Virtualization.Log"
     // Container Manager 仅有内部接口，必须逐项能力发现。
     public static let dockerContainer = "SYNO.Docker.Container"
+    public static let dockerContainerLog = "SYNO.Docker.Container.Log"
+    public static let dockerContainerProfile = "SYNO.Docker.Container.Profile"
+    public static let dockerContainerResource = "SYNO.Docker.Container.Resource"
     public static let dockerImage = "SYNO.Docker.Image"
     public static let dockerRegistry = "SYNO.Docker.Registry"
     public static let dockerNetwork = "SYNO.Docker.Network"
@@ -210,6 +233,22 @@ public enum DsmAPIName {
     public static let coreSecurityFirewallConf = "SYNO.Core.Security.Firewall.Conf"
     public static let coreSecurityFirewallProfileApply =
         "SYNO.Core.Security.Firewall.Profile.Apply"
+    /// DSM 控制面板扩展内部接口：共享文件夹、反向代理、证书、安全规则、网络与健康状态。
+    public static let coreShare = "SYNO.Core.Share"
+    public static let coreAppPortalReverseProxy = "SYNO.Core.AppPortal.ReverseProxy"
+    public static let coreSecurityAutoBlockRules = "SYNO.Core.Security.AutoBlock.Rules"
+    public static let coreSecurityFirewallProfile = "SYNO.Core.Security.Firewall.Profile"
+    public static let coreSecurityDSM = "SYNO.Core.Security.DSM"
+    public static let coreCertificateCRT = "SYNO.Core.Certificate.CRT"
+    public static let coreNetwork = "SYNO.Core.Network"
+    public static let coreGroupMember = "SYNO.Core.Group.Member"
+    public static let storageSmartScheduler = "SYNO.Storage.CGI.Smart.Scheduler"
+    public static let resourceMonitorSetting = "SYNO.ResourceMonitor.Setting"
+    public static let coreFileHandle = "SYNO.Core.FileHandle"
+    public static let logCenterLog = "SYNO.LogCenter.Log"
+    public static let coreMediaIndexing = "SYNO.Core.MediaIndexing"
+    public static let coreSystemHealth = "SYNO.Core.System.SystemHealth"
+    public static let coreServicePortInfo = "SYNO.Core.Service.PortInfo"
 }
 
 private struct CapabilityPayload: Decodable, Sendable {
@@ -254,6 +293,9 @@ public struct DsmCapabilityDiscovery: Sendable {
         DsmAPIName.fileStationExtract,
         DsmAPIName.fileStationSearch,
         DsmAPIName.fileStationMD5,
+        DsmAPIName.fileStationPropertyCompressSize,
+        DsmAPIName.fileStationSearchHistory,
+        DsmAPIName.coreRecycleBin,
         DsmAPIName.fileStationDirSize,
         DsmAPIName.fileStationFavorite,
         DsmAPIName.fileStationSharing,
@@ -279,7 +321,9 @@ public struct DsmCapabilityDiscovery: Sendable {
         DsmAPIName.chatChannelNamed,
         DsmAPIName.chatChannelAnonymous,
         DsmAPIName.chatChannelMember,
+        DsmAPIName.chatChannelPreference,
         DsmAPIName.chatUser,
+        DsmAPIName.chatUserPreference,
         DsmAPIName.chatUserAvatar,
         DsmAPIName.chatPost,
         DsmAPIName.chatPostFile,
@@ -300,6 +344,16 @@ public struct DsmCapabilityDiscovery: Sendable {
         DsmAPIName.downloadStation2Statistic,
         DsmAPIName.downloadStation2Location,
         DsmAPIName.downloadStation2RSSFeed,
+        DsmAPIName.downloadStation2RSSFilter,
+        DsmAPIName.downloadStation2TaskBT,
+        DsmAPIName.downloadStation2TaskBTFile,
+        DsmAPIName.downloadStation2TaskBTTracker,
+        DsmAPIName.downloadStation2SettingsBT,
+        DsmAPIName.downloadStation2SettingsAutoExtraction,
+        DsmAPIName.downloadStation2SettingsScheduler,
+        DsmAPIName.downloadStation2SettingsFtpHttp,
+        DsmAPIName.downloadStation2SettingsRss,
+        DsmAPIName.downloadStation2SettingsBTSearch,
         DsmAPIName.virtualizationAPIGuest,
         DsmAPIName.virtualizationAPIGuestAction,
         DsmAPIName.virtualizationAPIGuestImage,
@@ -316,8 +370,14 @@ public struct DsmCapabilityDiscovery: Sendable {
         DsmAPIName.virtualizationRepo,
         DsmAPIName.virtualizationNetwork,
         DsmAPIName.virtualizationProtectionPlan,
+        DsmAPIName.virtualizationProtectionSnap,
+        DsmAPIName.virtualizationProtectionPolicy,
+        DsmAPIName.virtualizationSharingVNC,
         DsmAPIName.virtualizationLog,
         DsmAPIName.dockerContainer,
+        DsmAPIName.dockerContainerLog,
+        DsmAPIName.dockerContainerProfile,
+        DsmAPIName.dockerContainerResource,
         DsmAPIName.dockerImage,
         DsmAPIName.dockerRegistry,
         DsmAPIName.dockerNetwork,
@@ -383,7 +443,22 @@ public struct DsmCapabilityDiscovery: Sendable {
         DsmAPIName.coreExternalDeviceUPS,
         DsmAPIName.coreSecurityFirewall,
         DsmAPIName.coreSecurityFirewallConf,
-        DsmAPIName.coreSecurityFirewallProfileApply
+        DsmAPIName.coreSecurityFirewallProfileApply,
+        DsmAPIName.coreShare,
+        DsmAPIName.coreAppPortalReverseProxy,
+        DsmAPIName.coreSecurityAutoBlockRules,
+        DsmAPIName.coreSecurityFirewallProfile,
+        DsmAPIName.coreSecurityDSM,
+        DsmAPIName.coreCertificateCRT,
+        DsmAPIName.coreNetwork,
+        DsmAPIName.coreGroupMember,
+        DsmAPIName.storageSmartScheduler,
+        DsmAPIName.resourceMonitorSetting,
+        DsmAPIName.coreFileHandle,
+        DsmAPIName.logCenterLog,
+        DsmAPIName.coreMediaIndexing,
+        DsmAPIName.coreSystemHealth,
+        DsmAPIName.coreServicePortInfo
     ] + SynologyPhotosRepository.discoveryAPIs
 
     private let client: DsmAPIClient
@@ -484,6 +559,9 @@ public struct DsmCapabilityDiscovery: Sendable {
         DsmAPIName.fileStationExtract: 2...2,
         DsmAPIName.fileStationSearch: 1...2,
         DsmAPIName.fileStationMD5: 1...2,
+        DsmAPIName.fileStationPropertyCompressSize: 1...1,
+        DsmAPIName.fileStationSearchHistory: 1...1,
+        DsmAPIName.coreRecycleBin: 1...1,
         DsmAPIName.fileStationDirSize: 2...2,
         DsmAPIName.fileStationFavorite: 1...2,
         DsmAPIName.fileStationSharing: 1...3,
@@ -510,7 +588,9 @@ public struct DsmCapabilityDiscovery: Sendable {
         DsmAPIName.chatChannelNamed: 1...1,
         DsmAPIName.chatChannelAnonymous: 1...2,
         DsmAPIName.chatChannelMember: 1...1,
+        DsmAPIName.chatChannelPreference: 1...3,
         DsmAPIName.chatUser: 1...3,
+        DsmAPIName.chatUserPreference: 1...4,
         DsmAPIName.chatUserAvatar: 1...1,
         DsmAPIName.chatPost: 1...8,
         DsmAPIName.chatPostFile: 1...2,
@@ -531,6 +611,16 @@ public struct DsmCapabilityDiscovery: Sendable {
         DsmAPIName.downloadStation2Statistic: 1...1,
         DsmAPIName.downloadStation2Location: 1...1,
         DsmAPIName.downloadStation2RSSFeed: 1...1,
+        DsmAPIName.downloadStation2RSSFilter: 1...1,
+        DsmAPIName.downloadStation2TaskBT: 1...2,
+        DsmAPIName.downloadStation2TaskBTFile: 1...2,
+        DsmAPIName.downloadStation2TaskBTTracker: 1...2,
+        DsmAPIName.downloadStation2SettingsBT: 1...1,
+        DsmAPIName.downloadStation2SettingsAutoExtraction: 1...1,
+        DsmAPIName.downloadStation2SettingsScheduler: 1...1,
+        DsmAPIName.downloadStation2SettingsFtpHttp: 1...1,
+        DsmAPIName.downloadStation2SettingsRss: 1...1,
+        DsmAPIName.downloadStation2SettingsBTSearch: 1...1,
         DsmAPIName.virtualizationAPIGuest: 1...1,
         DsmAPIName.virtualizationAPIGuestAction: 1...1,
         DsmAPIName.virtualizationAPIGuestImage: 1...1,
@@ -547,8 +637,14 @@ public struct DsmCapabilityDiscovery: Sendable {
         DsmAPIName.virtualizationRepo: 1...2,
         DsmAPIName.virtualizationNetwork: 1...2,
         DsmAPIName.virtualizationProtectionPlan: 1...2,
+        DsmAPIName.virtualizationProtectionSnap: 1...1,
+        DsmAPIName.virtualizationProtectionPolicy: 1...1,
+        DsmAPIName.virtualizationSharingVNC: 1...1,
         DsmAPIName.virtualizationLog: 1...1,
         DsmAPIName.dockerContainer: 1...1,
+        DsmAPIName.dockerContainerLog: 1...1,
+        DsmAPIName.dockerContainerProfile: 1...1,
+        DsmAPIName.dockerContainerResource: 1...1,
         DsmAPIName.dockerImage: 1...1,
         DsmAPIName.dockerRegistry: 1...1,
         DsmAPIName.dockerNetwork: 1...1,
@@ -617,6 +713,21 @@ public struct DsmCapabilityDiscovery: Sendable {
         DsmAPIName.coreExternalDeviceUPS: 1...1,
         DsmAPIName.coreSecurityFirewall: 1...1,
         DsmAPIName.coreSecurityFirewallConf: 1...1,
-        DsmAPIName.coreSecurityFirewallProfileApply: 1...1
+        DsmAPIName.coreSecurityFirewallProfileApply: 1...1,
+        DsmAPIName.coreShare: 1...1,
+        DsmAPIName.coreAppPortalReverseProxy: 1...1,
+        DsmAPIName.coreSecurityAutoBlockRules: 1...1,
+        DsmAPIName.coreSecurityFirewallProfile: 1...1,
+        DsmAPIName.coreSecurityDSM: 1...5,
+        DsmAPIName.coreCertificateCRT: 1...1,
+        DsmAPIName.coreNetwork: 1...2,
+        DsmAPIName.coreGroupMember: 1...1,
+        DsmAPIName.storageSmartScheduler: 1...1,
+        DsmAPIName.resourceMonitorSetting: 1...1,
+        DsmAPIName.coreFileHandle: 1...1,
+        DsmAPIName.logCenterLog: 1...2,
+        DsmAPIName.coreMediaIndexing: 1...1,
+        DsmAPIName.coreSystemHealth: 1...1,
+        DsmAPIName.coreServicePortInfo: 1...1
     ]
 }

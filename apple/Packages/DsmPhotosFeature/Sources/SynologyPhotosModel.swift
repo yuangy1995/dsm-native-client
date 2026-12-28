@@ -229,6 +229,12 @@ public final class SynologyPhotosModel {
     /// 当前预览的即时显示角度；保存确认与原件信息仍由操作结果决定。
     public private(set) var previewRotationDegrees = 0
     public private(set) var previewSource: MediaStreamSource?
+    public private(set) var previewVideoQualities: [SynologyPhotoVideoQualityOption] = []
+    public private(set) var selectedVideoQualityKey: String?
+    public private(set) var searchSuggestions: [SynologyPhotoSearchSuggestion] = []
+    public var slideshowIntervalSeconds: Double = 3.0
+    public var slideshowShuffled = false
+    @ObservationIgnored private var searchSuggestionTask: Task<Void, Never>?
     public private(set) var previewError: String?
     public private(set) var isPreparingPreview = false
     private var similarUndoMutations: [SynologyPhotosMutation] = []
@@ -359,6 +365,11 @@ public final class SynologyPhotosModel {
     }
     public private(set) var selectedPhotoIDs: Set<SynologyPhotoID> = []
     public var isSelecting = false
+    /// 仅在用户主动多选（勾选角标、框选或选中多项）时显示批量选择栏与勾选徽章，避免单击单张照片跳出多选界面。
+    public var isExplicitMultiSelect = false
+    public var showsMultiSelectionChrome: Bool {
+        isExplicitMultiSelect || selectedItemCount >= 2 || !selectedFolderIDs.isEmpty
+    }
     public var thumbnailSize: PhotoThumbnailSize = .medium
     @ObservationIgnored private var selectionAnchorID: SynologyPhotoID?
     public var deletionError: String?
@@ -435,6 +446,7 @@ public final class SynologyPhotosModel {
     @ObservationIgnored private var slideshowHasMore = false
     @ObservationIgnored private var slideshowVideoFinished = false
     @ObservationIgnored private let slideshowDelay: @Sendable () async throws -> Void
+    @ObservationIgnored private let usesCustomSlideshowDelay: Bool
     @ObservationIgnored private let saveMessageDelay: @Sendable () async throws -> Void
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var saveMessageDismissTask: Task<Void, Never>?
@@ -447,14 +459,15 @@ public final class SynologyPhotosModel {
          deletionReviewDelay: @escaping @Sendable (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) },
          previewConversionSupport: SynologyPhotoPreviewConversionSupport? = nil,
          saveMessageDelay: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(3)) },
-         slideshowDelay: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(3)) }) {
+         slideshowDelay: (@Sendable () async throws -> Void)? = nil) {
         self.previewConversionSupport = previewConversionSupport ?? .init(
             hevc: (CGImageSourceCopyTypeIdentifiers() as? [String])?.contains(UTType.heic.identifier) == true,
             vc1: false, video: AVAssetExportSession.allExportPresets().contains(AVAssetExportPresetHighestQuality))
         self.repository = repository
         self.pageSize = pageSize
         self.deletionReviewDelay = deletionReviewDelay
-        self.slideshowDelay = slideshowDelay
+        self.usesCustomSlideshowDelay = slideshowDelay != nil
+        self.slideshowDelay = slideshowDelay ?? { try await Task.sleep(for: .seconds(3)) }
         self.saveMessageDelay = saveMessageDelay
     }
 
@@ -1463,6 +1476,8 @@ public final class SynologyPhotosModel {
         previewData = nil
         previewRotationDegrees = 0
         previewSource = nil
+        previewVideoQualities = []
+        selectedVideoQualityKey = nil
         previewError = nil
         isPreparingPreview = true
         previewTask = Task { [weak self] in
@@ -1474,9 +1489,18 @@ public final class SynologyPhotosModel {
                 guard current == self.previewGeneration, !Task.isCancelled else { return }
                 self.previewPhoto = detail
                 if detail.mediaType == "video" || (detail.canPlayMotion && playMotion) {
-                    let source = try await service.videoSource(for: detail)
+                    let qualities = (try? await service.videoQualities(for: detail)) ?? []
                     guard current == self.previewGeneration, !Task.isCancelled else { return }
-                    self.previewSource = source
+                    if !qualities.isEmpty {
+                        self.previewVideoQualities = qualities
+                        let preferred = qualities.first { $0.qualityKey == "orig_h264" || $0.qualityKey == "high" } ?? qualities[0]
+                        self.selectedVideoQualityKey = preferred.qualityKey
+                        self.previewSource = preferred.source
+                    } else {
+                        let source = try await service.videoSource(for: detail)
+                        guard current == self.previewGeneration, !Task.isCancelled else { return }
+                        self.previewSource = source
+                    }
                 } else {
                     let data = try await service.previewImage(for: detail)
                     guard current == self.previewGeneration, !Task.isCancelled else { return }
@@ -1533,8 +1557,39 @@ public final class SynologyPhotosModel {
         previewData = nil
         previewRotationDegrees = 0
         previewSource = nil
+        previewVideoQualities = []
+        selectedVideoQualityKey = nil
         isPreparingPreview = false
         isPlayingMotion = false
+    }
+
+    public func selectVideoQuality(_ qualityKey: String) {
+        guard let option = previewVideoQualities.first(where: { $0.qualityKey == qualityKey }) else { return }
+        selectedVideoQualityKey = option.qualityKey
+        previewSource = option.source
+    }
+
+    public func updateSearchSuggestions(for keyword: String) {
+        searchSuggestionTask?.cancel()
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, isModuleEnabled, !isBrowsingBlocked else {
+            searchSuggestions = []
+            return
+        }
+        let space = selectedSpace
+        searchSuggestionTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(220))
+            guard let self, !Task.isCancelled else { return }
+            guard let service = try? self.service() else { return }
+            let results = (try? await service.searchSuggestions(keyword: trimmed, in: space)) ?? []
+            guard !Task.isCancelled, self.searchText.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed else { return }
+            self.searchSuggestions = results
+        }
+    }
+
+    public func clearSearchSuggestions() {
+        searchSuggestionTask?.cancel()
+        searchSuggestions = []
     }
 
     public func playMotion() {
@@ -1626,7 +1681,11 @@ public final class SynologyPhotosModel {
             // 视频按播放结束推进，不能用照片的三秒计时截断视频。
             guard self.previewSource == nil else { return }
             do {
-                try await self.slideshowDelay()
+                if self.usesCustomSlideshowDelay {
+                    try await self.slideshowDelay()
+                } else {
+                    try await Task.sleep(for: .seconds(max(1.0, self.slideshowIntervalSeconds)))
+                }
                 try Task.checkCancellation()
                 try await self.moveSlideshow(1)
                 guard !Task.isCancelled else { return }
@@ -1660,7 +1719,14 @@ public final class SynologyPhotosModel {
         }
         try Task.checkCancellation()
         guard isSlideshowPresented, !slideshowPhotos.isEmpty else { return }
-        let next = (index + direction + slideshowPhotos.count) % slideshowPhotos.count
+        let next: Int
+        if slideshowShuffled, direction > 0, slideshowPhotos.count > 1 {
+            var candidate = Int.random(in: 0..<slideshowPhotos.count)
+            if candidate == index { candidate = (index + 1) % slideshowPhotos.count }
+            next = candidate
+        } else {
+            next = (index + direction + slideshowPhotos.count) % slideshowPhotos.count
+        }
         slideshowVideoFinished = false
         slideshowMediaID = UUID()
         showPreview(slideshowPhotos[next], similarDetail: slideshowQuery == nil ? previewSimilarDetail : nil)
@@ -3935,20 +4001,22 @@ public final class SynologyPhotosModel {
 
     public func toggleFolderSelection(_ folder: SynologyPhotoCollection) {
         guard section == .folders, !isDeleting, !isManaging, collections.contains(folder), folder.space == selectedSpace else { return }
-        isSelecting = true
         if !selectedFolderIDs.insert(folder.id).inserted { selectedFolderIDs.remove(folder.id) }
+        isExplicitMultiSelect = selectedItemCount > 0
+        isSelecting = selectedItemCount > 0
     }
 
     public func selectLoadedItems() {
         guard !isDeleting, !isManaging else { return }
         guard section == .folders else { selectGroup(items); return }
         let photoIDs = Set(items.map(\.id)), folderIDs = Set(collections.map(\.id))
-        isSelecting = true
         if photoIDs.isSubset(of: selectedPhotoIDs), folderIDs.isSubset(of: selectedFolderIDs) {
             selectedPhotoIDs.subtract(photoIDs); selectedFolderIDs.subtract(folderIDs)
         } else {
             selectedPhotoIDs.formUnion(photoIDs); selectedFolderIDs.formUnion(folderIDs)
         }
+        isExplicitMultiSelect = selectedItemCount > 0
+        isSelecting = selectedItemCount > 0
     }
 
     public var selectedPhotos: [SynologyPhoto] { items.filter { selectedPhotoIDs.contains($0.id) } }
@@ -3969,6 +4037,8 @@ public final class SynologyPhotosModel {
             selectionAnchorID = photo.id
         }
         if !adding { selectedFolderIDs = [] }
+        if !adding && !extending { isExplicitMultiSelect = false }
+        else if selectedItemCount >= 2 { isExplicitMultiSelect = true }
         isSelecting = selectedItemCount > 0
     }
 
@@ -3978,6 +4048,7 @@ public final class SynologyPhotosModel {
         selectedPhotoIDs = ids.intersection(Set(items.map(\.id)))
         if !preservingFolders { selectedFolderIDs = [] }
         selectionAnchorID = items.first(where: { selectedPhotoIDs.contains($0.id) })?.id
+        isExplicitMultiSelect = selectedItemCount >= 2
         isSelecting = selectedItemCount > 0
     }
 
@@ -3996,18 +4067,21 @@ public final class SynologyPhotosModel {
             if !selectedPhotoIDs.insert(photo.id).inserted { selectedPhotoIDs.remove(photo.id) }
             selectionAnchorID = photo.id
         }
+        isExplicitMultiSelect = selectedItemCount > 0
+        isSelecting = selectedItemCount > 0
     }
 
     public func selectGroup(_ photos: [SynologyPhoto]) {
         guard !isDeleting, !isBrowsingBlocked else { return }
         let ids = Set(photos.map(\.id)).intersection(Set(items.map(\.id)))
-        isSelecting = true
         if ids.isSubset(of: selectedPhotoIDs) { selectedPhotoIDs.subtract(ids) }
         else { selectedPhotoIDs.formUnion(ids) }
+        isExplicitMultiSelect = selectedItemCount > 0
+        isSelecting = selectedItemCount > 0
     }
 
     public func clearSelection() {
-        selectedPhotoIDs = []; selectedFolderIDs = []; selectionAnchorID = nil; isSelecting = false
+        selectedPhotoIDs = []; selectedFolderIDs = []; selectionAnchorID = nil; isSelecting = false; isExplicitMultiSelect = false
     }
 
     public func configureDeletionRecovery(_ store: PhotoDeletionRecoveryStore?) {

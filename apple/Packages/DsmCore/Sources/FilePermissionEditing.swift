@@ -63,14 +63,16 @@ public struct FilePermissionChange: Equatable, Sendable {
     public let owner: FileStationPrincipal?
     public let group: FileStationPrincipal?
     public let recursive: Bool
+    public let inherited: Bool?
     public let confirmedScope: Bool
     public let confirmedOwner: Bool
     public let confirmedAccessRemoval: Bool
     public init(baseline: FilePermissionSnapshot, explicitRules: [FileACLRule]? = nil, posixMode: String? = nil,
                 owner: FileStationPrincipal? = nil, group: FileStationPrincipal? = nil, recursive: Bool = false,
+                inherited: Bool? = nil,
                 confirmedScope: Bool, confirmedOwner: Bool, confirmedAccessRemoval: Bool) {
         self.baseline = baseline; self.explicitRules = explicitRules; self.posixMode = posixMode
-        self.owner = owner; self.group = group; self.recursive = recursive
+        self.owner = owner; self.group = group; self.recursive = recursive; self.inherited = inherited
         self.confirmedScope = confirmedScope; self.confirmedOwner = confirmedOwner
         self.confirmedAccessRemoval = confirmedAccessRemoval
     }

@@ -1041,6 +1041,18 @@ public protocol FileRepository: Sendable {
     func reviewRemoteMountOperation(id: UUID) async throws -> RemoteMountOperation?
     func continueRemoteMountOperation(id: UUID, password: String, confirmed: Bool) async throws -> RemoteMountOperation?
     func abandonRemoteMountOperation(id: UUID, confirmed: Bool) async throws -> RemoteMountOperation?
+    func batchRename(items: [FileBatchRenameItem]) async throws -> [FileItem]
+    func calculateMultiPathSize(paths: [String]) async throws -> FileDirectorySizeSummary
+    func fileCompressedDiskSize(remotePath: String) async throws -> Int64?
+    func renameFavorite(path: String, newName: String) async throws
+    func clearBrokenFavorites() async throws
+    func replaceFavorites(_ items: [FavoriteLocation]) async throws
+    func listSearchHistory(offset: Int, limit: Int) async throws -> [FileSearchHistoryEntry]
+    func deleteSearchHistory(pattern: String) async throws
+    func reconnectRemoteMount(mountPoint: String) async throws
+    func loadRecycleBinStatus() async throws -> FileRecycleBinStatus
+    func emptyRecycleBin(shareName: String?) async throws
+    func listFileTransferLogs(offset: Int, limit: Int) async throws -> FileTransferLogPage
 }
 
 public extension FileRepository {

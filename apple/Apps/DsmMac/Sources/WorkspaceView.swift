@@ -496,7 +496,10 @@ struct WorkspaceView: View {
                 locations: model.favorites,
                 emptyMessage: L10n.string("ui.827428ead1987b8a"),
                 onOpen: openLocation,
-                onRemove: { location in model.toggleFavorite(path: location.path, name: location.name) }
+                onRemove: { location in model.toggleFavorite(path: location.path, name: location.name) },
+                onRename: { location, newName in Task { await model.renameFavorite(location, to: newName) } },
+                onMove: { location, delta in Task { await model.moveFavorite(location, direction: delta) } },
+                onClearBroken: { Task { await model.clearBrokenFavorites() } }
             )
         case .recent:
             RecentLocationsView(
@@ -1018,7 +1021,7 @@ private struct SidebarView: View {
                     }
                     if model.isPhotosModuleEnabled {
                         moduleRow(.photos(.timeline), title: L10n.string("workspace.navigation.photos"), icon: "photo", expanded: $isPhotoManagementExpanded)
-                        if isPhotoManagementExpanded || model.section == .photos(.albums) {
+                        if isPhotoManagementExpanded || photoChildIsSelected {
                             childRow(.photos(.albums), title: PhotoWorkspacePage.albums.title, icon: PhotoWorkspacePage.albums.icon)
                             childRow(.photos(.folders), title: PhotoWorkspacePage.folders.title, icon: PhotoWorkspacePage.folders.icon)
                             childRow(.photos(.sharing), title: PhotoWorkspacePage.sharing.title, icon: PhotoWorkspacePage.sharing.icon)
@@ -1133,7 +1136,7 @@ private struct SidebarView: View {
             .accessibilityAddTraits(selected ? .isSelected : [])
             if let expanded {
                 let childIsSelected = (section == model.currentFileSection && fileChildIsSelected)
-                    || (section == .photos(.timeline) && model.section == .photos(.albums))
+                    || (section == .photos(.timeline) && photoChildIsSelected)
                     || (section == .containerManager(.overview) && containerChildIsSelected)
                     || (section == .virtualMachineManager(.machines) && virtualMachineChildIsSelected)
                 let isExpanded = expanded.wrappedValue || childIsSelected
@@ -1163,6 +1166,10 @@ private struct SidebarView: View {
     }
     private var fileChildIsSelected: Bool {
         [WorkspaceSection.favorites, .recent, .remoteLocations, .sharedLinks].contains(model.section)
+    }
+    private var photoChildIsSelected: Bool {
+        if case .photos(let page) = model.section { return page != .timeline }
+        return false
     }
     private var containerChildIsSelected: Bool {
         if case .containerManager(let pane) = model.section { return pane != .overview }
@@ -1237,13 +1244,19 @@ struct LocationCollectionView: View {
     let emptyMessage: String
     let onOpen: (String) -> Void
     var onRemove: ((FavoriteLocation) -> Void)? = nil
+    var onRename: ((FavoriteLocation, String) -> Void)? = nil
+    var onMove: ((FavoriteLocation, Int) -> Void)? = nil
+    var onClearBroken: (() -> Void)? = nil
+
+    @State private var renamingLocation: FavoriteLocation?
+    @State private var renameText = ""
 
     var body: some View {
         Group {
             if locations.isEmpty {
                 ContentUnavailableView(title, systemImage: "folder", description: Text(emptyMessage))
             } else {
-                List(locations) { location in
+                List(Array(locations.enumerated()), id: \.element.id) { index, location in
                     HStack {
                         Button {
                             onOpen(location.path)
@@ -1259,6 +1272,31 @@ struct LocationCollectionView: View {
                         }
                         .buttonStyle(.plain)
                         Spacer()
+                        if let onMove {
+                            Button {
+                                onMove(location, -1)
+                            } label: {
+                                Image(systemName: "arrow.up")
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(index == 0)
+                            .help(L10n.string("files.favorites.move_up"))
+                            Button {
+                                onMove(location, 1)
+                            } label: {
+                                Image(systemName: "arrow.down")
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(index == locations.count - 1)
+                            .help(L10n.string("files.favorites.move_down"))
+                        }
+                        if onRename != nil {
+                            Button(L10n.string("files.favorites.rename")) {
+                                renamingLocation = location
+                                renameText = location.name
+                            }
+                            .buttonStyle(.borderless)
+                        }
                         if let onRemove {
                             Button(L10n.string("ui.6135d4159e892541")) { onRemove(location) }
                                 .buttonStyle(.borderless)
@@ -1271,6 +1309,26 @@ struct LocationCollectionView: View {
         }
         .fillsAvailableContentArea()
         .navigationTitle(title)
+        .macPageActions(title: title) {
+            if let onClearBroken, !locations.isEmpty {
+                Button(L10n.string("files.favorites.clean_broken")) { onClearBroken() }
+            }
+        }
+        .alert(L10n.string("files.favorites.rename"), isPresented: Binding(
+            get: { renamingLocation != nil },
+            set: { if !$0 { renamingLocation = nil } }
+        )) {
+            TextField(L10n.string("files.favorites.rename"), text: $renameText)
+            Button(L10n.string("ui.2cd0f3be8738a86c"), role: .cancel) { renamingLocation = nil }
+            Button(L10n.string("files.favorites.rename")) {
+                if let target = renamingLocation {
+                    onRename?(target, renameText)
+                }
+                renamingLocation = nil
+            }
+        } message: {
+            Text(L10n.string("files.favorites.rename_prompt"))
+        }
     }
 }
 
@@ -1533,6 +1591,9 @@ struct RemoteLocationsView: View {
                             Button(L10n.string("ui.c771248e511fbf93")) { onOpen(location) }
                             if model.allowsRemoteMountManagement && folder.protocolType.supportsManagement {
                                 Divider()
+                                Button(L10n.string("files.remote.reconnect")) {
+                                    Task { await model.reconnectRemoteMount(mountPoint: location.path) }
+                                }.disabled(model.isManagingRemoteMount)
                                 Button(L10n.string("ui.27765faa9412fc59")) {
                                     Task { editingItem = await model.prepareRemoteMountConnection(location) }
                                 }.disabled(model.isManagingRemoteMount)
@@ -1566,7 +1627,8 @@ struct RemoteLocationsView: View {
         .macSheet(isPresented: $showsCreate) {
             RemoteMountEditorView(
                 existingItem: nil,
-                initialMountPoint: defaultMountPoint
+                initialMountPoint: defaultMountPoint,
+                loadFolders: { try await model.loadFileFolders($0) }
             ) { configuration in
                 let succeeded = await model.createRemoteMount(configuration)
                 let failure = model.statusMessage ?? L10n.string("ui.b6a766fd18efca46")
@@ -1578,7 +1640,8 @@ struct RemoteLocationsView: View {
         .macSheet(item: $editingItem) { item in
             RemoteMountEditorView(
                 existingItem: item,
-                initialMountPoint: item.mountPoint
+                initialMountPoint: item.mountPoint,
+                loadFolders: { try await model.loadFileFolders($0) }
             ) { configuration in
                 let succeeded = await model.updateRemoteMount(item, configuration: configuration)
                 let failure = model.statusMessage ?? L10n.string("ui.7d859f1cdcf0302b")
@@ -1658,6 +1721,7 @@ struct RemoteLocationsView: View {
 
 struct RemoteMountEditorView: View {
     let existingItem: RemoteMountConnection?
+    let loadFolders: ((String?) async throws -> [FileItem])?
     let onSave: (RemoteMountConfiguration) async -> String?
 
     @Environment(\.dismiss) private var dismiss
@@ -1677,9 +1741,11 @@ struct RemoteMountEditorView: View {
     init(
         existingItem: RemoteMountConnection?,
         initialMountPoint: String,
+        loadFolders: ((String?) async throws -> [FileItem])? = nil,
         onSave: @escaping (RemoteMountConfiguration) async -> String?
     ) {
         self.existingItem = existingItem
+        self.loadFolders = loadFolders
         self.onSave = onSave
         _protocolType = State(initialValue: existingItem?.protocolType ?? .smb)
         _mountPoint = State(initialValue: initialMountPoint)
@@ -1718,7 +1784,16 @@ struct RemoteMountEditorView: View {
                 }
                 TextField(L10n.string("ui.d3716cc5a2f5a810"), text: $server, prompt: Text(L10n.string("ui.d7cebe5eb5bbe1b4")))
                 TextField(L10n.string("ui.9545e72a358cec9f"), text: $remotePath, prompt: Text(L10n.string("ui.cabd6e6b138047b3")))
-                TextField(L10n.string("ui.23efe7b33221d11f"), text: $mountPoint, prompt: Text(L10n.string("ui.f2201180d039ff88")))
+                if let loadFolders {
+                    NasPathPickerField(
+                        label: L10n.string("ui.23efe7b33221d11f"),
+                        path: $mountPoint,
+                        mode: .folder,
+                        loadItems: loadFolders
+                    )
+                } else {
+                    TextField(L10n.string("ui.23efe7b33221d11f"), text: $mountPoint, prompt: Text(L10n.string("ui.f2201180d039ff88")))
+                }
                 Toggle(L10n.string("files.mount.automatic"), isOn: $automaticMount)
 
                 if automaticMount {
@@ -1855,6 +1930,10 @@ struct FileBrowserView: View {
     @State private var compressionTargets: [FileItem] = []
     @State private var extractionTarget: FileItem?
     @State private var isoTarget: FileItem?
+    @State private var batchRenameTargets: [FileItem] = []
+    @State private var multiPropertiesTargets: [FileItem] = []
+    @State private var confirmsEmptyRecycleBin = false
+    @State private var emptyRecycleShareTarget: String?
     @State private var newItemName = ""
     @State private var hoveredItemID: FileItem.ID?
     @State private var dropTargetItemID: FileItem.ID?
@@ -2075,26 +2154,27 @@ struct FileBrowserView: View {
                         }
                         // 新目录使用独立滚动与惰性布局状态；同目录刷新、排序和分页保留当前位置。
                         .id(model.currentPath)
+                        .overlay(alignment: .bottom) {
+                            if selectedItems.count >= 2 {
+                                FileSelectionActionBar(
+                                    items: selectedItems,
+                                    onDownload: onDownload,
+                                    onDownloadBatch: onDownloadBatch,
+                                    onShare: onShare,
+                                    onClear: { model.selection.removeAll() }
+                                ) {
+                                    selectionMoreActions(selectedItems)
+                                }
+                                .padding(14)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                            }
+                        }
                     } else {
                         emptyFileContent(for: contentState)
                             .focusable()
                             .focusEffectDisabled()
                             .focused($gridHasKeyboardFocus)
                             .onTapGesture { gridHasKeyboardFocus = true }
-                    }
-
-                    if !selectedItems.isEmpty {
-                        FileSelectionActionBar(
-                            items: selectedItems,
-                            onDownload: onDownload,
-                            onDownloadBatch: onDownloadBatch,
-                            onShare: onShare,
-                            onClear: { model.selection.removeAll() }
-                        ) {
-                            selectionMoreActions(selectedItems)
-                        }
-                        .padding(12)
-                        .transition(.opacity)
                     }
                     Divider()
                     HStack(spacing: 12) {
@@ -2279,6 +2359,31 @@ struct FileBrowserView: View {
         .macSheet(item: $isoTarget) { item in
             FileISOMountView(model: model, source: item, connection: nil) { isoTarget = nil }
         }
+        .macSheet(isPresented: Binding(
+            get: { !batchRenameTargets.isEmpty },
+            set: { if !$0 { batchRenameTargets = [] } }
+        )) {
+            FileBatchRenameSheet(model: model, targets: batchRenameTargets)
+        }
+        .macSheet(isPresented: Binding(
+            get: { !multiPropertiesTargets.isEmpty },
+            set: { if !$0 { multiPropertiesTargets = [] } }
+        )) {
+            FileMultiPropertiesSheet(model: model, targets: multiPropertiesTargets)
+        }
+        .confirmationDialog(L10n.string("files.recycle.empty_title"), isPresented: $confirmsEmptyRecycleBin) {
+            Button(L10n.string("files.recycle.empty_action"), role: .destructive) {
+                let share = emptyRecycleShareTarget
+                Task { _ = await model.emptyRecycleBin(shareName: share) }
+            }
+            Button(L10n.string("ui.2cd0f3be8738a86c"), role: .cancel) {}
+        } message: {
+            if let share = emptyRecycleShareTarget {
+                Text(L10n.string("files.recycle.empty_share_message", share))
+            } else {
+                Text(L10n.string("files.recycle.empty_all_message"))
+            }
+        }
         .macSheet(item: archivePasswordBinding) { request in
             ArchivePasswordView(
                 archiveName: request.item.name,
@@ -2325,6 +2430,29 @@ struct FileBrowserView: View {
             }
             if canCreateItems, !item.isRecyclePath, isSupportedArchive(item) {
                 Button(L10n.string("ui.a79e38aec37eb305")) { extractionTarget = item }
+            }
+        }
+        if targets.count > 1 {
+            if targets.allSatisfy({ canRename($0) }) {
+                Button(L10n.string("files.batch_rename.action", targets.count)) {
+                    batchRenameTargets = targets
+                }
+            }
+            Button(L10n.string("files.properties.multi.action")) {
+                multiPropertiesTargets = targets
+            }
+            if targets.allSatisfy(\.isRecyclePath), model.allowsVerifiedRestore {
+                Button(L10n.string("files.recycle.restore_selected", targets.count)) {
+                    model.restoreMultipleFromRecycle(targets)
+                }
+            }
+        }
+        if case .recycle = model.section {
+            Divider()
+            let currentShare = model.currentPath.split(separator: "/").first.map(String.init)
+            Button(L10n.string("files.recycle.empty_action"), role: .destructive) {
+                emptyRecycleShareTarget = currentShare
+                confirmsEmptyRecycleBin = true
             }
         }
         if canCreateItems, !targets.contains(where: \.isRecyclePath) {
@@ -2439,6 +2567,9 @@ struct FileBrowserView: View {
         case .undo:
             guard model.recentDragMoveUndoMessage != nil else { return }
             model.undoRecentDragMove()
+        case .clearSelection:
+            model.selection.removeAll()
+            gridSelectionAnchor = nil
         }
     }
 
@@ -2523,7 +2654,21 @@ struct FileBrowserView: View {
         Button(L10n.string("ui.117e686f123e67e9")) {
             onCut(contextTargets(for: item))
         }
-        if item.isRecyclePath, model.allowsVerifiedRestore {
+        if targets.count > 1 {
+            if targets.allSatisfy({ canRename($0) }) {
+                Button(L10n.string("files.batch_rename.action", targets.count)) {
+                    batchRenameTargets = targets
+                }
+            }
+            Button(L10n.string("files.properties.multi.action")) {
+                multiPropertiesTargets = targets
+            }
+        }
+        if targets.count > 1, targets.allSatisfy(\.isRecyclePath), model.allowsVerifiedRestore {
+            Button(L10n.string("files.recycle.restore_selected", targets.count)) {
+                model.restoreMultipleFromRecycle(targets)
+            }
+        } else if item.isRecyclePath, model.allowsVerifiedRestore {
             Divider()
             Button(L10n.string("ui.44614f5e3f1bf84d")) { onRestore(item) }
         }
@@ -2534,7 +2679,7 @@ struct FileBrowserView: View {
         .keyboardShortcut("i", modifiers: .command)
         Divider()
         Button(item.isRecyclePath ? L10n.string("ui.0c6742d6c283bcf7") : L10n.string("ui.0552e329ccf875fb"), role: .destructive) {
-            onDelete([item])
+            onDelete(targets)
         }
         .keyboardShortcut(.delete, modifiers: .command)
     }
@@ -2589,7 +2734,10 @@ struct FileBrowserView: View {
                                 .accessibilityElement(children: .combine)
                             }
 
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: gridSize.minimumWidth * gridScale, maximum: gridSize.maximumWidth * gridScale), spacing: gridSize.spacing)], spacing: 10) {
+                            LazyVGrid(
+                                columns: [GridItem(.adaptive(minimum: gridSize.minimumWidth * gridScale, maximum: gridSize.maximumWidth * gridScale), spacing: gridSize.spacing)],
+                                spacing: gridSize.spacing
+                            ) {
                                 ForEach(group.items) { item in
                                     FileGridCell(
                                         model: model,
@@ -2607,15 +2755,7 @@ struct FileBrowserView: View {
                                             contextMenuForFile(item)
                                         )
                                     )
-                                    .background {
-                                        GeometryReader { proxy in
-                                            Color.clear.preference(
-                                                key: FileGridFramePreferenceKey.self,
-                                                value: [item.id: proxy.frame(in: .named("FileGridSelectionSpace"))]
-                                            )
-                                        }
-                                    }
-                                    .draggable(item.id)
+                                    .frame(maxWidth: .infinity)
                                     .dropDestination(for: String.self) { ids, _ in
                                         handleInternalDrop(ids, onto: item)
                                     } isTargeted: { isTargeted in
@@ -2626,7 +2766,10 @@ struct FileBrowserView: View {
                         }
                     }
                 }
-                .frame(minHeight: max(0, availableSpace.size.height - 32), alignment: .top)
+                .padding(.top, 24)
+                .padding(.horizontal, 24)
+                .padding(.bottom, model.selection.count >= 2 ? 88 : 24)
+                .frame(minWidth: availableSpace.size.width, minHeight: availableSpace.size.height, alignment: .top)
                 .contentShape(Rectangle())
                 .coordinateSpace(name: "FileGridSelectionSpace")
                 .overlay(alignment: .topLeading) {
@@ -2674,11 +2817,11 @@ struct FileBrowserView: View {
                             if let item = groups.flatMap(\.items).first(where: { gridItemFrames[$0.id]?.contains(point) == true }) {
                                 selectIfUnselected(item)
                             }
-                        }
+                        },
+                        capturesDrag: { marqueeStart != nil }
                     )
                 }
                 .onPreferenceChange(FileGridFramePreferenceKey.self) { gridItemFrames = $0 }
-                .padding(16)
             }
             .macThemedScrollContent()
         }
@@ -2969,7 +3112,7 @@ private struct FileGridFramePreferenceKey: PreferenceKey {
 }
 
 enum MacFileShortcut {
-    case preview, rename, open, up, selectAll, copy, cut, paste, info, delete, undo
+    case preview, rename, open, up, selectAll, copy, cut, paste, info, delete, undo, clearSelection
 }
 
 struct FileKeyboardShortcutHandler: NSViewRepresentable {
@@ -3024,6 +3167,7 @@ struct FileKeyboardShortcutHandler: NSViewRepresentable {
                     switch event.keyCode {
                     case 49: action = .preview // 空格
                     case 36, 76: action = .rename // Return 与数字键盘 Enter
+                    case 53: action = .clearSelection // Escape 取消选中
                     default: action = nil
                     }
                 } else if modifiers == .command {
@@ -5458,60 +5602,64 @@ struct FileGridCell: View {
 
     var body: some View {
         let palette = MacAppearancePalette(scheme: appearanceScheme, increasedContrast: appearanceContrast == .increased)
-        VStack(spacing: gridSize.spacing) {
+        let compactWidth = (gridSize.iconWidth + 34) * scale
+        VStack(spacing: 6) {
             FileGridThumbnail(model: model, item: item)
                 .frame(width: gridSize.iconWidth * scale, height: gridSize.iconHeight * scale)
-            
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(
+                            isDropTarget
+                                ? Color.accentColor.opacity(0.24)
+                                : isSelected
+                                ? Color.primary.opacity(appearanceScheme == .dark ? 0.14 : 0.09)
+                                : (isHovered ? palette.hover : Color.clear)
+                        )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(
+                            isDropTarget
+                                ? Color.accentColor.opacity(0.90)
+                                : isSelected
+                                ? Color.accentColor.opacity(appearanceContrast == .increased ? 0.90 : 0.45)
+                                : Color.clear,
+                            lineWidth: isDropTarget ? 2 : 1
+                        )
+                )
+
             Text(item.name)
                 .font(.system(size: gridSize.fontSize * scale))
                 .foregroundStyle(isSelected ? Color.white : Color.primary)
                 .lineLimit(2)
+                .truncationMode(.middle)
                 .multilineTextAlignment(.center)
-                .frame(height: gridSize.fontSize * 2.6 * scale, alignment: .top)
-                .padding(.horizontal, 4)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(isSelected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 4))
+                .background(
+                    isSelected ? Color.accentColor : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 4, style: .continuous)
+                )
                 .help(item.name)
         }
-        .padding(8)
-        .frame(maxWidth: .infinity)
-        .frame(height: gridSize.itemHeight * scale)
+        .frame(width: compactWidth, alignment: .top)
+        .frame(minHeight: gridSize.itemHeight * scale, alignment: .top)
         .contentShape(Rectangle())
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(
-                    isDropTarget
-                        ? Color.accentColor.opacity(0.22)
-                        : isSelected
-                        ? Color.accentColor.opacity(appearanceContrast == .increased ? 0.35 : 0.20)
-                        : (isHovered ? palette.hover : Color.clear)
+        .background {
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: FileGridFramePreferenceKey.self,
+                    value: [item.id: proxy.frame(in: .named("FileGridSelectionSpace"))]
                 )
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(
-                    isDropTarget
-                        ? Color.accentColor.opacity(0.90)
-                        : isSelected
-                        ? Color.accentColor.opacity(appearanceContrast == .increased ? 1 : 0.75)
-                        : (isHovered ? palette.separator : Color.clear),
-                    lineWidth: isDropTarget ? 2 : 1
-                )
-        )
-        .overlay(alignment: .topTrailing) {
-            if isSelected {
-                Image(systemName: "checkmark.circle.fill")
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, Color.accentColor)
-                    .font(.system(size: 17, weight: .semibold))
-                    .padding(8)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
             }
         }
+        .draggable(item.id)
         .onHover { isHovered = $0 }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isHovered)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isSelected)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: isSelected)
         .contextMenu {
             contextMenuContent
         }
@@ -5734,6 +5882,8 @@ struct FilePropertiesView: View {
                         propertyRow("ui.281d3a306f2dc6cd", value: item.permissions?.posixMode.map { String(format: "%03d", $0) } ?? "—")
                     }
                     Button(L10n.string("files.permissions.title")) { showPermissionEditor = true }
+                    Divider()
+                    FilePropertiesExtendedSection(item: item, model: model)
 
                 }
                 .font(.callout)

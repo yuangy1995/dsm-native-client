@@ -22,7 +22,11 @@ enum NasSettingsPage: String, CaseIterable, Identifiable {
     case packages
     case tasks
     case accounts
+    case sharedFolders
     case shareAccess
+    case reverseProxy
+    case certificates
+    case openedFiles
     case processes
     case logs
     case connections
@@ -88,6 +92,12 @@ final class NasSettingsModel {
     private(set) var powerSchedule: NasPowerScheduleSnapshot?
     private(set) var remoteAccess: NasRemoteAccessSettings?
     private(set) var security: NasSecuritySettings?
+    private(set) var sharedFolders: [NasSharedFolder] = []
+    private(set) var portalAndProxy: NasPortalAndProxySnapshot?
+    private(set) var securityDetails: NasSecurityDetailsSnapshot?
+    private(set) var healthDashboard: NasSystemHealthDashboard?
+    var logCenterSource: String = "default"
+    var isSavingExtendedAction = false
     private(set) var region: NasRegionSettings?
     private(set) var ddns: NasDDNSDirectory?
     private(set) var diskTestStatuses: [String: NasDiskTestStatus] = [:]
@@ -281,6 +291,10 @@ final class NasSettingsModel {
             await loadPage(.accounts, operation: { [repository] in
                 try await repository.loadAccountsAndGroups()
             }, apply: { accounts = $0 })
+        case .sharedFolders:
+            await loadPage(.sharedFolders, operation: { [repository] in
+                try await repository.listSharedFolders()
+            }, apply: { sharedFolders = $0 })
         case .shareAccess:
             await loadPage(.shareAccess, operation: { [shareAccessRepository] in
                 guard let shareAccessRepository else {
@@ -292,6 +306,18 @@ final class NasSettingsModel {
                 }
                 return try await shareAccessRepository.loadShareAccess()
             }, apply: { shareAccess = $0 })
+        case .reverseProxy:
+            await loadPage(.reverseProxy, operation: { [repository] in
+                try await repository.loadPortalAndReverseProxy()
+            }, apply: { portalAndProxy = $0 })
+        case .certificates:
+            await loadPage(.certificates, operation: { [repository] in
+                try await repository.loadSecurityDetails()
+            }, apply: { securityDetails = $0 })
+        case .openedFiles:
+            await loadPage(.openedFiles, operation: { [repository] in
+                try await repository.loadSystemHealthDashboard()
+            }, apply: { healthDashboard = $0 })
         case .processes:
             await loadPage(.processes, operation: { [repository] in
                 try await repository.loadSystemProcesses(start: 0, limit: 500)
@@ -381,9 +407,68 @@ final class NasSettingsModel {
         let targetPage = logCurrentPage
         let targetSize = logPageSize
         let offset = (targetPage - 1) * targetSize
+        let source = logCenterSource
         await loadPage(.logs, operation: { [repository] in
-            try await repository.loadLogs(offset: offset, limit: targetSize)
+            if source == "default" {
+                return try await repository.loadLogs(offset: offset, limit: targetSize)
+            }
+            return try await repository.loadLogCenterLogs(logType: source, keyword: "", offset: offset, limit: targetSize)
         }, apply: { logs = $0 })
+    }
+
+    func createSharedFolder(_ draft: NasSharedFolderDraft) async throws {
+        isSavingExtendedAction = true
+        defer { isSavingExtendedAction = false }
+        try await repository.createSharedFolder(draft)
+        await activate(.sharedFolders, force: true)
+    }
+
+    func updateSharedFolder(_ draft: NasSharedFolderDraft) async throws {
+        isSavingExtendedAction = true
+        defer { isSavingExtendedAction = false }
+        try await repository.updateSharedFolder(draft)
+        await activate(.sharedFolders, force: true)
+    }
+
+    func deleteSharedFolder(name: String) async throws {
+        isSavingExtendedAction = true
+        defer { isSavingExtendedAction = false }
+        try await repository.deleteSharedFolder(name: name)
+        await activate(.sharedFolders, force: true)
+    }
+
+    func createReverseProxyRule(_ rule: NasReverseProxyRule) async throws {
+        isSavingExtendedAction = true
+        defer { isSavingExtendedAction = false }
+        try await repository.createReverseProxyRule(rule)
+        await activate(.reverseProxy, force: true)
+    }
+
+    func deleteReverseProxyRule(uuid: String) async throws {
+        isSavingExtendedAction = true
+        defer { isSavingExtendedAction = false }
+        try await repository.deleteReverseProxyRule(uuid: uuid)
+        await activate(.reverseProxy, force: true)
+    }
+
+    func deleteAutoBlockRule(ip: String, deny: Bool) async throws {
+        isSavingExtendedAction = true
+        defer { isSavingExtendedAction = false }
+        try await repository.deleteAutoBlockRule(ip: ip, deny: deny)
+        await activate(.certificates, force: true)
+    }
+
+    func silenceHardwareBeep() async throws {
+        isSavingExtendedAction = true
+        defer { isSavingExtendedAction = false }
+        try await repository.silenceHardwareBeep()
+    }
+
+    func triggerMediaReindex() async throws {
+        isSavingExtendedAction = true
+        defer { isSavingExtendedAction = false }
+        try await repository.triggerMediaReindex()
+        await activate(.openedFiles, force: true)
     }
 
     private func fetchConnectionsForOverview() async {

@@ -816,6 +816,27 @@ public protocol ServiceManagementRepository: Sendable {
     // removeData 为历史兼容参数名；实际映射 force_complete，true 表示结束并移出未完成文件，不是删除数据。
     func deleteDownloadTasks(ids: [String], removeData: Bool) async throws
     func deleteDownloadTasksResult(ids: [String], removeData: Bool) async throws -> MutationResult
+    func loadDownloadTaskDetails(id: String) async throws -> DownloadStationTaskDetails
+    func changeDownloadTaskDestination(task: DownloadStationTask, destination: String) async throws -> MutationResult
+    func loadDownloadRSSSites() async throws -> [DownloadRSSSite]
+    func loadDownloadRSSFeeds(siteID: Int) async throws -> [DownloadRSSFeed]
+    func refreshDownloadRSSSite(_ site: DownloadRSSSite) async throws -> DownloadRSSRefreshReceipt
+    func createDownloadTasksBatch(uris: [String], destination: String?, username: String?, password: String?) async throws
+    func loadDownloadTaskBTFiles(taskID: String) async throws -> [DownloadBTFileEntry]
+    func updateDownloadTaskBTFiles(taskID: String, indices: [Int], wanted: Bool?, priority: String?) async throws
+    func loadDownloadTaskBTTrackers(taskID: String) async throws -> [DownloadBTTrackerEntry]
+    func addDownloadTaskBTTrackers(taskID: String, trackers: [String]) async throws
+    func deleteDownloadTaskBTTrackers(taskID: String, trackers: [String]) async throws
+    func addDownloadRSSFeed(url: String, username: String?, password: String?) async throws
+    func deleteDownloadRSSFeeds(ids: [Int]) async throws
+    func refreshAllDownloadRSSFeeds() async throws
+    func listDownloadRSSFilters(feedID: Int) async throws -> [DownloadRSSFilterRule]
+    func saveDownloadRSSFilter(_ rule: DownloadRSSFilterRule) async throws
+    func deleteDownloadRSSFilters(ids: [Int]) async throws
+    func testDownloadRSSFilter(match: String, notMatch: String, isRegex: Bool, testString: String) async throws -> Bool
+    func loadDownloadAdvancedSettings() async throws -> DownloadAdvancedSettings
+    func saveDownloadAdvancedSettings(_ settings: DownloadAdvancedSettings) async throws
+    func toggleDownloadBTSearchPlugins(_ plugins: [DownloadBTSearchModule]) async throws
 
     func loadContainerManager() async throws -> ContainerManagerSnapshot
     func controlContainers(ids: [String], action: ContainerAction) async throws
@@ -842,6 +863,56 @@ public protocol ServiceManagementRepository: Sendable {
     func createContainerNetwork(_ configuration: ContainerNetworkCreation) async throws
     func deleteContainerNetworks(ids: [String]) async throws
     func deleteContainerNetworksResult(ids: [String]) async throws -> MutationResult
+    func loadContainerDetail(name: String) async throws -> ContainerDetail
+    func loadContainerStats() async throws -> [ContainerLiveStat]
+    func loadContainerProcesses(name: String) async throws -> [ContainerProcess]
+    func loadContainerLogs(
+        name: String,
+        level: String?,
+        keyword: String,
+        sortDescending: Bool,
+        offset: Int,
+        limit: Int
+    ) async throws -> ContainerLogPage
+    func exportContainerLogs(
+        name: String,
+        format: String,
+        level: String?,
+        keyword: String
+    ) async throws -> Data
+    func forceStopContainers(ids: [String]) async throws
+    func createContainer(_ profile: ContainerProfileConfiguration, runInstantly: Bool) async throws
+    func updateContainer(originalName: String, profile: ContainerProfileConfiguration) async throws
+    func resetContainer(name: String) async throws
+    func exportContainerProfile(name: String, dsmPath: String?) async throws -> Data
+    func exportContainerArchive(name: String, dsmPath: String?) async throws -> Data
+    func openContainerTerminal(name: String) async throws -> any ContainerTerminalSession
+    func loadContainerNetworkCandidates() async throws -> [String]
+    func updateContainerNetworkMembers(networkName: String, containers: [String]) async throws
+    func loadContainerProjectShareInfo(path: String) async throws -> ContainerProjectShareInfo
+    func loadContainerProjectDetail(id: String) async throws -> ContainerProjectDetail
+    func createContainerProject(_ request: ContainerProjectCreation) async throws -> ContainerProjectDetail
+    func updateContainerProject(id: String, content: String) async throws -> ContainerProjectDetail
+    func runContainerProjectAction(
+        id: String,
+        action: ContainerProjectAction,
+        onOutput: @escaping @Sendable (String) async -> Void
+    ) async throws -> String
+    func loadContainerProjectLog(id: String) async throws -> String
+    func deleteContainerProject(id: String) async throws
+    func upgradeContainerImage(
+        repository: String,
+        onProgress: @escaping @Sendable (String) async -> Void
+    ) async throws
+    func pruneContainerImages() async throws
+    func exportContainerImage(repository: String, tag: String, dsmPath: String) async throws
+    func importContainerImage(dsmPath: String) async throws
+    func loadContainerRegistries() async throws -> ContainerRegistrySnapshot
+    func selectContainerRegistry(name: String) async throws
+    func createContainerRegistry(_ draft: ContainerRegistryDraft) async throws
+    func updateContainerRegistry(_ draft: ContainerRegistryDraft) async throws
+    func deleteContainerRegistry(name: String) async throws
+    func exportContainerActivityLogs(format: String, level: String?, keyword: String) async throws -> Data
 
     func loadVirtualMachineManager() async throws -> VirtualMachineManagerSnapshot
     func loadVirtualMachineControlStates() async throws -> [VirtualMachineControlState]
@@ -871,6 +942,20 @@ public protocol ServiceManagementRepository: Sendable {
     func loadVirtualMachineImages() async throws -> VirtualMachineImageInventory
     func deleteVirtualMachineImage(_ target: VirtualMachineImageState,
                                    observer: @escaping VirtualMachineControlObserver) async throws
+    func loadVirtualMachineClusterSummary() async throws -> VirtualMachineClusterSummary?
+    func loadVirtualMachineHardwareSettings(guestID: String) async throws -> VirtualMachineHardwareSettings
+    func saveVirtualMachineHardwareSettings(_ settings: VirtualMachineHardwareSettings) async throws
+    func listVirtualMachineSnapshots(guestID: String) async throws -> [VirtualMachineSnapshot]
+    func takeVirtualMachineSnapshot(guestID: String, description: String, isLocked: Bool) async throws
+    func updateVirtualMachineSnapshot(id: String, description: String, isLocked: Bool) async throws
+    func restoreVirtualMachineSnapshot(guestID: String, snapshotID: String, takeSnapshotBeforeRestore: Bool, powerOff: Bool) async throws
+    func deleteVirtualMachineSnapshots(ids: [String]) async throws
+    func cloneVirtualMachine(guestID: String, newName: String) async throws
+    func forceResetVirtualMachine(guestID: String) async throws
+    func exportVirtualMachineOVA(guestID: String, name: String, targetFolderPath: String) async throws
+    func loadVirtualMachineAvailableInterfaces() async throws -> [VirtualMachineAvailableInterface]
+    func createVirtualMachineNetwork(_ request: VirtualMachineNetworkCreation) async throws
+    func importVirtualMachineImageFromNAS(_ request: VirtualMachineImageImportRequest) async throws
 }
 
 public extension ServiceManagementRepository {

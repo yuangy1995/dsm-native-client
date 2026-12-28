@@ -10,6 +10,7 @@ struct FileAdvancedSearchView: View {
     @State private var sizeUnit: Int64 = 1_048_576
     @State private var showsFolderPicker = false
     @State private var showsDateConditions = false
+    @State private var historyEntries: [FileSearchHistoryEntry] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -67,6 +68,23 @@ struct FileAdvancedSearchView: View {
                 Button(L10n.string("files.search.addLocation")) { showsFolderPicker = true }
                 Toggle(L10n.string("files.search.subfolders"), isOn: $request.recursive)
             }
+            if !historyEntries.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        Text(L10n.string("files.search.history")).font(.caption).foregroundStyle(.secondary)
+                        ForEach(historyEntries) { entry in
+                            Button(entry.pattern) {
+                                model.searchText = entry.pattern
+                                request.folders = entry.folderPaths
+                                request.recursive = entry.recursive
+                                if let resolved { model.applyAdvancedSearch(resolved) }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    }
+                }
+            }
             if resolved == nil { Text(L10n.string("files.search.invalidConditions")).font(.caption).foregroundStyle(.red) }
         }
         .textFieldStyle(.roundedBorder)
@@ -78,6 +96,9 @@ struct FileAdvancedSearchView: View {
                 minimumSize = request.minimumBytes.map(String.init) ?? ""
                 maximumSize = request.maximumBytes.map(String.init) ?? ""
             }
+        }
+        .task {
+            historyEntries = await model.loadSearchHistory()
         }
         .macSheet(isPresented: $showsFolderPicker) {
             FileLocationPicker(model: model) { path in

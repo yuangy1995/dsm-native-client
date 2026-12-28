@@ -247,6 +247,7 @@ private struct DownloadStationView: View {
     @State private var showsSettings = false
     @State private var showsSearch = false
     @State private var showsDetails = false
+    @State private var activeDownloadSheet: DownloadStationActiveSheet?
     @State private var deleteChoice: DeleteChoice?
     @State private var confirmedDeleteIDs: Set<String> = []
     @State private var showsFinishSeedingConfirmation = false
@@ -326,6 +327,31 @@ private struct DownloadStationView: View {
                     .disabled(model.isPerformingAction)
                     .labelStyle(.iconOnly)
                     .help(L10n.string("ui.df3d58c7d84b85f2"))
+                    Button {
+                        activeDownloadSheet = .advancedSettings
+                    } label: {
+                        Label(L10n.string("downloads.action.advanced_settings"), systemImage: "slider.horizontal.3")
+                    }
+                    .disabled(model.isPerformingAction)
+                    .help(L10n.string("downloads.action.advanced_settings"))
+                    Button {
+                        activeDownloadSheet = .rssManager
+                    } label: {
+                        Label(L10n.string("downloads.action.rss"), systemImage: "dot.radiowaves.up.forward")
+                    }
+                    .disabled(model.isPerformingAction)
+                    Menu {
+                        Button(L10n.string("downloads.action.resume_all")) { Task { await model.resumeAllDownloads() } }
+                        Button(L10n.string("downloads.action.pause_all")) { Task { await model.pauseAllDownloads() } }
+                        Divider()
+                        Button(L10n.string("downloads.action.clear_completed")) { Task { await model.clearCompletedDownloads() } }
+                        Divider()
+                        Button(L10n.string("downloads.action.batch_urls")) { activeDownloadSheet = .batchURLs }
+                    } label: {
+                        Label(L10n.string("chat.action.more"), systemImage: "ellipsis.circle")
+                    }
+                    .disabled(model.isPerformingAction)
+                    .labelStyle(.iconOnly)
                     Button {
                         showsCreate = true
                     } label: {
@@ -441,6 +467,9 @@ private struct DownloadStationView: View {
                     return succeeded
                 }
             )
+        }
+        .sheet(item: $activeDownloadSheet) { sheet in
+            DownloadStationActiveSheetContent(model: model, sheet: sheet)
         }
         .macSheet(isPresented: $showsSettings) {
             DownloadSettingsSheet(
@@ -646,30 +675,9 @@ private struct DownloadStationView: View {
             Divider()
             ScrollView {
                 if let task = selectedTask {
-                    let row = MacDownloadRow(task: task)
-                    VStack(alignment: .leading, spacing: 12) {
-                        Label(task.title, systemImage: row.icon).font(.headline).textSelection(.enabled)
-                        Grid(alignment: .leading, horizontalSpacing: 28, verticalSpacing: 8) {
-                            GridRow {
-                                detail(L10n.string("download.workspace.status"), row.status)
-                                detail(L10n.string("download.workspace.size"), MacDownloadFormat.bytes(task.sizeBytes))
-                                detail(L10n.string("download.workspace.progress"), row.progress.map(MacDownloadFormat.percent) ?? MacDownloadFormat.unknown)
-                            }
-                            GridRow {
-                                detail(L10n.string("download.workspace.downloaded"), MacDownloadFormat.bytes(task.downloadedBytes))
-                                detail(L10n.string("download.workspace.uploaded"), MacDownloadFormat.bytes(task.uploadedBytes))
-                                detail(L10n.string("download.workspace.ratio"), row.ratio.map { $0.formatted(.number.precision(.fractionLength(2)).locale(AppLanguageStore.shared.locale)) } ?? MacDownloadFormat.unknown)
-                            }
-                        }
-                        detail(L10n.string("ui.0b7e2876922e4662"), task.destination ?? MacDownloadFormat.unknown)
-                        if MacDownloadFilter.error.contains(task) {
-                            Label(L10n.string("download.workspace.task-error"), systemImage: "exclamationmark.triangle")
-                                .foregroundStyle(.red)
-                        }
+                    DownloadTaskRichDetailPanel(model: model, task: task) { editingTask in
+                        activeDownloadSheet = .editDestination(task: editingTask)
                     }
-                    .font(.callout)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
                 } else {
                     Text(L10n.string(model.downloadSelection.isEmpty ? "download.workspace.select-task" : "download.workspace.multiple-tasks"))
                         .foregroundStyle(.secondary)
@@ -1577,13 +1585,19 @@ private struct ContainerManagerView: View {
     let onSelectPane: @MainActor @Sendable (ContainerManagerPane) -> Void
     @State private var confirmsContainerDelete = false
     @State private var confirmsContainerControl = false
+    @State private var confirmsForceStop = false
+    @State private var confirmsResetContainer = false
+    @State private var resetTargetName: String?
     @State private var pendingContainerAction: ContainerAction = .start
     @State private var pendingContainerSelection: Set<String> = []
     @State private var confirmsImageDelete = false
+    @State private var confirmsImagePrune = false
     @State private var pendingImageSelection: Set<String> = []
     @State private var confirmsNetworkDelete = false
     @State private var showsPullImage = false
     @State private var showsCreateNetwork = false
+    @State private var activeSheet: ContainerManagerActiveSheet?
+    @State private var containerSearch = ""
     @State private var logSearch = ""
     @State private var logLevel: String?
     @State private var networkSearch = ""
@@ -1677,6 +1691,41 @@ private struct ContainerManagerView: View {
                 return succeeded ? nil : (model.message ?? L10n.string("container.network.creation.review"))
             }
         }
+        .confirmationDialog(L10n.string("container.confirm.force_stop.title"), isPresented: $confirmsForceStop) {
+            Button(L10n.string("container.action.force_stop"), role: .destructive) {
+                let ids = pendingContainerSelection
+                Task { await model.forceStopContainers(confirmedIDs: ids) }
+            }
+            Button(L10n.string("ui.2cd0f3be8738a86c"), role: .cancel) {}
+        } message: {
+            Text(L10n.string("container.confirm.force_stop.message", pendingContainerSelection.count))
+        }
+        .confirmationDialog(L10n.string("container.confirm.reset.title"), isPresented: $confirmsResetContainer) {
+            Button(L10n.string("container.action.reset"), role: .destructive) {
+                if let name = resetTargetName {
+                    Task { await model.resetContainer(name: name) }
+                }
+            }
+            Button(L10n.string("ui.2cd0f3be8738a86c"), role: .cancel) {}
+        } message: {
+            Text(L10n.string("container.confirm.reset.message", resetTargetName ?? ""))
+        }
+        .confirmationDialog(L10n.string("container.image.confirm.prune.title"), isPresented: $confirmsImagePrune) {
+            Button(L10n.string("container.image.action.prune"), role: .destructive) {
+                Task { await model.pruneContainerImages() }
+            }
+            Button(L10n.string("ui.2cd0f3be8738a86c"), role: .cancel) {}
+        } message: {
+            Text(L10n.string("container.image.confirm.prune.message"))
+        }
+        .sheet(item: $activeSheet) { sheet in
+            ContainerManagerActiveSheetContent(model: model, sheet: sheet)
+        }
+        .task(id: pane) {
+            if pane == .overview || pane == .containers {
+                await model.refreshContainerStats()
+            }
+        }
     }
 
     private var paneSelection: Binding<ContainerManagerPane> {
@@ -1720,14 +1769,23 @@ private struct ContainerManagerView: View {
 
     private var overview: some View {
         let snapshot = model.containers
+        let stats = Array(model.containerStatsByName.values)
+        let totalCPU = stats.reduce(0.0) { $0 + $1.cpuPercent }
+        let totalMem = stats.reduce(Int64(0)) { $0 + $1.memoryUsageBytes }
+        let runningCount = (snapshot?.containers ?? []).filter {
+            ["running", "started", "up"].contains($0.status.lowercased())
+        }.count
         return LazyVGrid(
             columns: [GridItem(.adaptive(minimum: 180), spacing: 14)],
             spacing: 14
         ) {
             SummaryCard(title: L10n.string("ui.6d23f04b26967d64"), value: "\(snapshot?.containers.count ?? 0)", icon: "shippingbox", tint: MacAppearancePalette.adaptiveAccentText)
+            SummaryCard(title: L10n.string("container.overview.running_containers"), value: "\(runningCount)", icon: "play.circle", tint: .green)
             SummaryCard(title: L10n.string("ui.ceb4432ba2356217"), value: "\(snapshot?.images.count ?? 0)", icon: "square.stack.3d.up", tint: .purple)
-            SummaryCard(title: L10n.string("ui.97b31b5d63f57e51"), value: "\(snapshot?.networks.count ?? 0)", icon: "network", tint: .green)
+            SummaryCard(title: L10n.string("ui.97b31b5d63f57e51"), value: "\(snapshot?.networks.count ?? 0)", icon: "network", tint: .teal)
             SummaryCard(title: L10n.string("ui.79f326be4409d51f"), value: "\(snapshot?.projects.count ?? 0)", icon: "square.grid.2x2", tint: .orange)
+            SummaryCard(title: L10n.string("container.overview.live_cpu"), value: String(format: "%.1f%%", totalCPU), icon: "cpu", tint: .blue)
+            SummaryCard(title: L10n.string("container.overview.live_memory"), value: ServiceFormat.bytes(totalMem), icon: "memorychip", tint: .pink)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(.top, 8)
@@ -1747,17 +1805,88 @@ private struct ContainerManagerView: View {
         confirmsContainerControl = true
     }
 
+    private var selectedSingleContainer: ContainerInstance? {
+        guard model.containerSelection.count == 1, let id = model.containerSelection.first else { return nil }
+        return model.containers?.containers.first(where: { $0.id == id })
+    }
+
+    private func openEditContainer(_ item: ContainerInstance, duplicate: Bool) {
+        Task {
+            do {
+                let detail = try await model.loadContainerDetail(name: item.name)
+                var profile = detail.profile
+                if duplicate {
+                    profile.name = "\(detail.name)-copy"
+                    activeSheet = .editor(mode: .duplicate, profile: profile)
+                } else {
+                    activeSheet = .editor(mode: .edit(originalName: detail.name, isRunning: detail.isRunning), profile: profile)
+                }
+            } catch {
+                model.show(error)
+            }
+        }
+    }
+
+    private var selectedContainers: [ContainerInstance] {
+        (model.containers?.containers ?? []).filter { model.containerSelection.contains($0.id) }
+    }
+
+    private func isContainerRunning(_ status: String) -> Bool {
+        ["running", "started", "up"].contains(status.lowercased())
+    }
+
     private var containerList: some View {
-        VStack(spacing: 10) {
-            HStack {
+        let filteredContainers = (model.containers?.containers ?? []).filter {
+            let query = containerSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty else { return true }
+            return $0.name.localizedCaseInsensitiveContains(query) || $0.image.localizedCaseInsensitiveContains(query)
+        }
+        let hasStoppedSelection = selectedContainers.contains { !isContainerRunning($0.status) }
+        let hasRunningSelection = selectedContainers.contains { isContainerRunning($0.status) }
+        return VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                MacInlineSearchField(
+                    text: $containerSearch,
+                    prompt: L10n.string("container.search.prompt"),
+                    height: 34,
+                    bindsCommandF: false
+                )
+                .frame(maxWidth: 240)
                 Button(L10n.string("ui.56410fc65314dfb5")) { confirmContainerControl(.start) }
+                    .disabled(!hasStoppedSelection || model.isPerformingAction)
                 Button(L10n.string("ui.ca4d973c0b006b75")) { confirmContainerControl(.stop) }
+                    .disabled(!hasRunningSelection || model.isPerformingAction)
                 Button(L10n.string("ui.4c7c6cc2eb16ec30")) { confirmContainerControl(.restart) }
+                    .disabled(!hasRunningSelection || model.isPerformingAction)
+                Button(L10n.string("container.action.force_stop")) {
+                    pendingContainerSelection = model.containerSelection
+                    confirmsForceStop = true
+                }
+                .disabled(!hasRunningSelection || model.isPerformingAction)
+                if let single = selectedSingleContainer {
+                    Button(L10n.string("container.action.details")) {
+                        activeSheet = .detail(name: single.name, tab: .overview)
+                    }
+                    Button(L10n.string("container.action.terminal")) {
+                        activeSheet = .detail(name: single.name, tab: .terminal)
+                    }
+                    Button(L10n.string("container.action.edit")) {
+                        openEditContainer(single, duplicate: false)
+                    }
+                }
                 Spacer()
                 Button(L10n.string("ui.2f9daa828907b93f"), role: .destructive) { confirmsContainerDelete = true }
+                    .disabled(model.containerSelection.isEmpty || model.isPerformingAction)
+                Button {
+                    let defaultImage = model.containers?.images.first.map { "\($0.repository):\($0.tag)" } ?? ""
+                    activeSheet = .editor(mode: .create, profile: ContainerProfileConfiguration(name: "", image: defaultImage))
+                } label: {
+                    Label(L10n.string("container.action.create"), systemImage: "plus")
+                }
+                .buttonStyle(MacToolbarButtonStyle(prominent: true))
             }
-            .disabled(model.containerSelection.isEmpty || model.isPerformingAction)
-            List(model.containers?.containers ?? [], selection: $model.containerSelection) { item in
+            List(filteredContainers, selection: $model.containerSelection) { item in
+                let stat = model.containerStatsByName[item.name]
                 HStack {
                     StatusDot(status: item.status)
                     VStack(alignment: .leading, spacing: 3) {
@@ -1765,31 +1894,93 @@ private struct ContainerManagerView: View {
                         Text(item.image).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if let cpu = item.cpuUsage {
+                    if let cpu = stat?.cpuPercent ?? item.cpuUsage {
                         Text(L10n.string("processor.usage.percent", String(format: "%.1f", cpu)))
                     }
-                    if let memory = item.memoryBytes {
+                    if let memory = stat?.memoryUsageBytes ?? item.memoryBytes {
                         Text(ServiceFormat.bytes(memory))
                     }
                     Text(ServiceFormat.status(item.status))
                         .foregroundStyle(.secondary)
+                    Button(L10n.string("container.action.details")) {
+                        activeSheet = .detail(name: item.name, tab: .overview)
+                    }
+                    .controlSize(.small)
                 }
                 .font(.callout)
                 .macDataRowSurface()
+                .contextMenu {
+                    if isContainerRunning(item.status) {
+                        Button(L10n.string("ui.ca4d973c0b006b75")) {
+                            model.containerSelection = [item.id]
+                            confirmContainerControl(.stop)
+                        }
+                        Button(L10n.string("ui.4c7c6cc2eb16ec30")) {
+                            model.containerSelection = [item.id]
+                            confirmContainerControl(.restart)
+                        }
+                    } else {
+                        Button(L10n.string("ui.56410fc65314dfb5")) {
+                            model.containerSelection = [item.id]
+                            confirmContainerControl(.start)
+                        }
+                    }
+                    Divider()
+                    Button(L10n.string("container.action.details")) { activeSheet = .detail(name: item.name, tab: .overview) }
+                    Button(L10n.string("container.action.logs")) { activeSheet = .detail(name: item.name, tab: .logs) }
+                    Button(L10n.string("container.action.terminal")) { activeSheet = .detail(name: item.name, tab: .terminal) }
+                    Divider()
+                    Button(L10n.string("container.action.edit")) { openEditContainer(item, duplicate: false) }
+                    Button(L10n.string("container.action.duplicate")) { openEditContainer(item, duplicate: true) }
+                    Button(L10n.string("container.action.export")) { activeSheet = .exportContainer(name: item.name) }
+                    Divider()
+                    Button(L10n.string("container.action.reset"), role: .destructive) {
+                        resetTargetName = item.name
+                        confirmsResetContainer = true
+                    }
+                }
                 .tag(item.id)
             }
             .listStyle(.inset)
             .overlay {
-                if model.containers?.containers.isEmpty == true {
-                    EmptyServiceState(title: L10n.string("container.section.empty"), message: L10n.string("container.section.empty.message"), icon: "shippingbox")
+                if filteredContainers.isEmpty {
+                    EmptyServiceState(
+                        title: L10n.string("container.section.empty"),
+                        message: L10n.string(containerSearch.isEmpty ? "container.section.empty.message" : "container.filter.empty"),
+                        icon: "shippingbox"
+                    )
                 }
             }
         }
     }
 
+    private var selectedSingleImage: ContainerImage? {
+        guard model.imageSelection.count == 1, let id = model.imageSelection.first else { return nil }
+        return model.containers?.images.first(where: { $0.id == id })
+    }
+
     private var imageList: some View {
         VStack(spacing: 10) {
-            HStack {
+            HStack(spacing: 8) {
+                Button(L10n.string("container.image.action.registries")) {
+                    activeSheet = .registries
+                }
+                Button(L10n.string("container.image.action.import")) {
+                    activeSheet = .imagePath(isImport: true, image: nil)
+                }
+                if let selectedImage = selectedSingleImage {
+                    Button(L10n.string("container.image.action.upgrade")) {
+                        Task { await model.upgradeContainerImage(repository: selectedImage.repository) }
+                    }
+                    .disabled(model.isPerformingAction)
+                    Button(L10n.string("container.image.action.export")) {
+                        activeSheet = .imagePath(isImport: false, image: selectedImage)
+                    }
+                }
+                Button(L10n.string("container.image.action.prune")) {
+                    confirmsImagePrune = true
+                }
+                .disabled(model.isPerformingAction)
                 Spacer()
                 if model.canReviewImageDeletion {
                     Button(L10n.string("container-image.delete.review")) { Task { await model.reviewImageDeletion() } }
@@ -1821,6 +2012,17 @@ private struct ContainerManagerView: View {
                     }
                 }
                 .macDataRowSurface()
+                .contextMenu {
+                    Button(L10n.string("container.action.create")) {
+                        activeSheet = .editor(mode: .create, profile: ContainerProfileConfiguration(name: "", image: "\(image.repository):\(image.tag)"))
+                    }
+                    Button(L10n.string("container.image.action.upgrade")) {
+                        Task { await model.upgradeContainerImage(repository: image.repository) }
+                    }
+                    Button(L10n.string("container.image.action.export")) {
+                        activeSheet = .imagePath(isImport: false, image: image)
+                    }
+                }
                 .tag(image.id)
             }
             .listStyle(.inset)
@@ -1867,6 +2069,12 @@ private struct ContainerManagerView: View {
                     Spacer()
                     Text(L10n.string("ui.9e93c07975ef7973", String(describing: network.connectedContainerCount)))
                         .foregroundStyle(.secondary)
+                    if !["host", "none"].contains(network.name) {
+                        Button(L10n.string("container.network.members.action")) {
+                            activeSheet = .networkMembers(network: network)
+                        }
+                        .controlSize(.small)
+                    }
                 }
                 }
                 .macDataRowSurface()
@@ -1882,36 +2090,77 @@ private struct ContainerManagerView: View {
     }
 
     private var projectList: some View {
-        List(model.containers?.projects ?? []) { project in
+        VStack(spacing: 10) {
             HStack {
-                StatusDot(status: project.status)
-                Text(project.name).fontWeight(.medium)
                 Spacer()
-                Text(L10n.string("ui.9e93c07975ef7973", String(describing: project.containerCount))).foregroundStyle(.secondary)
-                Text(ServiceFormat.status(project.status)).foregroundStyle(.secondary)
+                Button {
+                    activeSheet = .createProject
+                } label: {
+                    Label(L10n.string("container.project.action.create"), systemImage: "plus")
+                }
+                .buttonStyle(MacToolbarButtonStyle(prominent: true))
             }
-            .macDataRowSurface()
-        }
-        .listStyle(.inset)
-        .overlay {
-            if model.containers?.projects.isEmpty == true {
-                EmptyServiceState(title: L10n.string("container.section.empty"), message: L10n.string("container.section.empty.message"), icon: "square.grid.2x2")
+            List(model.containers?.projects ?? []) { project in
+                HStack {
+                    StatusDot(status: project.status)
+                    Text(project.name).fontWeight(.medium)
+                    Spacer()
+                    Text(L10n.string("ui.9e93c07975ef7973", String(describing: project.containerCount))).foregroundStyle(.secondary)
+                    Text(ServiceFormat.status(project.status)).foregroundStyle(.secondary)
+                    Button(L10n.string("container.project.action.open")) {
+                        activeSheet = .projectDetail(id: project.id)
+                    }
+                    .controlSize(.small)
+                }
+                .macDataRowSurface()
+            }
+            .listStyle(.inset)
+            .overlay {
+                if model.containers?.projects.isEmpty == true {
+                    EmptyServiceState(title: L10n.string("container.section.empty"), message: L10n.string("container.section.empty.message"), icon: "square.grid.2x2")
+                }
             }
         }
     }
 
     private func eventList(_ events: [ServiceEvent]) -> some View {
-        ServiceEventLogView(
-            events: events,
-            selectedLevel: $logLevel,
-            searchText: $logSearch,
-            levelLabel: L10n.string("container.logs.level"),
-            searchPrompt: L10n.string("container.logs.search"),
-            emptyTitle: L10n.string("container.section.empty"),
-            emptyMessage: L10n.string("container.logs.empty"),
-            filteredEmptyTitle: L10n.string("container.section.empty"),
-            filteredEmptyMessage: L10n.string("container.filter.empty")
-        )
+        VStack(spacing: 10) {
+            HStack {
+                Spacer()
+                Button(L10n.string("container.events.export_csv")) {
+                    Task { await exportActivityLogs(format: "csv") }
+                }
+                Button(L10n.string("container.events.export_html")) {
+                    Task { await exportActivityLogs(format: "html") }
+                }
+            }
+            ServiceEventLogView(
+                events: events,
+                selectedLevel: $logLevel,
+                searchText: $logSearch,
+                levelLabel: L10n.string("container.logs.level"),
+                searchPrompt: L10n.string("container.logs.search"),
+                emptyTitle: L10n.string("container.section.empty"),
+                emptyMessage: L10n.string("container.logs.empty"),
+                filteredEmptyTitle: L10n.string("container.section.empty"),
+                filteredEmptyMessage: L10n.string("container.filter.empty")
+            )
+        }
+    }
+
+    private func exportActivityLogs(format: String) async {
+        do {
+            let data = try await model.exportContainerActivityLogs(format: format, level: logLevel, keyword: logSearch)
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = "container-manager-logs.\(format)"
+            if panel.runModal() == .OK, let url = panel.url {
+                try data.write(to: url, options: .atomic)
+                model.message = L10n.string("container.toast.exported")
+                model.messageIsError = false
+            }
+        } catch {
+            model.show(error)
+        }
     }
 }
 
@@ -2165,6 +2414,9 @@ private struct VirtualMachineManagerView: View {
     @State private var showsCreation = false
     @State private var editingMachine: VirtualMachine?
     @State private var editingNetwork: VirtualizationResource?
+    @State private var activeVmmSheet: VirtualMachineActiveSheet?
+    @State private var clusterSummary: VirtualMachineClusterSummary?
+    @State private var forceResetTarget: VirtualMachine?
     @State private var logSearch = ""
     @State private var logLevel: String?
     @State private var consoleWindowController: VirtualMachineConsoleWindowController?
@@ -2290,6 +2542,29 @@ private struct VirtualMachineManagerView: View {
                 }
             )
         }
+        .sheet(item: $activeVmmSheet) { sheet in
+            VirtualMachineActiveSheetContent(model: model, sheet: sheet)
+        }
+        .confirmationDialog(
+            L10n.string("vmm.confirm.force_reset.title"),
+            isPresented: Binding(get: { forceResetTarget != nil }, set: { if !$0 { forceResetTarget = nil } })
+        ) {
+            Button(L10n.string("vmm.action.force_reset"), role: .destructive) {
+                if let target = forceResetTarget {
+                    forceResetTarget = nil
+                    Task { await model.forceResetVmmMachine(guestID: target.id) }
+                }
+            }
+            Button(L10n.string("ui.2cd0f3be8738a86c"), role: .cancel) { forceResetTarget = nil }
+        } message: {
+            Text(L10n.string("vmm.confirm.force_reset.message", forceResetTarget?.name ?? ""))
+        }
+        .task {
+            clusterSummary = await model.loadVmmClusterSummary()
+        }
+        .onChange(of: model.virtualMachines?.machines) { _, _ in
+            Task { clusterSummary = await model.loadVmmClusterSummary() }
+        }
     }
 
     private var paneSelection: Binding<VirtualMachineManagerPane> {
@@ -2303,6 +2578,9 @@ private struct VirtualMachineManagerView: View {
 
     private var machineList: some View {
         VStack(spacing: 10) {
+            if let clusterSummary {
+                VirtualMachineClusterStrip(summary: clusterSummary)
+            }
             HStack {
                 Button {
                     showsCreation = true
@@ -2355,20 +2633,36 @@ private struct VirtualMachineManagerView: View {
                         || model.isPerformingAction
                 )
                 Divider().frame(height: 18)
-                Group {
+                let selectedMachines = (model.virtualMachines?.machines ?? []).filter { model.virtualMachineSelection.contains($0.id) }
+                let hasStoppedVM = selectedMachines.contains { !isRunning($0.status) }
+                let hasRunningVM = selectedMachines.contains { isRunning($0.status) }
                 Button(L10n.string("ui.56410fc65314dfb5")) { confirmPowerAction(.powerOn) }
+                    .disabled(!hasStoppedVM || model.isPerformingAction)
                 Button(L10n.string("ui.0c6d079c4c60bcf5")) { confirmPowerAction(.shutdown) }
+                    .disabled(!hasRunningVM || model.isPerformingAction)
                 Menu(L10n.string("ui.38844b135cf70dfc")) {
                     Button(L10n.string("ui.4c7c6cc2eb16ec30")) { confirmPowerAction(.restart) }
+                        .disabled(!hasRunningVM)
+                    if let single = selectedMachine {
+                        Button(L10n.string("vmm.action.force_reset"), role: .destructive) {
+                            forceResetTarget = single
+                        }
+                        .disabled(!isRunning(single.status))
+                        Divider()
+                        Button(L10n.string("vmm.action.snapshots")) { activeVmmSheet = .snapshots(machine: single) }
+                        Button(L10n.string("vmm.action.hardware")) { activeVmmSheet = .hardware(machine: single) }
+                        Button(L10n.string("vmm.action.clone")) { activeVmmSheet = .clone(machine: single) }
+                        Button(L10n.string("vmm.action.export_ova")) { activeVmmSheet = .exportOVA(machine: single) }
+                    }
                     Divider()
                     Button(L10n.string("ui.b775502757e1b262"), role: .destructive) {
                         confirmPowerAction(.powerOff)
                     }
+                    .disabled(!hasRunningVM)
                     Button(L10n.string("ui.0552e329ccf875fb"), role: .destructive) { confirmsDelete = true }
                 }
                 .fixedSize()
                 .macFilterControl(height: 36)
-                }
                 .disabled(model.virtualMachineSelection.isEmpty || model.isPerformingAction)
                 Spacer()
             }
@@ -2403,6 +2697,32 @@ private struct VirtualMachineManagerView: View {
                     }
                     .font(.callout)
                     .macDataRowSurface()
+                    .contextMenu {
+                        if isRunning(machine.status) {
+                            Button(L10n.string("ui.0c6d079c4c60bcf5")) {
+                                model.virtualMachineSelection = [machine.id]
+                                confirmPowerAction(.shutdown)
+                            }
+                            Button(L10n.string("ui.4c7c6cc2eb16ec30")) {
+                                model.virtualMachineSelection = [machine.id]
+                                confirmPowerAction(.restart)
+                            }
+                        } else {
+                            Button(L10n.string("ui.56410fc65314dfb5")) {
+                                model.virtualMachineSelection = [machine.id]
+                                confirmPowerAction(.powerOn)
+                            }
+                        }
+                        Button(L10n.string("ui.37090f45651676fc")) {
+                            model.virtualMachineSelection = [machine.id]
+                            editingMachine = machine
+                        }
+                        Divider()
+                        Button(L10n.string("vmm.action.snapshots")) { activeVmmSheet = .snapshots(machine: machine) }
+                        Button(L10n.string("vmm.action.hardware")) { activeVmmSheet = .hardware(machine: machine) }
+                        Button(L10n.string("vmm.action.clone")) { activeVmmSheet = .clone(machine: machine) }
+                        Button(L10n.string("vmm.action.export_ova")) { activeVmmSheet = .exportOVA(machine: machine) }
+                    }
                     .tag(machine.id)
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
@@ -2449,6 +2769,15 @@ private struct VirtualMachineManagerView: View {
                             }
                         }
                         Spacer()
+                        if let allocated = resource.allocatedBytes, let capacity = resource.capacityBytes, capacity > 0 {
+                            VStack(alignment: .trailing, spacing: 3) {
+                                Text("\(ServiceFormat.bytes(allocated)) / \(ServiceFormat.bytes(capacity))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                ProgressView(value: min(1.0, Double(allocated) / Double(capacity)))
+                                    .frame(width: 110)
+                            }
+                        }
                         if let status = resource.status {
                             Text(ServiceFormat.status(status)).foregroundStyle(.secondary)
                         }
@@ -2463,6 +2792,13 @@ private struct VirtualMachineManagerView: View {
     private var networkList: some View {
         VStack(spacing: 10) {
             HStack {
+                Button {
+                    activeVmmSheet = .createNetwork
+                } label: {
+                    Label(L10n.string("vmm.action.create_network"), systemImage: "plus")
+                }
+                .buttonStyle(MacToolbarButtonStyle(prominent: true))
+                .disabled(model.isPerformingAction)
                 Button {
                     editingNetwork = selectedNetwork
                 } label: {
@@ -2495,7 +2831,17 @@ private struct VirtualMachineManagerView: View {
     }
 
     private var imageList: some View {
-        Group {
+        VStack(spacing: 10) {
+            HStack {
+                Button {
+                    activeVmmSheet = .importImage
+                } label: {
+                    Label(L10n.string("vmm.action.import_image"), systemImage: "square.and.arrow.down")
+                }
+                .buttonStyle(MacToolbarButtonStyle(prominent: true))
+                .disabled(model.isPerformingAction || model.virtualMachines?.storages.isEmpty != false)
+                Spacer()
+            }
             if isUnavailable(.images) {
                 unavailableState(icon: "opticaldisc")
             } else {
@@ -3729,7 +4075,7 @@ struct CreateNetworkSheet: View {
     }
 }
 
-private enum ServiceFormat {
+enum ServiceFormat {
     static func bytes(_ value: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
     }
@@ -3741,16 +4087,18 @@ private enum ServiceFormat {
     static func status(_ raw: String) -> String {
         switch raw.lowercased() {
         case "running", "started", "up": L10n.string("ui.9273b8cc8f40fabd")
-        case "restarting": L10n.string("container.status.restarting")
-        case "stopped", "shutdown", "offline": L10n.string("ui.f006455e3baf2b0b")
+        case "restarting", "rebooting": L10n.string("container.status.restarting")
+        case "stopped", "shutdown", "offline", "exited": L10n.string("ui.f006455e3baf2b0b")
+        case "shutting_down": L10n.string("vmm.status.shuttingDown")
+        case "powering_on", "starting", "preparing": L10n.string("vmm.status.starting")
         case "paused": L10n.string("ui.eb0c326b60ae897a")
-        case "waiting": L10n.string("ui.7a287e16547c1189")
+        case "waiting", "created": L10n.string("ui.7a287e16547c1189")
         case "downloading": L10n.string("ui.06b2117d58cc6295")
         case "uploading", "seeding": L10n.string("ui.acad4927ac1c4ecd")
         case "finished", "completed": L10n.string("ui.f28461bb49c85647")
-        case "error", "failed": L10n.string("ui.b7e3e715f18b9bac")
-        case "healthy", "online": L10n.string("ui.296de0e31f8c22d9")
-        case "unhealthy": L10n.string("ui.34c01d4e4769a3bc")
+        case "error", "failed", "dead": L10n.string("ui.b7e3e715f18b9bac")
+        case "healthy", "online", "normal": L10n.string("ui.296de0e31f8c22d9")
+        case "unhealthy", "warning": L10n.string("ui.34c01d4e4769a3bc")
         default: raw.isEmpty ? L10n.string("ui.ec0d9bdb00a4a8f6") : raw
         }
     }

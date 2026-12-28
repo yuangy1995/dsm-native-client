@@ -15,23 +15,23 @@ enum FileGridSize: String, CaseIterable, Identifiable {
     }
 
     var minimumWidth: CGFloat {
-        switch self { case .small: 90; case .medium: 120; case .large: 150 }
+        switch self { case .small: 108; case .medium: 142; case .large: 176 }
     }
     var maximumWidth: CGFloat {
-        switch self { case .small: 106; case .medium: 138; case .large: 170 }
+        switch self { case .small: 126; case .medium: 164; case .large: 200 }
     }
     var itemHeight: CGFloat {
-        switch self { case .small: 104; case .medium: 140; case .large: 188 }
+        switch self { case .small: 112; case .medium: 142; case .large: 188 }
     }
     var iconWidth: CGFloat {
-        switch self { case .small: 44; case .medium: 64; case .large: 92 }
+        switch self { case .small: 48; case .medium: 66; case .large: 88 }
     }
     var iconHeight: CGFloat { iconWidth * 0.89 }
     var spacing: CGFloat {
-        switch self { case .small: 8; case .medium: 12; case .large: 18 }
+        switch self { case .small: 20; case .medium: 24; case .large: 28 }
     }
     var fontSize: CGFloat {
-        switch self { case .small: 12; case .medium: 13; case .large: 15 }
+        switch self { case .small: 12; case .medium: 12.5; case .large: 14 }
     }
 }
 

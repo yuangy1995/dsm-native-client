@@ -1677,6 +1677,19 @@ public protocol NasSettingsRepository: Sendable {
     func prepareSystemUpdate(expectedVersion: String) async throws -> NasSystemUpdatePlan
     func installSystemUpdate(plan: NasSystemUpdatePlan) async throws -> NasSystemUpdateSubmission
     func loadSystemUpdateProgress() async throws -> NasSystemUpdateStatus
+    func listSharedFolders() async throws -> [NasSharedFolder]
+    func createSharedFolder(_ draft: NasSharedFolderDraft) async throws
+    func updateSharedFolder(_ draft: NasSharedFolderDraft) async throws
+    func deleteSharedFolder(name: String) async throws
+    func loadPortalAndReverseProxy() async throws -> NasPortalAndProxySnapshot
+    func createReverseProxyRule(_ rule: NasReverseProxyRule) async throws
+    func deleteReverseProxyRule(uuid: String) async throws
+    func loadSecurityDetails() async throws -> NasSecurityDetailsSnapshot
+    func deleteAutoBlockRule(ip: String, deny: Bool) async throws
+    func loadSystemHealthDashboard() async throws -> NasSystemHealthDashboard
+    func silenceHardwareBeep() async throws
+    func triggerMediaReindex() async throws
+    func loadLogCenterLogs(logType: String, keyword: String, offset: Int, limit: Int) async throws -> NasLogPage
 }
 
 public extension NasSettingsRepository {

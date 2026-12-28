@@ -377,6 +377,26 @@ struct NasSettingsView: View {
                     onDeleteGroup: { group in try await model.deleteGroup(group) }
                 )
             }
+        case .sharedFolders:
+            AdministrationPageContainer(
+                isLoading: model.isLoading(.sharedFolders),
+                hasLoaded: model.hasLoaded(.sharedFolders),
+                hasContent: !model.sharedFolders.isEmpty,
+                errorMessage: model.errorMessage(for: .sharedFolders),
+                emptyTitle: L10n.string("nas.shares.emptyTitle"),
+                emptyDescription: L10n.string("nas.shares.emptyDescription"),
+                retry: { await model.activate(.sharedFolders, force: true) }
+            ) {
+                NasSharedFoldersView(
+                    folders: model.sharedFolders,
+                    availableVolumes: (model.storage?.volumes ?? []).compactMap { $0.path ?? "/\($0.id)" },
+                    isBusy: model.isLoading(.sharedFolders) || model.isSavingExtendedAction,
+                    refresh: { await model.activate(.sharedFolders, force: true) },
+                    onCreate: { try await model.createSharedFolder($0) },
+                    onUpdate: { try await model.updateSharedFolder($0) },
+                    onDelete: { try await model.deleteSharedFolder(name: $0) }
+                )
+            }
         case .shareAccess:
             AdministrationPageContainer(
                 isLoading: model.isLoading(.shareAccess),
@@ -389,6 +409,65 @@ struct NasSettingsView: View {
             ) {
                 if let directory = model.shareAccess {
                     ShareAccessView(directory: directory)
+                }
+            }
+        case .reverseProxy:
+            AdministrationPageContainer(
+                isLoading: model.isLoading(.reverseProxy),
+                hasLoaded: model.hasLoaded(.reverseProxy),
+                hasContent: model.portalAndProxy != nil,
+                errorMessage: model.errorMessage(for: .reverseProxy),
+                emptyTitle: L10n.string("nas.proxy.emptyTitle"),
+                emptyDescription: L10n.string("nas.proxy.emptyDescription"),
+                retry: { await model.activate(.reverseProxy, force: true) }
+            ) {
+                if let snapshot = model.portalAndProxy {
+                    NasPortalAndReverseProxyView(
+                        snapshot: snapshot,
+                        isBusy: model.isLoading(.reverseProxy) || model.isSavingExtendedAction,
+                        refresh: { await model.activate(.reverseProxy, force: true) },
+                        onCreateRule: { try await model.createReverseProxyRule($0) },
+                        onDeleteRule: { try await model.deleteReverseProxyRule(uuid: $0) }
+                    )
+                }
+            }
+        case .certificates:
+            AdministrationPageContainer(
+                isLoading: model.isLoading(.certificates),
+                hasLoaded: model.hasLoaded(.certificates),
+                hasContent: model.securityDetails != nil,
+                errorMessage: model.errorMessage(for: .certificates),
+                emptyTitle: L10n.string("nas.certs.empty"),
+                emptyDescription: L10n.string("nas.securityDetails.emptyDescription"),
+                retry: { await model.activate(.certificates, force: true) }
+            ) {
+                if let snapshot = model.securityDetails {
+                    NasCertificatesAndSecurityView(
+                        snapshot: snapshot,
+                        isBusy: model.isLoading(.certificates) || model.isSavingExtendedAction,
+                        refresh: { await model.activate(.certificates, force: true) },
+                        onDeleteAutoBlock: { try await model.deleteAutoBlockRule(ip: $0, deny: $1) }
+                    )
+                }
+            }
+        case .openedFiles:
+            AdministrationPageContainer(
+                isLoading: model.isLoading(.openedFiles),
+                hasLoaded: model.hasLoaded(.openedFiles),
+                hasContent: model.healthDashboard != nil,
+                errorMessage: model.errorMessage(for: .openedFiles),
+                emptyTitle: L10n.string("nas.health.emptyTitle"),
+                emptyDescription: L10n.string("nas.health.emptyDescription"),
+                retry: { await model.activate(.openedFiles, force: true) }
+            ) {
+                if let dashboard = model.healthDashboard {
+                    NasOpenedFilesAndHealthView(
+                        dashboard: dashboard,
+                        isBusy: model.isLoading(.openedFiles) || model.isSavingExtendedAction,
+                        refresh: { await model.activate(.openedFiles, force: true) },
+                        onSilenceBeep: { try await model.silenceHardwareBeep() },
+                        onReindexMedia: { try await model.triggerMediaReindex() }
+                    )
                 }
             }
         case .processes:
@@ -425,6 +504,7 @@ struct NasSettingsView: View {
                     page: model.logs,
                     currentPage: model.logCurrentPage,
                     pageSize: model.logPageSize,
+                    logSource: $model.logCenterSource,
                     onFetchPage: { page, size in
                         await model.fetchLogs(page: page, pageSize: size)
                     }
@@ -476,7 +556,11 @@ struct NasSettingsView: View {
         case .packages: (L10n.string("ui.58be5abb3cf57752"), "shippingbox")
         case .tasks: (L10n.string("ui.b61129b1fbb2deea"), "calendar.badge.clock")
         case .accounts: (L10n.string("ui.4dc833d6dbb9f615"), "person.2")
+        case .sharedFolders: (L10n.string("nas.shares.nav"), "folder.badge.plus")
         case .shareAccess: (L10n.string("share-access.navigation-title"), "folder.badge.person.crop")
+        case .reverseProxy: (L10n.string("nas.proxy.nav"), "arrow.triangle.branch")
+        case .certificates: (L10n.string("nas.certs.nav"), "checkmark.seal")
+        case .openedFiles: (L10n.string("nas.health.nav"), "heart.text.square")
         case .processes: (L10n.string("processes.navigation-title"), "gearshape.2")
         case .logs: (L10n.string("ui.366ada1d2fcfc4b3"), "doc.text.magnifyingglass")
         case .connections: (L10n.string("ui.e403ba5798ba13a4"), "network")
@@ -1226,6 +1310,7 @@ private struct ProcessActivityView: View {
     let refresh: () async -> Void
 
     @State private var searchText = ""
+    @State private var autoRefresh = false
 
     private var normalizedSearch: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -1296,6 +1381,14 @@ private struct ProcessActivityView: View {
             text: $searchText,
             prompt: L10n.string("processes.search-prompt")
         )
+        .task(id: autoRefresh) {
+            guard autoRefresh else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled else { return }
+                await refresh()
+            }
+        }
     }
 
     private var processHeader: some View {
@@ -1307,6 +1400,10 @@ private struct ProcessActivityView: View {
                 }
 
                 Spacer(minLength: 12)
+
+                Toggle(L10n.string("processes.autoRefresh"), isOn: $autoRefresh)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
 
                 Button {
                     Task { await refresh() }
@@ -6874,6 +6971,7 @@ private struct LogEntryList: View {
     let page: NasLogPage?
     let currentPage: Int
     let pageSize: Int
+    @Binding var logSource: String
     let onFetchPage: (Int, Int) async -> Void
 
     enum LogFilter: String, CaseIterable, Identifiable {
@@ -6983,6 +7081,26 @@ private struct LogEntryList: View {
             }
 
             Spacer()
+
+            Picker("", selection: $logSource) {
+                Text(L10n.string("nas.logs.source.system")).tag("default")
+                Text(L10n.string("nas.logs.source.connection")).tag("connection")
+                Text(L10n.string("nas.logs.source.transfer")).tag("xfer")
+            }
+            .labelsHidden()
+            .fixedSize()
+            .onChange(of: logSource) { _, _ in
+                Task { await onFetchPage(1, pageSize) }
+            }
+
+            Button {
+                NasLogsCSVExporter.export(entries: filteredEntries)
+            } label: {
+                Label(L10n.string("nas.logs.exportCSV"), systemImage: "square.and.arrow.up")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(filteredEntries.isEmpty)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)

@@ -9,6 +9,7 @@ struct ChatWorkspaceView: View {
     @Bindable var model: ChatWorkspaceModel
     var readNotificationPermission: @MainActor () async -> Bool = ChatNotificationService.isEnabled
     @State private var presentsSearch = false
+    @State private var extendedSheet: ChatWorkspaceExtendedSheet?
     @State private var notificationMessage: String?
     @State private var notificationsEnabled: Bool?
     @State private var presentsNewConversation = false
@@ -32,6 +33,12 @@ struct ChatWorkspaceView: View {
                 Button { presentsSearch = true } label: {
                     Label(L10n.string("chat.search.title"), systemImage: "magnifyingglass")
                 }.disabled(!model.canSearchMessages)
+                Button { extendedSheet = .publicChannels } label: {
+                    Label(L10n.string("chat.channel.public.title"), systemImage: "number")
+                }.disabled(!model.canUseMessaging)
+                Button { extendedSheet = .userPreferences } label: {
+                    Label(L10n.string("chat.preferences.title"), systemImage: "gearshape")
+                }.disabled(!model.canUseMessaging)
                 if notificationsEnabled == false {
                     Button {
                         Task {
@@ -101,6 +108,14 @@ struct ChatWorkspaceView: View {
         } message: { Text(notificationMessage ?? "") }
         .macSheet(isPresented: $presentsNewConversation) {
             NewChatSheet(model: model)
+        }
+        .macSheet(item: $extendedSheet) { sheet in
+            switch sheet {
+            case .publicChannels:
+                ChatPublicChannelsSheet(model: model)
+            case .userPreferences:
+                ChatUserPreferencesSheet(model: model)
+            }
         }
         .alert(
             pendingConversationDeletion.count == 1 ? L10n.string("ui.aea0944d46f20836") : L10n.string("ui.bfa1f429dab3881b", String(describing: pendingConversationDeletion.count)),
@@ -480,6 +495,7 @@ private struct ChatConversationView: View {
     @State private var presentsReminderList = false
     @State private var presentsGroupMembers = false
     @State private var presentsPinnedMessages = false
+    @State private var extendedSheet: ChatConversationExtendedSheet?
     @State private var reminderMessage: ChatMessage?
     @State private var presentsScheduledMessageComposer = false
     @State private var presentsScheduledMessageList = false
@@ -611,6 +627,9 @@ private struct ChatConversationView: View {
                                     onTogglePin: {
                                         Task { _ = await model.setMessagePinned(message, isPinned: !message.isPinned) }
                                     },
+                                    onToggleStar: {
+                                        Task { _ = await model.setMessageStarred(message, isStarred: !message.isStarred) }
+                                    },
                                     onRemind: { reminderMessage = message },
                                     onDelete: { requestMessageDeletion(from: message.id) },
                                     onVote: model.canVote ? { votingMessage = message } : nil,
@@ -630,8 +649,8 @@ private struct ChatConversationView: View {
                                     .background {
                                         if message.id == model.messages.last(where: { $0.deliveryState == .sent })?.id {
                                             GeometryReader { geometry in
-                                                let bottom = geometry.frame(in: .named("chat-message-scroll")).maxY
-                                                let visibleID = bottom > 0 && bottom <= viewport.size.height + 2 ? message.id : nil
+                                                let frame = geometry.frame(in: .named("chat-message-scroll"))
+                                                let visibleID = (frame.maxY > 0 && frame.minY < viewport.size.height + 40) ? message.id : nil
                                                 Color.clear
                                                     .onChange(of: visibleID, initial: true) { _, id in
                                                         model.updateVisibleMessage(id)
@@ -733,6 +752,15 @@ private struct ChatConversationView: View {
                                                 }
                                                 .disabled(model.isPerformingAction)
                                             }
+                                            Button {
+                                                Task { _ = await model.setMessageStarred(message, isStarred: !message.isStarred) }
+                                            } label: {
+                                                Label(
+                                                    L10n.string(message.isStarred ? "chat.star.unstar" : "chat.star.star"),
+                                                    systemImage: message.isStarred ? "star.slash" : "star"
+                                                )
+                                            }
+                                            .disabled(model.isPerformingAction)
                                             if model.canForward(message) {
                                                 Divider()
                                                 Button {
@@ -863,12 +891,12 @@ private struct ChatConversationView: View {
         .fileImporter(
             isPresented: $presentsFileImporter,
             allowedContentTypes: [.item],
-            allowsMultipleSelection: false
+            allowsMultipleSelection: true
         ) { result in
             if case .success(let urls) = result,
                let targetID = attachmentSelectionConversationID,
                targetID == model.selectedConversationID {
-                model.updateAttachments(Array(urls.prefix(1)), for: targetID)
+                model.appendAttachments(urls, for: targetID)
             }
             attachmentSelectionConversationID = nil
         }
@@ -889,6 +917,7 @@ private struct ChatConversationView: View {
         .macSheet(isPresented: $presentsPinnedMessages) {
             PinnedMessagesSheet(model: model, conversation: conversation)
         }
+        .modifier(ChatConversationExtendedSheetModifier(sheet: $extendedSheet, model: model, conversation: conversation))
         .macSheet(isPresented: $presentsScheduledMessageComposer) {
             ScheduledMessageComposerSheet(model: model, conversation: conversation)
         }
@@ -1036,6 +1065,20 @@ private struct ChatConversationView: View {
                         label: L10n.string("chat.pinned.open")
                     ) {
                         presentsPinnedMessages = true
+                    }
+                }
+                ChatFlatIconButton(
+                    systemImage: model.starredMessages.isEmpty ? "star" : "star.fill",
+                    label: L10n.string("chat.star.listTitle")
+                ) {
+                    extendedSheet = .starredMessages
+                }
+                if !conversation.isEncrypted {
+                    ChatFlatIconButton(
+                        systemImage: "slider.horizontal.3",
+                        label: L10n.string("chat.channel.settings.title")
+                    ) {
+                        extendedSheet = .channelSettings
                     }
                 }
                 if model.canManageReminders {
@@ -1188,10 +1231,16 @@ private struct ChatConversationView: View {
                     .lineLimit(1)
             }
 
-            if let attachmentURL = attachmentURLs.first {
+            if attachmentURLs.count == 1, let attachmentURL = attachmentURLs.first {
                 ChatAttachmentPreviewChip(url: attachmentURL) {
-                    model.updateAttachments([], for: conversation.id)
+                    model.removeAttachment(attachmentURL, for: conversation.id)
                 }
+            } else if attachmentURLs.count > 1 {
+                ChatMultiAttachmentStrip(
+                    urls: attachmentURLs,
+                    onRemove: { url in model.removeAttachment(url, for: conversation.id) },
+                    onClearAll: { model.updateAttachments([], for: conversation.id) }
+                )
             }
 
             ChatComposerTextView(
@@ -1202,11 +1251,11 @@ private struct ChatConversationView: View {
                 onSend: send,
                 onPasteImage: model.canSendAttachments ? { image in
                     if let url = model.stagePastedImage(image) {
-                        model.updateAttachments([url], for: conversation.id)
+                        model.appendAttachments([url], for: conversation.id)
                     }
                 } : nil,
                 onPasteFileURL: model.canSendAttachments ? { url in
-                    model.updateAttachments([url], for: conversation.id)
+                    model.appendAttachments([url], for: conversation.id)
                 } : nil
             )
             .frame(height: composerEditorHeight)
@@ -1302,24 +1351,26 @@ private struct ChatConversationView: View {
     }
 
     private func handleDroppedFiles(_ providers: [NSItemProvider]) -> Bool {
-        guard model.canSendAttachments, !conversation.isEncrypted, !model.isPerformingAction,
-              let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else {
+        let matching = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        guard model.canSendAttachments, !conversation.isEncrypted, !model.isPerformingAction, !matching.isEmpty else {
             return false
         }
         let targetConversationID = conversation.id
-        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-            let resolvedURL: URL?
-            if let data = item as? Data {
-                resolvedURL = URL(dataRepresentation: data, relativeTo: nil)
-            } else if let url = item as? URL {
-                resolvedURL = url
-            } else {
-                resolvedURL = nil
-            }
-            guard let resolvedURL, resolvedURL.isFileURL else { return }
-            Task { @MainActor in
-                guard model.selectedConversationID == targetConversationID else { return }
-                model.updateAttachments([resolvedURL], for: targetConversationID)
+        for provider in matching {
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                let resolvedURL: URL?
+                if let data = item as? Data {
+                    resolvedURL = URL(dataRepresentation: data, relativeTo: nil)
+                } else if let url = item as? URL {
+                    resolvedURL = url
+                } else {
+                    resolvedURL = nil
+                }
+                guard let resolvedURL, resolvedURL.isFileURL else { return }
+                Task { @MainActor in
+                    guard model.selectedConversationID == targetConversationID else { return }
+                    model.appendAttachments([resolvedURL], for: targetConversationID)
+                }
             }
         }
         return true
@@ -2283,6 +2334,9 @@ struct CreatePollSheet: View {
     @State private var options = ["", ""]
     @State private var allowsMultipleSelection = false
     @State private var isAnonymous = false
+    @State private var allowsAddingOptions = false
+    @State private var hasDeadline = false
+    @State private var closesAt = Date().addingTimeInterval(3600 * 24)
     @FocusState private var focusedField: Int?
 
     private var isResuming: Bool { model.pendingPollDraft(for: conversation.id) != nil }
@@ -2342,6 +2396,16 @@ struct CreatePollSheet: View {
 
                     Toggle(L10n.string("ui.1fddd507a67e1366"), isOn: $allowsMultipleSelection)
                     Toggle(L10n.string("ui.55edffe99178b192"), isOn: $isAnonymous)
+                    Toggle(L10n.string("chat.poll.allowAddOption"), isOn: $allowsAddingOptions)
+                    Toggle(L10n.string("chat.poll.setDeadline"), isOn: $hasDeadline)
+                    if hasDeadline {
+                        DatePicker(
+                            L10n.string("chat.poll.deadline"),
+                            selection: $closesAt,
+                            in: Date().addingTimeInterval(60)...,
+                            displayedComponents: [.date, .hourAndMinute]
+                        )
+                    }
                 }
                 .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -2362,7 +2426,9 @@ struct CreatePollSheet: View {
                             question: question,
                             options: options,
                             allowsMultipleSelection: allowsMultipleSelection,
-                            isAnonymous: isAnonymous
+                            isAnonymous: isAnonymous,
+                            allowsAddingOptions: allowsAddingOptions,
+                            closesAt: hasDeadline ? closesAt : nil
                         ) {
                             dismiss()
                         }
@@ -2394,6 +2460,11 @@ struct CreatePollSheet: View {
                 options = draft.options
                 allowsMultipleSelection = draft.allowsMultipleSelection
                 isAnonymous = draft.isAnonymous
+                allowsAddingOptions = draft.allowsAddingOptions
+                if let deadline = draft.closesAt {
+                    hasDeadline = true
+                    closesAt = deadline
+                }
             }
         }
     }
@@ -2474,6 +2545,7 @@ private struct ChatMessageRow: View {
     let onForward: () -> Void
     let onToggleSelect: () -> Void
     let onTogglePin: () -> Void
+    let onToggleStar: () -> Void
     let onRemind: () -> Void
     let onDelete: () -> Void
     var onVote: (() -> Void)? = nil
@@ -2670,9 +2742,9 @@ private struct ChatMessageRow: View {
 
     private var hasExternalStatusBadges: Bool {
         if embedsTimestampOverlay {
-            return message.editedAt != nil || message.encryptionState == .unlocked
+            return message.editedAt != nil || message.isStarred || message.encryptionState == .unlocked
         }
-        return message.editedAt != nil || message.isPinned || message.encryptionState == .unlocked
+        return message.editedAt != nil || message.isPinned || message.isStarred || message.encryptionState == .unlocked
     }
 
     private var compactStatusIndicators: some View {
@@ -2681,6 +2753,12 @@ private struct ChatMessageRow: View {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 9.5))
                     .accessibilityLabel(L10n.string("ui.aed642276d2b2cc9"))
+            }
+            if message.isStarred {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.orange)
+                    .accessibilityLabel(L10n.string("chat.star.star"))
             }
             if message.isPinned && !embedsTimestampOverlay {
                 Image(systemName: "pin.fill")
@@ -2723,6 +2801,12 @@ private struct ChatMessageRow: View {
                     action: onTogglePin
                 )
             }
+            hoverBarButton(
+                systemImage: message.isStarred ? "star.fill" : "star",
+                help: L10n.string(message.isStarred ? "chat.star.unstar" : "chat.star.star"),
+                isDisabled: isPerformingAction,
+                action: onToggleStar
+            )
             Menu {
                 if canEdit {
                     Button(L10n.string("chat.edit.action"), systemImage: "pencil", action: onEdit)
@@ -3390,10 +3474,7 @@ private struct ChatMessageRow: View {
         let shape = chatBubbleShape(isCurrentUser: isCurrentUser, cornerRadius: 16, tailRadius: 5)
         return VStack(alignment: .leading, spacing: 8) {
             if let text = message.text, message.poll == nil, !text.isEmpty {
-                Text(text)
-                    .font(.system(size: 13.5))
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                ChatFormattedMessageText(text: text, isCurrentUser: isCurrentUser)
             }
 
             ForEach(message.attachments) { attachment in
@@ -3572,7 +3653,7 @@ private struct ChatMessageRow: View {
     }
 }
 
-private struct ChatAvatar: View {
+struct ChatAvatar: View {
     @Environment(\.colorScheme) private var scheme
     let name: String
     var imageData: Data? = nil
